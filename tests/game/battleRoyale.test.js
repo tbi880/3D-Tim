@@ -5,7 +5,9 @@ import { BATTLE_ROYALE, NPC_FACTIONS, STAR_SYSTEM } from '../../src/game/config/
 import { FACTION, PLAYER } from '../../src/game/config/gameConfig.js';
 import { PLAYER_SHIPS } from '../../src/game/config/playerShips.js';
 import { SHIP_CLASSES } from '../../src/game/config/shipClasses.js';
+import { WEAPONS } from '../../src/game/config/weapons.js';
 import { applyDamage, areHostile, destroyShip, mayAttack } from '../../src/game/core/systems/damage.js';
+import { playerTorpedoRange } from '../../src/game/core/systems/weapons.js';
 import { LOYALTY } from '../../src/game/modes/battleRoyale/allegiance.js';
 import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, JUMP_REFUSAL, RESPAWN_REFUSAL } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
 import { MATCH_ACTION, MATCH_PANEL } from '../../src/game/modes/battleRoyale/BattleRoyalePresenter.js';
@@ -2057,6 +2059,19 @@ test('a bot uses its ship\'s ability as a pilot would: the Kestrel\'s breach tor
     assert.deepEqual(abilities.slice(0, 1).map((event) => [event.ship, event.phase]), [[ship, 'start']]);
     assert.ok(enemy.shieldDown > 0, 'the frigate\'s shield was breached');
     assert.equal(abilities.filter((event) => event.phase === 'start').length, 1, 'once: then it has to recharge like anybody\'s');
+});
+
+test('a bot launches the breach torpedo from as far as the warhead now reaches: a frigate 4 km off', () => {
+    const { game, ship, enemy, abilities } = botIn('kestrel', 'harrier', { x: 0, y: 0, z: -4000 }, { aiMode: 'hold' });
+    const reach = playerTorpedoRange(ship, WEAPONS.breachTorpedo) * BATTLE_ROYALE.bots.ability.torpedoRange;
+    assert.ok(reach > 4000, `it may launch within ${reach.toFixed(0)} m`);
+    let launchedAt = null;
+    for (let tenth = 0; tenth < 300 && enemy.shieldDown <= 0; tenth++) {
+        game.run(0.1);
+        if (launchedAt == null && abilities.length) launchedAt = enemy.distanceToPoint(ship.position);
+    }
+    assert.ok(launchedAt > 3000, `launched ${launchedAt?.toFixed(0)} m from the frigate's hull, beyond the beams`);
+    assert.ok(enemy.shieldDown > 0, 'and the warhead got there');
 });
 
 test('a bot uses its ship\'s ability as a pilot would: the Shrike\'s lance with a target ahead', () => {

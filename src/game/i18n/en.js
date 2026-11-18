@@ -122,7 +122,7 @@ export default {
     'ui.ability.cooldown': '{seconds} s cooldown',
     'ability.breachTorpedo.name': 'Breach torpedo',
     'ability.breachTorpedo.short': 'BREACH',
-    'ability.breachTorpedo.text': 'A heavy homing torpedo with 1.5 times the range of a standard one; press again while it flies to set it off early. Its blast takes down the shields of every enemy within 1.5 km for 10 seconds.',
+    'ability.breachTorpedo.text': 'A heavy homing torpedo with three times the range of a standard one, and half as fast again; press again while it flies to set it off early. Its blast takes down the shields of every enemy within 1.5 km for 10 seconds.',
     'ability.cloak.name': 'Stealth coating',
     'ability.cloak.short': 'CLOAK',
     'ability.cloak.text': 'For 5 seconds nothing can lock you and no weapon can hit you. Opening fire yourself ends it.',

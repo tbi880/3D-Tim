@@ -14,8 +14,11 @@
  *
  * The player's beams always outreach their own torpedoes (about 3 km against 1.8 km, both scaled
  * by the ship's `weaponRange`): beams work from stand-off range, torpedoes are a closing blow.
+ * The one exception is the Kestrel's ability, the breach torpedo, which flies about 5.4 km.
  */
 
+/** How fast the player's torpedo flies, in metres a second. */
+const PLAYER_TORPEDO_SPEED = 420;
 /** Seconds of fuel in the player's torpedo: 420 m/s for 4.3 s is about 1.8 km. */
 const PLAYER_TORPEDO_LIFETIME = 4.3;
 
@@ -37,7 +40,7 @@ export const WEAPONS = Object.freeze({
     playerTorpedo: {
         // Poor against shields on purpose (0.4: a Kestrel's warhead takes 60 off a shield, 225 off
         // bare hull): the beams have to open the way first.
-        type: 'torpedo', speed: 420, turnRate: 1.9, damage: 150, shieldMult: 0.4, hullMult: 1.5,
+        type: 'torpedo', speed: PLAYER_TORPEDO_SPEED, turnRate: 1.9, damage: 150, shieldMult: 0.4, hullMult: 1.5,
         // 420 m/s for 4.3 s: about 1.8 km of fuel, well short of the beams' 3 km.
         lifetime: PLAYER_TORPEDO_LIFETIME, cooldown: 0.7, capacity: 6, reloadTime: 4.5, lockConeDeg: 40,
         radius: 2.2, hp: 30, color: DAWN_TORPEDO, mount: [0, -1.2, -9],
@@ -51,9 +54,10 @@ export const WEAPONS = Object.freeze({
         // its shield and cannot raise it again for `shieldDownSeconds`. `hitsAllies` false spares
         // the launching ship and its own side (the ship it was locked on is never spared).
         // Shot down on the way, it does nothing.
-        type: 'torpedo', speed: 420, turnRate: 2.4, damage: 150, shieldMult: 0.4, hullMult: 1.5,
-        // Half as far again as the ordinary torpedo, and it homes on a lock well off the nose.
-        lifetime: PLAYER_TORPEDO_LIFETIME * 1.5, lockConeDeg: 75,
+        // Half as fast again as the ordinary torpedo with twice its fuel: 630 m/s for 8.6 s is
+        // about 5.4 km, three times as far. It homes on a lock well off the nose.
+        type: 'torpedo', speed: PLAYER_TORPEDO_SPEED * 1.5, turnRate: 2.4, damage: 150, shieldMult: 0.4, hullMult: 1.5,
+        lifetime: PLAYER_TORPEDO_LIFETIME * 2, lockConeDeg: 75,
         radius: 2.6, hp: 60, color: '#ffa24a', mount: [0, -1.2, -9],
         breach: { ability: 'breachTorpedo', radius: 1500, shieldDownSeconds: 10, hitsAllies: false },
     },

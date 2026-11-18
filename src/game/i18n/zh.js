@@ -122,7 +122,7 @@ export default {
     'ui.ability.cooldown': '冷却 {seconds} 秒',
     'ability.breachTorpedo.name': '破甲高爆鱼雷',
     'ability.breachTorpedo.short': '破甲',
-    'ability.breachTorpedo.text': '发射一枚会追踪目标的重型鱼雷，射程是普通鱼雷的 1.5 倍，飞行途中再按一次可以提前引爆。爆炸让 1.5 公里内的所有敌舰失去护盾 10 秒。',
+    'ability.breachTorpedo.text': '发射一枚会追踪目标的重型鱼雷，射程是普通鱼雷的 3 倍，飞得也快一半，飞行途中再按一次可以提前引爆。爆炸让 1.5 公里内的所有敌舰失去护盾 10 秒。',
     'ability.cloak.name': '隐身电子涂层',
     'ability.cloak.short': '隐身',
     'ability.cloak.text': '5 秒内无法被锁定，也不会被任何武器打中。自己一开火，隐身就解除。',

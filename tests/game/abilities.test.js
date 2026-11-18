@@ -161,12 +161,13 @@ test('Peregrine: opening fire ends the cloak', () => {
     }
 });
 
-test('Kestrel: the breach torpedo homes, flies half as far again, and its blast takes every shield within 1.5 km down for 10 s', () => {
+test('Kestrel: the breach torpedo homes, flies three times as far and half as fast again, and its blast takes every shield within 1.5 km down for 10 s', () => {
     const { breach } = WEAPONS.breachTorpedo;
     assert.deepEqual([breach.radius, breach.shieldDownSeconds], [1500, 10]);
     const game = scene('kestrel');
     const { ship, world } = game;
-    assert.ok(Math.abs(playerTorpedoRange(ship, WEAPONS.breachTorpedo) / playerTorpedoRange(ship, WEAPONS.playerTorpedo) - 1.5) < 1e-9);
+    assert.ok(Math.abs(playerTorpedoRange(ship, WEAPONS.breachTorpedo) / playerTorpedoRange(ship, WEAPONS.playerTorpedo) - 3) < 1e-9);
+    assert.ok(Math.abs(WEAPONS.breachTorpedo.speed / WEAPONS.playerTorpedo.speed - 1.5) < 1e-9);
 
     // Off to one side: a torpedo that flew straight would miss it.
     const target = game.put('raider', [500, 0, -1500]);
@@ -234,7 +235,10 @@ test('Kestrel: pressed again while the warhead flies, it goes off where it is', 
     // Left alone, the warhead goes off when its fuel is gone.
     const second = scene('kestrel');
     second.press();
-    assert.ok(second.until(() => second.events.some((event) => event.phase === ABILITY_PHASE.BLAST), 8) > WEAPONS.breachTorpedo.lifetime - 0.2);
+    const fuel = second.until(() => second.events.some((event) => event.phase === ABILITY_PHASE.BLAST), 12);
+    assert.ok(Math.abs(fuel - WEAPONS.breachTorpedo.lifetime) < 0.2, `after ${fuel.toFixed(2)} s`);
+    const flown = second.events.find((event) => event.phase === ABILITY_PHASE.BLAST).position.length();
+    assert.ok(Math.abs(flown - playerTorpedoRange(second.ship, WEAPONS.breachTorpedo)) < 60, `${flown.toFixed(0)} m from where it was launched`);
 });
 
 test('Shrike: the lance reaches 20 km and kills a shielded pilot in five seconds, a bare one in three', () => {
