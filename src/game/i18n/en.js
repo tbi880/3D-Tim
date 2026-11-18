@@ -131,7 +131,7 @@ export default {
     'ability.overdrive.text': 'Engines past their limit for 2 seconds: a dash during which no weapon and no collision can hurt you. Short cooldown.',
     'ability.focusLance.name': 'Focus lance',
     'ability.focusLance.short': 'LANCE',
-    'ability.focusLance.text': 'For 15 seconds your beams become one focused lance: 20 km of range and true damage that ignores shields. A shielded fighter dies in 5 seconds, a bare one in 3.',
+    'ability.focusLance.text': 'For 10 seconds your beams become one focused lance: 20 km of range and true damage that ignores shields. A shielded fighter dies in 5 seconds, a bare one in 3.',
     'ability.reactorBlast.name': 'Reactor blast',
     'ability.reactorBlast.text': 'Destroyed, its reactor goes up: fighters within 1 km die outright, pilots\' ships lose 70% of shield and hull, capital ships half. Friend and foe alike.',
 

@@ -131,7 +131,7 @@ export default {
     'ability.overdrive.text': '引擎超载猛冲 2 秒，期间任何攻击和碰撞都伤不到你。冷却很短。',
     'ability.focusLance.name': '聚能光炮',
     'ability.focusLance.short': '光炮',
-    'ability.focusLance.text': '15 秒内光束换成聚能光炮：射程 20 公里，造成无视护盾的真实伤害，有护盾的战机 5 秒击毁，没护盾的 3 秒。',
+    'ability.focusLance.text': '10 秒内光束换成聚能光炮：射程 20 公里，造成无视护盾的真实伤害，有护盾的战机 5 秒击毁，没护盾的 3 秒。',
     'ability.reactorBlast.name': '反应堆殉爆',
     'ability.reactorBlast.text': '被击毁时反应堆殉爆：1 公里内的战机当场炸毁，玩家座舰失去七成护盾和船体，主力舰失去一半。不分敌我。',
 

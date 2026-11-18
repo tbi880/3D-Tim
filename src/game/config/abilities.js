@@ -52,7 +52,7 @@ export const ABILITIES = Object.freeze({
     /** Shrike: every emitter through one lens - a 20 km beam that burns straight through shields. */
     focusLance: {
         id: 'focusLance', kind: 'lance', cooldown: ABILITY_COOLDOWN.medium,
-        duration: 15, weapon: 'focusLance',
+        duration: 10, weapon: 'focusLance',
         shieldedKillSeconds: 5, bareKillSeconds: 3, capitalDps: 120,
     },
 });

@@ -239,7 +239,7 @@ test('Kestrel: pressed again while the warhead flies, it goes off where it is', 
 
 test('Shrike: the lance reaches 20 km and kills a shielded pilot in five seconds, a bare one in three', () => {
     const lance = ABILITIES.focusLance;
-    assert.deepEqual([lance.duration, lance.shieldedKillSeconds, lance.bareKillSeconds, WEAPONS.focusLance.range], [15, 5, 3, 20000]);
+    assert.deepEqual([lance.duration, lance.shieldedKillSeconds, lance.bareKillSeconds, WEAPONS.focusLance.range], [10, 5, 3, 20000]);
 
     for (const [shielded, seconds] of [[true, 5], [false, 3]]) {
         const game = scene('shrike');
@@ -263,7 +263,7 @@ test('Shrike: the lance reaches 20 km and kills a shielded pilot in five seconds
     }
 });
 
-test('Shrike: the lance lasts fifteen seconds, wears a ship of the line down at a flat rate, and spares what cannot be hurt', () => {
+test('Shrike: the lance lasts ten seconds, wears a ship of the line down at a flat rate, and spares what cannot be hurt', () => {
     const game = scene('shrike');
     const { ship, world } = game;
     const frigate = game.put('harrier', [0, 0, -9000], { faction: UMBRA });
@@ -281,8 +281,10 @@ test('Shrike: the lance lasts fifteen seconds, wears a ship of the line down at 
     assert.equal(frigate.hull + frigate.shield, held);
     frigate.invulnerable = false;
 
-    game.run(8.1);
-    assert.equal(ship.effect('lance'), null, 'fifteen seconds');
+    game.run(2.9);
+    assert.ok(ship.effect('lance'), 'still burning just short of ten seconds');
+    game.run(0.2);
+    assert.equal(ship.effect('lance'), null, 'ten seconds');
     assert.equal(playerBeamRange(ship, WEAPONS.playerBeam), WEAPONS.playerBeam.range * ship.cls.weaponRange);
     assert.ok(Math.abs(ship.ability.cooldown - ABILITY_COOLDOWN.medium) < 0.2);
 });
