@@ -128,7 +128,7 @@ export default {
     'ability.cloak.text': 'For 5 seconds nothing can lock you and no weapon can hit you. Opening fire yourself ends it.',
     'ability.overdrive.name': 'Overdrive',
     'ability.overdrive.short': 'DASH',
-    'ability.overdrive.text': 'Engines past their limit for 2 seconds: a dash during which no weapon and no collision can hurt you. Short cooldown.',
+    'ability.overdrive.text': 'Engines past their limit for 3 seconds: a dash during which no weapon and no collision can hurt you. Short cooldown.',
     'ability.focusLance.name': 'Focus lance',
     'ability.focusLance.short': 'LANCE',
     'ability.focusLance.text': 'For 10 seconds your beams become one focused lance: 20 km of range and true damage that ignores shields. A shielded fighter dies in 5 seconds, a bare one in 3.',

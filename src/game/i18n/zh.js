@@ -128,7 +128,7 @@ export default {
     'ability.cloak.text': '5 秒内无法被锁定，也不会被任何武器打中。自己一开火，隐身就解除。',
     'ability.overdrive.name': '超载引擎',
     'ability.overdrive.short': '超载',
-    'ability.overdrive.text': '引擎超载猛冲 2 秒，期间任何攻击和碰撞都伤不到你。冷却很短。',
+    'ability.overdrive.text': '引擎超载猛冲 3 秒，期间任何攻击和碰撞都伤不到你。冷却很短。',
     'ability.focusLance.name': '聚能光炮',
     'ability.focusLance.short': '光炮',
     'ability.focusLance.text': '10 秒内光束换成聚能光炮：射程 20 公里，造成无视护盾的真实伤害，有护盾的战机 5 秒击毁，没护盾的 3 秒。',

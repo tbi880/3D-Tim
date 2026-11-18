@@ -70,7 +70,7 @@ test('every player ship but the Bulwark has an ability, on one of three lengths 
     assert.equal(scene('kestrel').ship.passive, null);
 });
 
-test('Swift: the overdrive is a two-second dash that nothing can hurt, on a short cooldown', () => {
+test('Swift: the overdrive is a three-second dash that nothing can hurt, on a short cooldown', () => {
     const game = scene('swift');
     const { ship, world } = game;
     const raider = game.put('raider', [0, 0, -5000]);
@@ -79,6 +79,7 @@ test('Swift: the overdrive is a two-second dash that nothing can hurt, on a shor
     const cruise = ship.speed;
     const hullAndShield = () => ship.hull + ship.shield;
 
+    assert.equal(ABILITIES.overdrive.duration, 3);
     assert.equal(abilityStatus(ship).state, 'ready');
     assert.equal(game.press(), null);
     assert.deepEqual(game.events.map((event) => [event.ship, event.ability, event.phase]), [[ship, 'overdrive', ABILITY_PHASE.START]]);
@@ -96,8 +97,11 @@ test('Swift: the overdrive is a two-second dash that nothing can hurt, on a shor
     assert.equal(hullAndShield(), before);
     assert.equal(game.press(), null, 'pressed again while it runs: nothing');
 
+    game.run(1);
+    assert.ok(ship.effect('overdrive'), 'still running after two seconds');
+    assert.equal(hullAndShield(), before);
     game.run(1.1);
-    assert.equal(ship.effect('overdrive'), null, 'over after two seconds');
+    assert.equal(ship.effect('overdrive'), null, 'over after three seconds');
     assert.equal(game.events.at(-1).phase, ABILITY_PHASE.END);
     applyDamage(world, ship, 10, { source: raider });
     assert.ok(hullAndShield() < before, 'and the ship can be hit again');
@@ -447,7 +451,7 @@ test('in a match the ability is used on the host, and its state comes back to th
     assert.deepEqual(heard.map((event) => [event.ship, event.ability, event.phase]), [[ann.world.player, 'overdrive', ABILITY_PHASE.START]]);
     assert.deepEqual(seenByHost.map((event) => [event.ship, event.phase]), [[shipOf(match.host.world, 'ann'), ABILITY_PHASE.START]], 'the others are told, with the ship as they see it');
 
-    match.run(2.2);
+    match.run(3.2);
     assert.equal(onServer.effect('overdrive'), null);
     assert.equal(ann.ui.hud.ability.state, 'cooldown');
     assert.ok(Math.abs(ann.world.player.ability.cooldown - onServer.ability.cooldown) < 0.5);

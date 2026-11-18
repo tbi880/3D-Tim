@@ -47,7 +47,7 @@ export const ABILITIES = Object.freeze({
     /** Swift: engines past their limit - a dodge that nothing can hit. */
     overdrive: {
         id: 'overdrive', kind: 'overdrive', cooldown: ABILITY_COOLDOWN.short,
-        duration: 2, immunity: 'all', speedMult: 1.6, accelerationMult: 8,
+        duration: 3, immunity: 'all', speedMult: 1.6, accelerationMult: 8,
     },
     /** Shrike: every emitter through one lens - a 20 km beam that burns straight through shields. */
     focusLance: {
