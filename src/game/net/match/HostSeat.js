@@ -75,6 +75,11 @@ export class HostSeat {
         return this.client.say(channel, body);
     }
 
+    /** Tells the host this player is speaking aloud, or has stopped, as any client would. */
+    talk(channel) {
+        return this.client.talk(channel);
+    }
+
     applyRefit(added) {
         this.client.applyRefit(added);
     }

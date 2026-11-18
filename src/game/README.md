@@ -45,7 +45,9 @@ Players talk to each other in writing on the same feed (`net/README.md`, "What p
 each other"): to their own side or to everybody in the system, typed (Enter on a keyboard, the
 chat button on a phone) or picked from eight ready phrases (all there is in the headset: the
 star map's comms row). The host decides who hears a line; a player can mute another on their
-own device.
+own device. And aloud, by holding a key - Z for the side, X for everybody, a button on a phone,
+the left stick's click in the headset: the sound goes straight from device to device, the host
+only says who may be heard, and a pilot who is down is not.
 
 A planet's fall into the black hole is a show too, and every device plays the same moment of
 it (`modes/battleRoyale/planetFall.js`): the match state carries the host's collapse clock and

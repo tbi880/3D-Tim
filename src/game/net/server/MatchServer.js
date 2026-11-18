@@ -8,6 +8,7 @@ import { createControls } from '../codec/inputPacket.js';
 import { NET } from '../netConfig.js';
 import { ChatLimiter, chatAudience } from '../match/chat.js';
 import { FEED_TYPE, describeChat } from '../match/feed.js';
+import { VOICE, VOICE_REFUSAL } from '../match/voice.js';
 import { cleanUpgrades } from '../match/matchInfo.js';
 import { MSG, WORLD_EVENT } from '../protocol.js';
 import { captureZone, restoreZone } from './checkpoint.js';
@@ -49,6 +50,13 @@ class Pilot {
         this.guard = null;
         /** Keeps them from flooding the others with what they say (net/match/chat.js). */
         this.chat = new ChatLimiter();
+        /**
+         * While they are speaking aloud (net/match/voice.js): `{ channel, until, heard }` - until when
+         * (server clock) without another word from their device, and the pilots who were told. Else null.
+         */
+        this.talk = null;
+        /** Keeps them from flicking their microphone on and off at the others. */
+        this.talkStarts = new ChatLimiter(VOICE.starts);
         /** True once their device has asked for the world. */
         this.joined = false;
         /** Their device must be sent the whole zone before anything else (it joined, or they changed zone). */
@@ -169,6 +177,7 @@ export class MatchServer {
             if (zone.active) zone.world.update(dt);
         }
         this.mode.update(dt);
+        this.hushOverdue(now);
 
         this.stateTimer -= dt;
         if (this.stateTimer <= 0) this.publishState();
@@ -253,6 +262,7 @@ export class MatchServer {
     removePlayer(playerId) {
         const pilot = this.pilots.get(playerId);
         if (!pilot || pilot.gone) return;
+        this.hush(pilot);
         pilot.gone = true;
         pilot.awayUntil = null;
         this.releaseLink(pilot);
@@ -302,6 +312,9 @@ export class MatchServer {
                 return;
             case MSG.CHAT:
                 if (pilot.joined) this.say(pilot, message);
+                return;
+            case MSG.VOICE:
+                if (pilot.joined) this.talk(pilot, message.channel);
                 return;
             case MSG.PING:
                 pilot.link.sendMessage(JSON.stringify({ t: MSG.PONG, n: message.n }));
@@ -607,6 +620,57 @@ export class MatchServer {
         const audience = chatAudience(this.pilots.values(), pilot, channel, sideOf);
         this.announce(FEED_TYPE.CHAT, describeChat(pilot, sideOf(pilot), channel, { text, phrase }), audience);
         return true;
+    }
+
+    /**
+     * A player's device says they are speaking aloud on `channel`, or still are, or (null) have
+     * stopped (net/match/voice.js). The sound goes from their device to the listeners' by itself;
+     * here it is decided who those are - as for what is written: the speaker's side as it is now,
+     * or everybody - and whether the pilot may talk at all (the game mode's `mayTalk`: not while
+     * they are down). The speaker's device is told whom to send to, each listener's that this
+     * player is speaking to them; a device plays nobody the host has not named.
+     * @returns {boolean} whether they are speaking now
+     */
+    talk(pilot, channel) {
+        if (channel === null) return this.hush(pilot);
+        if (pilot.gone || this.mode.mayTalk?.(pilot) === false) return this.hush(pilot, VOICE_REFUSAL.DOWN);
+        const now = this.now();
+        const before = pilot.talk;
+        // (Still speaking on the same channel is no new start.)
+        if (before?.channel !== channel && !pilot.talkStarts.take(now)) return this.hush(pilot, VOICE_REFUSAL.BUSY);
+        const sideOf = (who) => this.mode.sideOf?.(who) ?? null;
+        const listeners = chatAudience(this.pilots.values(), pilot, channel, sideOf)
+            .filter((other) => other !== pilot && other.joined && !other.gone).slice(0, VOICE.maxTargets);
+        // Whoever heard them and no longer may (the speaker changed sides, or channel) is told it is over.
+        for (const other of before?.heard ?? []) {
+            if (!listeners.includes(other) && other.joined && !other.gone) other.tell(WORLD_EVENT.VOICE, pilot.id, null);
+        }
+        pilot.talk = { channel, until: now + VOICE.timeout, heard: new Set(listeners) };
+        // Said again with every reminder from the speaker's device: a listener's device lets a
+        // speaker go after a while without word of them, and one that has just joined learns of them.
+        for (const other of listeners) other.tell(WORLD_EVENT.VOICE, pilot.id, channel);
+        pilot.tell(WORLD_EVENT.VOICE, pilot.id, channel, { to: listeners.map((other) => other.id) });
+        return true;
+    }
+
+    /** A speaker has stopped, or is stopped (`why`: VOICE_REFUSAL): those who heard them are told, and their own device. */
+    hush(pilot, why = null) {
+        const { talk } = pilot;
+        pilot.talk = null;
+        for (const other of talk?.heard ?? []) {
+            if (other.joined && !other.gone) other.tell(WORLD_EVENT.VOICE, pilot.id, null);
+        }
+        if ((talk || why) && pilot.joined && !pilot.gone) pilot.tell(WORLD_EVENT.VOICE, pilot.id, null, why ? { why } : null);
+        return false;
+    }
+
+    /** Stops the speakers whose devices have said nothing for too long, and those who may no longer talk (shot down mid-sentence). */
+    hushOverdue(now) {
+        for (const pilot of this.pilots.values()) {
+            if (!pilot.talk) continue;
+            if (this.mode.mayTalk?.(pilot) === false) this.hush(pilot, VOICE_REFUSAL.DOWN);
+            else if (now >= pilot.talk.until) this.hush(pilot);
+        }
     }
 
     /** Sends every player their match state now instead of at the next regular update. */

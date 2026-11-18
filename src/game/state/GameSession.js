@@ -12,6 +12,7 @@ import { resolvePlacement } from '../story/placement.js';
 import { StoryDirector } from '../story/StoryDirector.js';
 import { CommsQueue, estimateReadingTime } from './CommsQueue.js';
 import { MatchChat } from './MatchChat.js';
+import { MatchVoice } from './MatchVoice.js';
 import { MessageFeed } from './MessageFeed.js';
 import { computeFinalScore, killPoints } from '../config/scoring.js';
 import { CAMERA_MODES, clearSave, loadSave, recordFinalScore, saveSettings, writeSave } from './saveGame.js';
@@ -91,6 +92,10 @@ export function abilityStatus(ship) {
     };
 }
 
+/** The actions of the key held to speak aloud: `talk:team`, `talk:all` when it goes down, `talk:stop` when it comes up. */
+export const TALK_ACTION = 'talk:';
+export const TALK_STOP = 'stop';
+
 /**
  * One play session: owns the world, the story director and the comms queue, implements the
  * "stage" the story script talks to, and publishes a throttled snapshot for the HUD.
@@ -128,9 +133,23 @@ export class GameSession {
         this.feed = new MessageFeed({ onChange: (lines) => this.ui.set({ feed: lines }) });
         /** What the players of a match say to each other, on this player's end (net/match/chat.js). The store's `chat`. */
         this.chat = new MatchChat({
-            onChange: (chat) => this.ui.set({ chat }),
+            onChange: (chat) => {
+                this.ui.set({ chat });
+                // (A player muted, or heard again: at once, for what they are saying aloud too.)
+                this.voice?.applyGates();
+            },
             send: (channel, body) => this.match?.say?.(channel, body) ?? false,
         });
+        /**
+         * The same aloud (net/match/voice.js): the key held to speak, who is speaking to this player. The store's
+         * `voice`. Whoever builds multiplayer gives it the device's microphone and loudspeaker (`voice.setRadio`).
+         */
+        this.voice = new MatchVoice({
+            onChange: (voice) => this.ui.set({ voice }),
+            send: (channel) => this.match?.talk?.(channel) ?? false,
+            isMuted: (playerId) => this.chat.isMuted(playerId),
+        });
+        this.configureVoice();
         /** The first-flight tutorial: it can stop the game until the pilot has tried a control (state/Tutorial.js). */
         this.tutorial = new Tutorial(this);
 
@@ -306,6 +325,7 @@ export class GameSession {
         match.dispose();
         this.feed.clear();
         this.chat.reset();
+        this.voice.reset();
         this.world.setDifficulty(this.settings.difficulty);
         this.ui.set({ match: null, matchPanel: null, matchIntro: null, matchOutro: null, matchWatchView: false, refit: null });
     }
@@ -331,6 +351,7 @@ export class GameSession {
         if (partial.difficulty && !this.match) this.world.setDifficulty(partial.difficulty);
         if (partial.locale) setLocale(partial.locale);
         saveSettings(this.settings);
+        if ('voice' in partial || 'voiceAll' in partial || 'muted' in partial) this.configureVoice();
         this.ui.set({ settings: { ...this.settings } });
         this.events.emit(SESSION_EVENTS.SETTINGS, { settings: this.settings });
         // Switched off, the tutorial lets go of the game at once; switched on, it starts over.
@@ -348,6 +369,10 @@ export class GameSession {
         }
         if (action === 'toggleMute') {
             this.updateSettings({ muted: !this.settings.muted });
+            return;
+        }
+        if (action.startsWith(TALK_ACTION)) {
+            this.talk(action.slice(TALK_ACTION.length));
             return;
         }
         if (action === 'toggleView') {
@@ -388,6 +413,22 @@ export class GameSession {
 
     canChat() {
         return Boolean(this.match) && this.phase === PHASE.PLAYING && this.match.presenter?.canChat?.() !== false;
+    }
+
+    /**
+     * The key to speak aloud to the others of a match went down - `channel` is 'team' or 'all'
+     * (net/match/chat.js CHAT_CHANNEL) - or, 'stop', came up (state/MatchVoice.js). Whether the
+     * pilot may be heard is the host's to say; here only: not outside a match, not over its story.
+     */
+    talk(channel) {
+        if (channel === TALK_STOP) this.voice.release();
+        else if (this.canChat()) this.voice.press(channel);
+    }
+
+    /** The player's own switches for talking aloud, from their settings: voice at all, the open channel, and the game's sound. */
+    configureVoice() {
+        const { voice, voiceAll, muted } = this.settings;
+        this.voice.configure({ enabled: voice !== false, hearAll: voiceAll !== false, silenced: Boolean(muted) });
     }
 
     // ---- Stage API used by the story script (story/beats.js) ----------------------------
@@ -538,6 +579,9 @@ export class GameSession {
             this.feed.update(dt);
             // (A story that starts - the match's ending - takes the screen from an open chat window.)
             if (this.chat.isOpen && this.match.presenter?.canChat?.() === false) this.chat.close();
+            // (Nor does a pilot go on speaking into a menu: the key counts in flight only.)
+            if (this.voice.pressing !== null && this.phase !== PHASE.PLAYING) this.voice.release();
+            this.voice.update(dt);
             this.updateWaypoint();
             this.updateTimers(dt);
             this.publishHud(dt);

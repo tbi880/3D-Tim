@@ -1,5 +1,6 @@
 import { MESSAGE_FEED, lineOpacity, shownLines } from '../state/MessageFeed.js';
 import { FEED_ROLE, feedSegments } from '../ui/feedText.js';
+import { voiceRows } from '../ui/voiceText.js';
 import { roundRect, wrapText } from './canvasPanel.js';
 
 /**
@@ -115,6 +116,80 @@ function layOut(ctx, t, line, family) {
 
 const heightOf = (layout) => ROW_HEIGHT + (layout.rows.length - 1) * SAID_ROW_HEIGHT;
 
+/** Paints one laid-out line as a strip ending at `right`: its backing, the edge at its right, and its rows of pieces. */
+function paintStrip(ctx, layout, right, top, [fill, edge], family) {
+    const width = layout.width * layout.squeeze + 2 * PADDING;
+    const height = heightOf(layout);
+    roundRect(ctx, right - width, top, width, height, 3);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.fillStyle = edge;
+    ctx.fillRect(right - 2, top, 2, height);
+
+    layout.rows.forEach((pieces, row) => {
+        ctx.save();
+        ctx.translate(right - width + PADDING, top + ROW_HEIGHT / 2 + 0.5 + row * SAID_ROW_HEIGHT);
+        ctx.scale(layout.squeeze, 1);
+        let x = 0;
+        for (const piece of pieces) {
+            const color = TONES[piece.tone] ?? TONES.muted;
+            ctx.font = fontOf(piece.role, family);
+            if (piece.role === FEED_ROLE.TAG) {
+                ctx.strokeStyle = color;
+                ctx.lineWidth = 0.8;
+                ctx.strokeRect(x + 0.5, -6, piece.width - 1, 12);
+                ctx.fillStyle = color;
+                ctx.fillText(piece.text, x + TAG_INSET, 0);
+            } else {
+                ctx.fillStyle = color;
+                ctx.fillText(piece.text, x, 0);
+            }
+            x += piece.width + PIECE_GAP;
+        }
+        ctx.restore();
+    });
+}
+
+/** Rows of the voice strip shown at most. */
+export const VOICE_ROWS = 3;
+/** What stands at the head of a row of the voice strip in the headset: plain marks, which every headset's font has. */
+const VR_VOICE_MARKS = Object.freeze({ own: '●', other: '◆' });
+/** The voice strip's rows, by whose they are: [fill, edge]. */
+const VOICE_STRIPS = Object.freeze({
+    live: ['rgba(6, 46, 28, 0.78)', '#9dffb0'],
+    wait: STRIPS.plain,
+    warn: ['rgba(46, 24, 6, 0.78)', '#ff9a5c'],
+});
+
+/**
+ * Who is speaking aloud (ui/voiceText.js; the page's is ui/multiplayer/VoicePanel.jsx): a row
+ * for the player while they are on the air - or why they are not - and one for each player
+ * speaking to them, at the head of the feed's column. Returns the height it took (0 with
+ * nobody speaking): the feed's lines start that much lower.
+ * @param {CanvasRenderingContext2D} ctx the head-up text pane, in logical pixels
+ * @param {object} voice the game store's `voice`
+ * @param {(key: string, params?: object) => string} t
+ * @param {object} [options] `players`, `side`, `muted` (as ui/voiceText.js `voiceRows`), `font`, `right`, `top`
+ */
+export function drawVoiceStrip(ctx, voice, t, { players = [], side = null, muted = [], font = 'sans-serif', right = FEED_RIGHT, top = FEED_TOP } = {}) {
+    // (Three rows at most: with the feed under them the column must not grow down into the view ahead.)
+    const rows = voiceRows(t, voice, { players, side, muted, compact: true, marks: VR_VOICE_MARKS }).slice(0, VOICE_ROWS);
+    if (rows.length === 0) return 0;
+    ctx.save();
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.globalAlpha = 1;
+    let y = top;
+    for (const row of rows) {
+        const measured = measure(ctx, row.pieces, font);
+        const layout = { rows: [measured.pieces], width: measured.width, squeeze: Math.min(1, INNER_WIDTH / measured.width) };
+        paintStrip(ctx, layout, right, y, VOICE_STRIPS[row.own] ?? STRIPS.plain, font);
+        y += ROW_HEIGHT + ROW_GAP;
+    }
+    ctx.restore();
+    return y - top;
+}
+
 /**
  * Draws the feed's lines (those there is room for), newest lowest, each ending at `right`.
  * @param {CanvasRenderingContext2D} ctx the head-up text pane, in logical pixels
@@ -141,38 +216,8 @@ export function drawMessageFeed(ctx, lines, t, time, { font = 'sans-serif', righ
         y += height + ROW_GAP;
         const opacity = Math.ceil(lineOpacity(line, time) * OPACITY_STEPS) / OPACITY_STEPS;
         if (opacity <= 0) continue;
-        const width = layout.width * layout.squeeze + 2 * PADDING;
-        const [fill, edge] = STRIPS[line.you] ?? STRIPS.plain;
-
         ctx.globalAlpha = opacity;
-        roundRect(ctx, right - width, lineTop, width, height, 3);
-        ctx.fillStyle = fill;
-        ctx.fill();
-        ctx.fillStyle = edge;
-        ctx.fillRect(right - 2, lineTop, 2, height);
-
-        layout.rows.forEach((pieces, row) => {
-            ctx.save();
-            ctx.translate(right - width + PADDING, lineTop + ROW_HEIGHT / 2 + 0.5 + row * SAID_ROW_HEIGHT);
-            ctx.scale(layout.squeeze, 1);
-            let x = 0;
-            for (const piece of pieces) {
-                const color = TONES[piece.tone] ?? TONES.muted;
-                ctx.font = fontOf(piece.role, font);
-                if (piece.role === FEED_ROLE.TAG) {
-                    ctx.strokeStyle = color;
-                    ctx.lineWidth = 0.8;
-                    ctx.strokeRect(x + 0.5, -6, piece.width - 1, 12);
-                    ctx.fillStyle = color;
-                    ctx.fillText(piece.text, x + TAG_INSET, 0);
-                } else {
-                    ctx.fillStyle = color;
-                    ctx.fillText(piece.text, x, 0);
-                }
-                x += piece.width + PIECE_GAP;
-            }
-            ctx.restore();
-        });
+        paintStrip(ctx, layout, right, lineTop, STRIPS[line.you] ?? STRIPS.plain, font);
     }
     ctx.restore();
 }

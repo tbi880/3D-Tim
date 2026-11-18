@@ -17,6 +17,12 @@ const BACKLOG_LIMIT = Object.freeze({ state: 8, message: 256 });
  * Two data channels: "state" (unordered, never retransmitted) for snapshots and inputs, and
  * "events" (ordered, reliable) for everything that must arrive.
  *
+ * And a line for sound, for players talking to each other (net/match/voice.js). It is part of
+ * the link from the first handshake, with nothing on it: putting a microphone on it later
+ * (`setMicrophone`) and taking it off again needs no new handshake, and what the other side
+ * sends arrives on `remoteVoice`. A browser that cannot give a link such a line gets a link
+ * without one (`voiceLine` null): everything else works.
+ *
  * The devices find each other through the lobby server: each side hands its offer / answer
  * / ICE candidates to `sendSignal`, and the other side's arrive through `handleSignal`.
  * The player who joins a room is the initiator; the host answers.
@@ -53,11 +59,18 @@ export class PeerLink {
             if (this.peer.connectionState === 'failed' || this.peer.connectionState === 'closed') this.close();
         };
         this.peer.ondatachannel = (event) => this.adopt(event.channel);
+        /** The line for sound (an RTCRtpTransceiver), or null: the calling side adds it, the answering side finds it in the offer. */
+        this.voiceLine = null;
         this.connectTimer = timers.setTimeout(() => {
             if (this.status === LINK_STATUS.CONNECTING) this.close();
         }, NET.connectTimeout * 1000);
 
         if (initiator) {
+            try {
+                this.voiceLine = this.peer.addTransceiver?.('audio', { direction: 'sendrecv' }) ?? null;
+            } catch {
+                // No sound on this link: the match does not need it.
+            }
             this.adopt(this.peer.createDataChannel(CHANNELS.STATE, { ordered: false, maxRetransmits: 0 }));
             this.adopt(this.peer.createDataChannel(CHANNELS.EVENTS, { ordered: true }));
             this.negotiate(async () => {
@@ -153,9 +166,35 @@ export class PeerLink {
             this.hasRemoteDescription = true;
             for (const candidate of this.pendingCandidates.splice(0)) this.peer.addIceCandidate(candidate).catch(() => {});
             if (type === 'offer') {
+                this.answerVoiceLine();
                 await this.peer.setLocalDescription(await this.peer.createAnswer());
                 this.sendSignal('answer', JSON.stringify(this.peer.localDescription));
             }
+        });
+    }
+
+    /** The answering side: takes up the line for sound the caller offered, both ways, before it answers. */
+    answerVoiceLine() {
+        try {
+            const line = this.peer.getTransceivers?.().find((transceiver) => transceiver.receiver?.track?.kind === 'audio') ?? null;
+            if (line) line.direction = 'sendrecv';
+            this.voiceLine = line;
+        } catch {
+            this.voiceLine = null;
+        }
+    }
+
+    /** What the other device sends on the line for sound (a MediaStreamTrack; silent while its player is), or null. */
+    get remoteVoice() {
+        return this.voiceLine?.receiver?.track ?? null;
+    }
+
+    /** Puts this device's microphone on the line for sound, or (null) takes it off: the other side then gets nothing. */
+    setMicrophone(track) {
+        const sender = this.voiceLine?.sender;
+        if (!sender || this.status === LINK_STATUS.CLOSED) return;
+        Promise.resolve(sender.replaceTrack(track)).catch(() => {
+            // The link is going down: its closing will be heard of.
         });
     }
 

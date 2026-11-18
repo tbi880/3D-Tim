@@ -1,7 +1,8 @@
 /**
  * Turns keyboard, mouse and touch input into the two things the game understands:
  *  - held `controls` (stick deflection, throttle, triggers), read once per frame;
- *  - one-shot `actions` ('cycleTarget', 'pause'...), delivered through `onAction`.
+ *  - one-shot `actions` ('cycleTarget', 'pause'...), delivered through `onAction` - among them the
+ *    two ends of the key kept down to speak aloud in a match ('talk:team' / 'talk:all', then 'talk:stop').
  *
  * Steering uses the pointer position relative to the middle of the screen as a virtual
  * joystick, so no pointer lock is needed and the site's own overlay stays clickable.
@@ -55,6 +56,12 @@ const ACTION_KEYS = Object.freeze({
     KeyI: 'match:equipment',
 });
 
+/** Kept down to speak aloud to the other players of a match: the channel each key speaks on (net/match/chat.js). */
+const TALK_KEYS = Object.freeze({
+    KeyZ: 'team',
+    KeyX: 'all',
+});
+
 export class InputController {
     /**
      * @param {object} params
@@ -68,6 +75,8 @@ export class InputController {
         this.getInvertY = getInvertY;
         this.getThrottle = getThrottle;
         this.held = new Set();
+        /** The key kept down to speak (its `code`), or null. */
+        this.talkKey = null;
         /** Virtual stick from the mouse, -1..1 on each axis (y + = pointer above centre). */
         this.pointerStick = { x: 0, y: 0 };
         /** Virtual stick from the on-screen touch joystick. */
@@ -110,6 +119,7 @@ export class InputController {
 
     releaseAll = () => {
         this.held.clear();
+        this.endTalk();
         this.pointerButtons.primary = false;
         this.pointerButtons.secondary = false;
         this.pointerStick.x = 0;
@@ -121,6 +131,14 @@ export class InputController {
 
     handleKeyDown = (event) => {
         if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+        const talk = TALK_KEYS[event.code];
+        if (talk) {
+            event.preventDefault();
+            if (event.repeat || this.talkKey === event.code) return;
+            this.talkKey = event.code;
+            this.onAction(`talk:${talk}`);
+            return;
+        }
         const held = HELD_KEYS[event.code];
         const action = ACTION_KEYS[event.code];
         if (!held && !action) return;
@@ -132,7 +150,15 @@ export class InputController {
     handleKeyUp = (event) => {
         const held = HELD_KEYS[event.code];
         if (held) this.held.delete(held);
+        if (event.code === this.talkKey) this.endTalk();
     };
+
+    /** The key to speak has come up (or the window lost the keyboard with it down: nobody goes on speaking unawares). */
+    endTalk() {
+        if (this.talkKey === null) return;
+        this.talkKey = null;
+        this.onAction('talk:stop');
+    }
 
     handlePointerMove = (event) => {
         if (event.pointerType === 'touch') {

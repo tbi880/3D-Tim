@@ -14,8 +14,9 @@ export const NET = Object.freeze({
      *    come back from being shot down charges its drive in 15 s, not a minute.
      * 8: a snapshot can carry the instruments of the ship a player without one is watching, in
      *    the own ship's place: an older client would take that ship for its own.
-     * 9: players talk to each other (MSG.CHAT, match/chat.js): an older host would count what
-     *    a device says as a malformed packet, a strike each.
+     * 9: players talk to each other, in writing and aloud (MSG.CHAT, MSG.VOICE; match/chat.js,
+     *    match/voice.js): an older host would count what a device says as a malformed packet, a
+     *    strike each. Every link carries a line for sound (transport/PeerLink.js).
      */
     protocolVersion: 9,
 

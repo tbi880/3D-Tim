@@ -42,6 +42,11 @@ export const useGameStore = create(() => ({
      * channel they speak on, the last lines said, the players they have muted, and why the last thing was not said.
      */
     chat: { open: false, channel: 'team', history: [], muted: [], notice: null },
+    /**
+     * The same aloud (state/MatchVoice.js): the player's switches, how the microphone stands, the channel whose
+     * key they hold and the one the host has them speaking on, who is speaking to them, and why they are not heard.
+     */
+    voice: { enabled: true, hearAll: true, mic: 'unavailable', pressing: null, onAir: null, talkers: [], notice: null },
     /** The match's own window that is open over the flight view ('map'), or null. */
     matchPanel: null,
     /** VR: a pilot who is down has put their menu away to watch somebody fly (modes/battleRoyale/BattleRoyalePresenter.js setWatchView). */

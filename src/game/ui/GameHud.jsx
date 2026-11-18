@@ -8,6 +8,7 @@ import { abilityStateText } from './abilityText.js';
 import CommsPanel from './CommsPanel.jsx';
 import MessageFeed from './MessageFeed.jsx';
 import ChatPanel from './multiplayer/ChatPanel.jsx';
+import { VoiceStrip } from './multiplayer/VoicePanel.jsx';
 import { DockPrompt, MatchAlerts, MatchButtons, MatchStatus, RespawnPrompt, TeamPanel, WatchTag } from './multiplayer/MatchHud.jsx';
 
 /**
@@ -466,6 +467,8 @@ function TouchHud({ session, radarCanvasRef }) {
                 </div>
                 <Toast />
                 {/* A match's news - who shot whom down - under them, a few short lines that end above the buttons. */}
+                {/* Who is speaking aloud, while anybody is. */}
+                <VoiceStrip compact />
                 <MessageFeed session={session} compact />
             </div>
             <TitleCard />
@@ -500,6 +503,7 @@ function DesktopHud({ session, radarCanvasRef }) {
             <div className="eod-dock eod-dock--right">
                 <TargetPanel />
                 <Toast />
+                <VoiceStrip />
                 <MessageFeed session={session} />
                 {/* What the players say shows on the feed; this is where the player answers (Enter). */}
                 <ChatPanel session={session} />

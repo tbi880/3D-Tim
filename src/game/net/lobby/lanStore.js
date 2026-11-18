@@ -5,6 +5,7 @@ import { useAuthStore } from '../../../hooks/useAuthStore';
 import { STORAGE_KEYS } from '../../config/gameConfig.js';
 import { isTouchDevice } from '../../input/device.js';
 import { PeerLink } from '../transport/PeerLink.js';
+import { VoiceRadio } from '../voice/VoiceRadio.js';
 import { describeDevice } from './deviceInfo.js';
 import { measureStepCost } from './hostFitness.js';
 import { LanMultiplayer, initialLanState } from './LanMultiplayer.js';
@@ -12,7 +13,7 @@ import { LobbyClient } from './LobbyClient.js';
 
 /**
  * Where LAN multiplayer meets the browser: the store the lobby screens read, and the one
- * place that knows the lobby server's address, SignalR, WebRTC and the site's sign-in.
+ * place that knows the lobby server's address, SignalR, WebRTC, the microphone and the site's sign-in.
  * Everything else in net/ is given these and runs just as well in Node.
  */
 
@@ -71,7 +72,7 @@ const loadoutStore = {
 /** Builds LAN multiplayer for one visit to the game. */
 export function createLanMultiplayer(session) {
     useLanStore.setState(initialLanState());
-    return new LanMultiplayer({
+    const lan = new LanMultiplayer({
         session,
         store: { set: (partial) => useLanStore.setState(partial), get: () => useLanStore.getState() },
         createLobby: (handlers) => new LobbyClient({ url: lobbyUrl, getToken: accountToken, signalR, handlers }),
@@ -81,4 +82,7 @@ export function createLanMultiplayer(session) {
         loadoutStore,
         measureStepCost,
     });
+    // Players talk over the links the devices already have: the session's voice gets this device's microphone and loudspeaker.
+    session.voice.setRadio(new VoiceRadio({ links: () => lan.links }));
+    return lan;
 }

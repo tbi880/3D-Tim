@@ -54,15 +54,36 @@ function HistoryLine({ line, compact }) {
     );
 }
 
-/** The other people in the match (computer-flown players say nothing), each with a switch to stop hearing them. */
+/** The player's own switches for talking aloud (state/MatchVoice.js): voice at all, and the channel everybody is on. */
+function VoiceSwitches({ session }) {
+    const t = useT();
+    const voice = useGameStore((state) => state.voice);
+    const flip = (name, on) => (
+        <button type="button" className="eod-chat-chip" aria-pressed={on} onClick={() => session.updateSettings({ [name]: !on })}>
+            {t(`mp.voice.switch.${name}`)} · {t(on ? 'mp.voice.on' : 'mp.voice.off')}
+        </button>
+    );
+    return (
+        <li className="eod-chat-switches">
+            {flip('voice', voice.enabled)}
+            {voice.enabled && flip('voiceAll', voice.hearAll)}
+        </li>
+    );
+}
+
+/**
+ * The other people in the match (computer-flown players say nothing), each with a switch to stop hearing them -
+ * what they write and what they say aloud - under the player's switches for talking aloud.
+ */
 function PlayerList({ session, muted }) {
     const t = useT();
     const players = useGameStore((state) => state.match?.players);
     const me = session.match?.localPlayerId ?? null;
     const others = (players ?? []).filter((player) => !player.bot && player.id !== me);
-    if (others.length === 0) return <p className="eod-chat-note">{t('mp.chat.noPlayers')}</p>;
     return (
         <ul className="eod-chat-players">
+            <VoiceSwitches session={session} />
+            {others.length === 0 && <li><span className="eod-chat-note">{t('mp.chat.noPlayers')}</span></li>}
             {others.map((player) => {
                 const isMuted = muted.includes(player.id);
                 return (

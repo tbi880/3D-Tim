@@ -6,6 +6,7 @@ import { EQUIPMENT_ORDER } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
 import { ChatButton } from './ChatPanel.jsx';
 import { EQUIPMENT_ICONS } from './EquipmentPanel.jsx';
+import { TalkButton } from './VoicePanel.jsx';
 
 /**
  * The battle royale's part of the in-flight HUD: which side the pilot is on, where they
@@ -13,7 +14,8 @@ import { EQUIPMENT_ICONS } from './EquipmentPanel.jsx';
  * station's dock when the ship is in it, the comrades, where to come back after being shot
  * down and whom to watch meanwhile - and the buttons for the map, the refit window,
  * reinforcements, docking and the equipment (keys G, U, B, E and I), and for talking to the
- * other players (Enter; the window itself is ChatPanel.jsx).
+ * other players, in writing (Enter; the window itself is ChatPanel.jsx) and aloud (kept
+ * down; VoicePanel.jsx).
  *
  * While the player is down and watches a comrade fly, the panels that are about a pilot in
  * flight - planet, jump drive, refits, equipment, a docking in progress, the collapse's warnings
@@ -133,6 +135,7 @@ export function MatchButtons({ session }) {
                 <kbd>{t('mp.hud.keySummon')}</kbd>{t('mp.hud.summon')}<b>{you.summons}</b>
             </button>
             <ChatButton session={session} />
+            <TalkButton session={session} />
         </div>
     );
 }

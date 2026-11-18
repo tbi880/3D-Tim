@@ -11,7 +11,8 @@ import { ORBIT, createOrbit, recentreOrbit, stepOrbit } from './vrOrbit.js';
  *   right stick click  lock the hostile nearest the crosshair (R on a keyboard); kept down,
  *                      steps on through the others (T), as the LOCK button does on a phone
  *   left stick         up / down = throttle, left / right = roll
- *   left stick click   re-centre the seat
+ *   left stick click   re-centre the seat; kept down in a match: speak aloud to the other players
+ *                      for as long as it is down (on the channel chosen in the comms menu)
  *   right trigger      beam arrays (hold)        left trigger    torpedo
  *   left grip          afterburner (hold)
  *   right grip         chase view: held, the right stick swings the camera round the ship
@@ -42,6 +43,8 @@ export const LOCK_REPEAT_SECONDS = 0.65;
 export const CONFIRM_HOLD_SECONDS = 0.8;
 /** B kept down this long pauses; let go sooner, it switches the view. */
 export const PAUSE_HOLD_SECONDS = 0.6;
+/** The left stick kept clicked this long is the key to speak; let go sooner, it re-centres the seat. */
+export const TALK_HOLD_SECONDS = 0.3;
 
 function deadZone(value) {
     const magnitude = Math.abs(value);
@@ -66,7 +69,8 @@ function stick(gamepad) {
  * A button that means one thing pressed and another kept down. Only a press that went down
  * in flight counts: one that opened or closed a menu is not also read when it comes back up.
  * `step` returns what happened this frame: 'press' (it went down), 'tap' (it came up before
- * it was held), 'held' (kept down long enough; again every `repeatSeconds`, if given).
+ * it was held), 'held' (kept down long enough; again every `repeatSeconds`, if given),
+ * 'release' (it came up after it was held).
  */
 class HoldButton {
     constructor(holdSeconds, repeatSeconds = null) {
@@ -89,7 +93,7 @@ class HoldButton {
         if (!this.active) return events;
         if (!isDown) {
             this.active = false;
-            if (!this.held) events.push('tap');
+            events.push(this.held ? 'release' : 'tap');
             return events;
         }
         this.seconds += dt;
@@ -109,8 +113,11 @@ class HoldButton {
         return events;
     }
 
+    /** Forgets the press. Returns true if it was being held: whatever that started has to be ended. */
     cancel() {
+        const wasHeld = this.active && this.held;
         this.active = false;
+        return wasHeld;
     }
 }
 
@@ -119,7 +126,7 @@ export class XRGamepadInput {
      * @param {object} params
      * @param {import('../input/InputController.js').InputController} params.input
      * @param {(event: string) => void} params.onFlightAction 'targetCrosshair' | 'cycleTarget' | 'confirm' | 'confirmTap' |
-     *   'confirmHeld' | 'view' | 'pause' | 'power:cycle' | 'ability' | 'recenter'
+     *   'confirmHeld' | 'view' | 'pause' | 'power:cycle' | 'ability' | 'recenter' | 'talk' | 'talkEnd'
      * @param {(event: string) => void} params.onMenuAction 'up' | 'down' | 'left' | 'right' | 'select' | 'back'
      * @param {() => boolean} params.isMenuOpen
      * @param {() => boolean} params.getInvertY
@@ -146,6 +153,8 @@ export class XRGamepadInput {
             view: new HoldButton(PAUSE_HOLD_SECONDS),
             orbit: new HoldButton(ORBIT.tapSeconds),
         };
+        /** The left stick's click: a tap re-centres the seat, kept down it is the key to speak. Not one of `holds`: a menu does not interrupt it. */
+        this.talkHold = new HoldButton(TALK_HOLD_SECONDS);
         this.controls = { yaw: 0, pitch: 0, roll: 0, throttle: 0, boost: false, firePrimary: false, fireSecondary: false };
         this.gamepads = { left: null, right: null };
     }
@@ -174,6 +183,8 @@ export class XRGamepadInput {
         if (!left && !right) {
             this.release();
             for (const hold of Object.values(this.holds)) hold.cancel();
+            // (A controller that goes to sleep with the key down has let go of it.)
+            if (this.talkHold.cancel()) this.onFlightAction('talkEnd');
             stepOrbit(this.orbit, null, dt);
             return;
         }
@@ -193,7 +204,12 @@ export class XRGamepadInput {
             y: this.edge('left', BUTTON.upper),
         };
 
-        if (edges.leftStick) this.onFlightAction('recenter');
+        // With a menu open or not: a tap re-centres the seat, and a pilot speaking goes on speaking.
+        for (const event of this.talkHold.step(edges.leftStick, pressed(left, BUTTON.stick), dt)) {
+            if (event === 'tap') this.onFlightAction('recenter');
+            else if (event === 'held') this.onFlightAction('talk');
+            else if (event === 'release') this.onFlightAction('talkEnd');
+        }
 
         if (menuOpen) {
             this.release();
@@ -239,7 +255,7 @@ export class XRGamepadInput {
         for (const event of confirm.step(edges.a, pressed(right, BUTTON.lower), dt)) {
             if (event === 'press') this.onFlightAction('confirm');
             else if (event === 'tap') this.onFlightAction('confirmTap');
-            else this.onFlightAction('confirmHeld');
+            else if (event === 'held') this.onFlightAction('confirmHeld');
         }
         if (edges.x) this.onFlightAction('power:cycle');
         if (edges.y) this.onFlightAction('ability');

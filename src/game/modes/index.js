@@ -19,6 +19,9 @@ import { BattleRoyalePresenter } from './battleRoyale/BattleRoyalePresenter.js';
  *   onPlayerLeft?(pilot)
  *   sideOf?(pilot)                      the side that player is on now, or null: who hears what they
  *                                       say on their side's channel (net/match/chat.js)
+ *   mayTalk?(pilot)                     false while that player may not speak aloud to the others
+ *                                       (net/match/voice.js): asked when they start, and every frame
+ *                                       while they speak
  *   describeState(pilot)                the match state for that player (net/match/matchState.js);
  *                                       it may differ per player - only put in it what they may know
  *   watchedPilot?(pilot)                the pilot whose flight a player without a ship is watching, or

@@ -3,6 +3,11 @@
  * joined by a FakeWire exchange descriptions and candidates as strings through whatever
  * signalling the test provides, and once both have each other's description their data
  * channels open and carry messages (delivered when the test calls `wire.flush()`).
+ *
+ * A line for sound (`addTransceiver('audio')`) travels with the offer: the answering side
+ * finds its end of it in `getTransceivers()` once it has the offer, receive-only until it
+ * says otherwise. What one end's sender is given (`replaceTrack`) is what the other end's
+ * `receiver.track.source` reads - if both ends agreed to that direction.
  */
 export class FakeWire {
     constructor() {
@@ -79,6 +84,35 @@ class FakeChannel {
     }
 }
 
+/** One end of a line for sound. */
+class FakeTransceiver {
+    constructor(direction) {
+        this.direction = direction;
+        this.other = null;
+        const line = this;
+        this.sender = {
+            track: null,
+            replaced: [],
+            async replaceTrack(track) {
+                this.track = track;
+                this.replaced.push(track);
+            },
+        };
+        this.receiver = {
+            track: {
+                kind: 'audio',
+                /** What arrives: the other end's microphone, if it is sending and this end receives. */
+                get source() {
+                    const { other } = line;
+                    const sends = other && ['sendrecv', 'sendonly'].includes(other.direction);
+                    const receives = ['sendrecv', 'recvonly'].includes(line.direction);
+                    return sends && receives ? other.sender.track : null;
+                },
+            },
+        };
+    }
+}
+
 class FakePeerConnection {
     constructor(wire, config) {
         this.wire = wire;
@@ -86,6 +120,7 @@ class FakePeerConnection {
         this.id = wire.created++;
         wire.peers.push(this);
         this.channels = [];
+        this.transceivers = [];
         this.localDescription = null;
         this.remoteDescription = null;
         this.candidates = [];
@@ -100,6 +135,17 @@ class FakePeerConnection {
         const channel = new FakeChannel(this.wire, label, options);
         this.channels.push(channel);
         return channel;
+    }
+
+    addTransceiver(kind, { direction = 'sendrecv' } = {}) {
+        if (kind !== 'audio') throw new Error('only sound');
+        const transceiver = new FakeTransceiver(direction);
+        this.transceivers.push(transceiver);
+        return transceiver;
+    }
+
+    getTransceivers() {
+        return [...this.transceivers];
     }
 
     async createOffer() {
@@ -121,6 +167,15 @@ class FakePeerConnection {
     async setRemoteDescription(description) {
         if (description?.type !== 'offer' && description?.type !== 'answer') throw new Error('not a session description');
         this.remoteDescription = description;
+        // The caller's lines for sound appear on the answering side with the offer, receive-only.
+        if (description.type === 'offer') {
+            for (const offered of this.wire.peers[description.from]?.transceivers ?? []) {
+                const mine = new FakeTransceiver('recvonly');
+                mine.other = offered;
+                offered.other = mine;
+                this.transceivers.push(mine);
+            }
+        }
         this.connectIfReady();
     }
 

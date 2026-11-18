@@ -116,7 +116,8 @@ nothing new travels; its ships are tagged, so a checkpoint finds the squad again
 | --- | --- | --- | --- |
 | input | state | client, every frame | 11 bytes: stick, throttle, buttons (`codec/inputPacket.js`) |
 | snapshot | state | server, 30 / s | every ship's pose, hull, shield, flags (boosting, cloaked, shield held down ...); beams; the receiver's own ship in full, with where its ability stands - or, while the receiver has no ship and watches another pilot fly, that pilot's ship in its place, for the HUD (`codec/snapshotPacket.js`) |
-| hello / action / req / chat / ping | events | client | "send me the world", a pilot action, a request to the game mode, something said to the other players (`protocol.js`) |
+| hello / action / req / chat / voice / ping | events | client | "send me the world", a pilot action, a request to the game mode, something said to the other players, "I am speaking aloud" (`protocol.js`) |
+| sound | the link's line for sound | a speaking player's device, to each listener's | the microphone, as the browser encodes it - never through the host (`transport/PeerLink.js`, `voice/VoiceRadio.js`) |
 | welcome / batch | events | server | the whole zone; then what happened each frame: spawns, hits, kills, abilities starting, ending and going off, the match state, lines for the message feed |
 
 Remote ships are drawn a moment (45 ms) behind the newest snapshot, blended between two
@@ -166,6 +167,39 @@ said is kept anywhere else, and nothing outlasts the match. The window is
 `ui/multiplayer/ChatPanel.jsx` on the page (Enter; a bar along the top edge on a phone) and a
 menu of phrases in the headset (`xr/VRMatchMenu.js`, from the star map). A game mode may shut
 it while it has the screen to itself (`canChat`).
+
+### ...and aloud
+
+By holding a key (`match/voice.js` has the rules): Z for the player's side and X for
+everybody on a keyboard, a button among the match's on a phone, the left stick's click in the
+headset - the last two on the channel the chat is set to.
+
+The sound goes from device to device and never through the host. Every `PeerLink` has a line
+for sound from its first handshake, with nothing on it (the caller adds an audio transceiver,
+the answerer takes it up both ways before answering), so a microphone goes on it and comes off
+it (`setMicrophone`: `replaceTrack`) without another handshake and without the lobby server.
+`voice/VoiceRadio.js` is the one place that touches the browser's media: it asks for the
+microphone the first time the player wants to speak (echo cancelling, noise suppression and
+automatic gain on), gives it back when the match ends, and plays each other device's line
+through an element that is silent until it is told otherwise.
+
+Who speaks to whom is the host's to say. A device asks (`voice { c }`, again every two
+seconds while the key is down, `c: null` when it comes up); `MatchServer.talk` refuses a pilot
+the game mode says may not talk (`mayTalk`: in the battle royale, one who is down - shot down
+mid-sentence, they are cut off), works out the listeners as for what is written, and tells
+the speaker's device whom to send to and each listener's that this player is speaking to them
+(`['voice', playerId, channel, extra]`). On a device `state/MatchVoice.js` opens the
+microphone only to the devices the host named, and plays a device only while the host says
+its player is speaking to this one - less those the player has muted, the open channel if they
+do not listen to it, and everybody if they switched voice off. A speaker nothing is heard of
+for five seconds is taken to have stopped, at both ends. So a pilot who is down is not heard
+whatever their device does, and nobody is heard on a side's channel they are not of.
+
+Nothing spoken is recorded or kept anywhere. With ten people speaking to everybody a device
+sends its microphone nine times (about 30 kbit/s each); across the internet a pair of devices
+that cannot reach each other directly sends it through the TURN relay like the rest of their
+link. Two devices with no link at all (the mesh is not always whole) do not hear each other,
+though what they write still arrives.
 
 ## Cheating
 

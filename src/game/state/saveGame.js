@@ -87,6 +87,9 @@ export function defaultSettings() {
         cameraMode: isTouchDevice() ? 'chase' : 'cockpit',
         /** Rendering preset (config/graphics.js). */
         graphics: DEFAULT_GRAPHICS,
+        /** Multiplayer: talking aloud with the other players at all, and listening to the channel everybody is on (state/MatchVoice.js). */
+        voice: true,
+        voiceAll: true,
         /** The first-flight tutorial in the prologue: on until it has been finished or skipped (state/Tutorial.js). */
         tutorial: true,
     };

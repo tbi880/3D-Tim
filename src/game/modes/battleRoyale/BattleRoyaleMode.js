@@ -1025,6 +1025,14 @@ export class BattleRoyaleMode {
         return this.contestants.get(pilot.id)?.faction ?? null;
     }
 
+    /**
+     * Only a pilot in a ship speaks aloud to the others (net/match/voice.js): one who is shot down is
+     * cut off, and is heard again once they are back in one. (They still read and write, and still listen.)
+     */
+    mayTalk(pilot) {
+        return Boolean(this.contestants.get(pilot.id)?.alive) && Boolean(pilot.ship?.alive);
+    }
+
     // ---- What players ask for ----------------------------------------------------------------
 
     /** `data` comes straight from a player's device: every field is checked before it is used. */

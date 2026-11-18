@@ -97,6 +97,9 @@ export default function VRCameraRig({ game }) {
                 const inMatch = Boolean(session.match);
                 switch (action) {
                     case 'recenter': recenterSoon(); break;
+                    // The left stick kept clicked is the key to speak aloud in a match, on the channel chosen in the comms menu.
+                    case 'talk': session.handleAction(`talk:${session.chat.channel}`); break;
+                    case 'talkEnd': session.handleAction('talk:stop'); break;
                     case 'pause': session.togglePause(); break;
                     case 'view':
                         // B: cockpit or chase (the headset keeps a view of its own, apart from the flat page's).

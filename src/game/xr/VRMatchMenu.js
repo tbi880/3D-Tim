@@ -392,8 +392,10 @@ function oneRow(text) {
  * What to say to the other players (ui/multiplayer/ChatPanel.jsx in the headset, where nothing
  * can be typed): the channel - the player's own side, or everybody in the system - and a row
  * for each ready phrase (net/match/chat.js); picking one says it and puts the menu away. Above
- * them, the last few lines said. A second page lists the other people in the match, each of
- * whom can be muted. (State: state/MatchChat.js, the store's `chat`.)
+ * them, the last few lines said. A row sets how the pilot takes part in the talking aloud (the
+ * left stick, kept clicked, is the key to speak: xr/XRGamepadInput.js). A second page lists the
+ * other people in the match, each of whom can be muted - what they write and what they say.
+ * (State: state/MatchChat.js and state/MatchVoice.js, the store's `chat` and `voice`.)
  */
 function comms(session, state, match, t, view) {
     const { chat } = session;
@@ -423,6 +425,13 @@ function comms(session, state, match, t, view) {
     if (notice) lines.push(t(`mp.chat.${notice.reason}`, { seconds: notice.seconds ?? 0 }));
     else if (lines.length === 0) lines.push(t('mp.vr.commsNote'));
     const flip = () => chat.switchChannel();
+    // Talking aloud: on, on but deaf to the channel everybody is on, or off (the player's settings; state/MatchVoice.js).
+    const { voice } = state;
+    const listening = !voice.enabled ? 'off' : voice.hearAll ? 'all' : 'team';
+    const listen = (step) => () => {
+        const next = cycle(['all', 'team', 'off'], listening, step);
+        session.updateSettings({ voice: next !== 'off', voiceAll: next !== 'team' });
+    };
     return {
         key: 'match:comms',
         title: t('mp.chat.title'),
@@ -431,6 +440,7 @@ function comms(session, state, match, t, view) {
             // (No second line under a row here: with eleven rows there is no room for one.)
             { label: t('mp.chat.channel'), value: t(`mp.chat.tag.${channel}`), left: flip, right: flip, select: flip },
             ...CHAT_PHRASES.map((phrase) => ({ label: t(`mp.chat.phrase.${phrase}`), select: () => { if (chat.say({ phrase }).ok) close(); } })),
+            { label: t('mp.vr.voice'), value: t(`mp.vr.voice.${listening}`), left: listen(-1), right: listen(1), select: listen(1) },
             { label: t('mp.vr.commsMute'), value: muted.length > 0 ? String(muted.length) : null, select: () => view.setCommsPlayers(true) },
             { label: t('mp.map.close'), select: close },
         ],

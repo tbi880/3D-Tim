@@ -14,6 +14,7 @@ import { decodeSnapshot } from '../codec/snapshotPacket.js';
 import { NET } from '../netConfig.js';
 import { MSG, WORLD_EVENT } from '../protocol.js';
 import { FEED_TYPE, readFor, sanitizeFeedMessage } from './feed.js';
+import { sanitizeVoiceEvent } from './voice.js';
 import { cleanUpgrades } from './matchInfo.js';
 import { MATCH_PHASE, isMatchOver, sanitizeBasicState } from './matchState.js';
 import { EntityIndex, spawnReplicaProjectile, spawnReplicaShip } from './replication.js';
@@ -27,7 +28,7 @@ const PROJECTILE_GRACE = 1.5;
 /** Snapshots kept while nothing reads them; older ones are worthless anyway. */
 const MAX_UNREAD_SNAPSHOTS = 4;
 /** Events that mean something even while this device has not been sent a zone yet. */
-const PLACELESS_EVENTS = new Set([WORLD_EVENT.MATCH, WORLD_EVENT.MODE, WORLD_EVENT.STAGE, WORLD_EVENT.FEED]);
+const PLACELESS_EVENTS = new Set([WORLD_EVENT.MATCH, WORLD_EVENT.MODE, WORLD_EVENT.STAGE, WORLD_EVENT.FEED, WORLD_EVENT.VOICE]);
 /** Calls the host may make on this device's stage. */
 const STAGE_CALLS = new Set(['showTitleCard', 'setHint', 'playMusic', 'playCue']);
 const FACTIONS = new Set(Object.values(FACTION));
@@ -330,6 +331,16 @@ export class ClientMatch {
     say(channel, { text = null, phrase = null }) {
         if (!this.link.isOpen) return false;
         this.send({ t: MSG.CHAT, c: channel, ...(phrase !== null ? { p: phrase } : { x: text }) });
+        return true;
+    }
+
+    /**
+     * Tells the host this player is speaking aloud on `channel` (CHAT_CHANNEL), still is, or - null -
+     * has stopped (net/match/voice.js). Returns false if there is no link to say it on.
+     */
+    talk(channel) {
+        if (!this.link.isOpen) return false;
+        this.send({ t: MSG.VOICE, c: channel });
         return true;
     }
 
@@ -713,6 +724,12 @@ export class ClientMatch {
                 // player this one has muted goes no further.
                 if (line.type === FEED_TYPE.CHAT && !session.chat.hear(line)) break;
                 session.feed.post(line);
+                break;
+            }
+            case WORLD_EVENT.VOICE: {
+                // Who is speaking aloud to this player - or, about this player, whether the host lets them (net/match/voice.js).
+                const event = sanitizeVoiceEvent(a, b, c ?? null);
+                if (event) session.voice.heard(event, this.localPlayerId);
                 break;
             }
             default:

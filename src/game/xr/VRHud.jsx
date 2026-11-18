@@ -18,7 +18,7 @@ import { tutorialKeys, tutorialParams, tutorialText } from '../ui/tutorialText.j
 import { createCanvasPanel, drawMeter, roundRect, wrapText } from './canvasPanel.js';
 import { isStoryShown } from './menuPlacement.js';
 import { drawStoryCaption, storyCaption } from './vrCaption.js';
-import { drawMessageFeed } from './vrMessageFeed.js';
+import { FEED_TOP, drawMessageFeed, drawVoiceStrip } from './vrMessageFeed.js';
 
 /**
  * The flight HUD inside the headset. Everything hangs off the pilot's seat (the player
@@ -379,7 +379,9 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         // The comrades, always (top left, clear of the objective and the alerts).
         drawTeam(ctx, state.match, t);
         // The match's news - who shot whom down - on the other side, in the upper right.
-        drawMessageFeed(ctx, state.feed, t, feedTime, { font: FONT });
+        // Over it, while anybody speaks aloud: who (and the pilot themself, while they hold the key).
+        const voiceHeight = drawVoiceStrip(ctx, state.voice, t, { players: state.match.players, side: you.faction, muted: state.chat.muted, font: FONT });
+        drawMessageFeed(ctx, state.feed, t, feedTime, { font: FONT, top: FEED_TOP + voiceHeight });
         // Watching somebody fly with the menu put away: whom (and their ship), how the comeback stands, and B for the menu.
         if (!you.alive && you.watching && state.matchWatchView) {
             const player = state.match.players.find((entry) => entry.id === you.watching);

@@ -399,3 +399,20 @@
 /* (Sixteen pixels: a phone's browser zooms the page in on a box with smaller type.) */
 .eod-chat--compact .eod-chat-box { padding: 5px 8px; font-size: 16px; }
 .eod-chat--compact .eod-chat-close { width: 28px; height: 26px; }
+
+/* Talking aloud (VoicePanel.jsx): the key to speak among the match's buttons, and who is speaking, over the feed. */
+.eod-match-button--talk { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.eod-match-button--talk-on { border-color: var(--eod-amber); color: var(--eod-amber); }
+.eod-hud .eod-match-button--talk-live { color: #04121e; background: var(--eod-green); border-color: var(--eod-green); }
+.eod-match-button--talk-live kbd { border-color: currentColor; }
+.eod-voice-line { animation: none; }
+.eod-voice-line--live { background: rgba(6, 46, 28, 0.78); border-right-color: var(--eod-green); }
+.eod-voice-line--warn { border-right-color: #ff9a5c; white-space: normal; }
+.eod-chat-switches { flex-wrap: wrap; justify-content: flex-start !important; gap: 4px !important; padding-bottom: 4px; border-bottom: 1px solid var(--eod-border); }
+/* A phone: six buttons between the thumbs - each as wide as its word, none wrapped, and the key to speak is its picture alone. */
+.eod-hud--touch .eod-centre-stack > .eod-match-buttons .eod-match-button { flex: 1 1 auto; white-space: nowrap; }
+.eod-hud--touch .eod-match-button--talk { flex: 0 0 auto; padding-left: 9px; padding-right: 9px; font-size: 0; gap: 0; }
+.eod-hud--touch .eod-match-button--talk span { font-size: 13px; }
+/* There the column of speakers and news must end above the buttons: two speakers shown, and two lines of news under them. */
+.eod-hud--touch .eod-voice .eod-voice-line:nth-child(n + 3) { display: none; }
+.eod-hud--touch .eod-dock--right:has(.eod-voice) .eod-feed:not(.eod-voice) .eod-feed-line:nth-last-child(n + 3) { display: none; }

@@ -15,6 +15,9 @@ import { NET } from './netConfig.js';
  *   chat    { c, x | p }    something said to the other players (match/chat.js): c = the channel
  *                           ('team' or 'all'), and x = the text or p = a ready phrase's id. Who
  *                           says it and who hears it is the host's to work out, not the device's
+ *   voice   { c }           the player is speaking aloud on channel c, or (c: null) has stopped
+ *                           (match/voice.js). The sound itself goes from device to device; this is
+ *                           how the host knows, and decides who may hear
  *   ping    { n }           echoed back as pong, for the latency read-out
  *   links   { c, r }        how fit this device is to host: c = milliseconds per benchmark step,
  *                           r = { playerId: round trip in ms } to the devices it is linked to
@@ -41,6 +44,7 @@ export const MSG = Object.freeze({
     ACTION: 'action',
     REQUEST: 'req',
     CHAT: 'chat',
+    VOICE: 'voice',
     PING: 'ping',
     WELCOME: 'welcome',
     BATCH: 'batch',
@@ -114,6 +118,12 @@ export const WORLD_EVENT = Object.freeze({
      * type it does not know.
      */
     FEED: 'feed',
+    /**
+     * A player is speaking aloud to the receiving player, or has stopped: `[kind, playerId, channel | null, extra]`
+     * (match/voice.js). To the speaker's own device `extra` is `{ to: [playerId] }` - whom to send
+     * the microphone to - or `{ why }` when the host has them stop.
+     */
+    VOICE: 'voice',
 });
 
 const REQUEST_NAME = /^[a-z][A-Za-z]{0,23}$/;
@@ -167,6 +177,10 @@ export function parseClientMessage(raw) {
             if (!body) throw new PacketError('chat with nothing said');
             return { t: MSG.CHAT, channel: message.c, text: body.text, phrase: body.phrase };
         }
+
+        case MSG.VOICE:
+            if (message.c !== null && !isChatChannel(message.c)) throw new PacketError('voice without a channel');
+            return { t: MSG.VOICE, channel: message.c };
 
         case MSG.PING:
             if (!isFiniteNumber(message.n)) throw new PacketError('ping without a number');
