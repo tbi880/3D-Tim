@@ -48,6 +48,8 @@ export class VRMenu {
         this.launch = null;
         /** Title screen: the ship page is open ({ before }: the ship the player had on opening it, which Back gives them again). */
         this.shipPage = null;
+        /** In a match, on the menu of things to say: the list of players to mute is open (xr/VRMatchMenu.js). */
+        this.commsPlayers = false;
         this.confirmingNewGame = false;
         /** Refit window: levels added so far ({ rating: levels }). */
         this.refitAdded = {};
@@ -93,11 +95,15 @@ export class VRMenu {
         if (this.shipPage && (session.phase !== PHASE.TITLE || this.launch || shipLocked())) this.shipPage = null;
         if (this.shipPage) return this.buildShipPage(state, t);
 
+        // (The list of players to mute is a page of the menu of things to say: shut with it, however it was shut.)
+        if (!state.chat?.open) this.commsPlayers = false;
         // Multiplayer has menus of its own: the lobby, and in a match the map, where to come back and the result.
         const matchMenu = buildMatchMenu(this.game, state, t, {
             lobbyOpen: this.lobbyOpen,
             setLobbyOpen: (open) => { this.lobbyOpen = open; },
             openShipPage: () => this.openShipPage(),
+            commsPlayers: this.commsPlayers,
+            setCommsPlayers: (open) => { this.commsPlayers = open; },
         });
         if (matchMenu) return matchMenu;
 
@@ -391,6 +397,9 @@ export class VRMenu {
                 else if (this.launch) this.launch = null;
                 else if (menu.key === 'ship') this.closeShipPage(false);
                 else if (menu.key === 'multiplayer') this.closeMultiplayer();
+                // In a match, on the menu of things to say: back from the players to the phrases, and from those to the flight.
+                else if (state.chat?.open && this.commsPlayers) this.commsPlayers = false;
+                else if (state.chat?.open) this.game.session.chat.close();
                 // In a match: closes the star map (back to where to come back, for a pilot who is down);
                 // on that menu, while watching somebody fly, puts the menu away to see them.
                 else if (state.matchPanel) this.game.session.match?.presenter?.setPanel(null);

@@ -17,6 +17,8 @@ import { BattleRoyalePresenter } from './battleRoyale/BattleRoyalePresenter.js';
  *   onRequest(pilot, name, data)        a player asks for something only this mode offers; `data`
  *                                       comes straight from their device: check every field
  *   onPlayerLeft?(pilot)
+ *   sideOf?(pilot)                      the side that player is on now, or null: who hears what they
+ *                                       say on their side's channel (net/match/chat.js)
  *   describeState(pilot)                the match state for that player (net/match/matchState.js);
  *                                       it may differ per player - only put in it what they may know
  *   watchedPilot?(pilot)                the pilot whose flight a player without a ship is watching, or
@@ -39,6 +41,8 @@ import { BattleRoyalePresenter } from './battleRoyale/BattleRoyalePresenter.js';
  *                                       and call `showResults` when it is done
  *   handleAction?(action, params)       a key or button of the mode's own; return true if it was
  *   holdsAttention?()                   true while a window of the mode's has the pilot's eyes off the helm
+ *   canChat?()                          false while the mode has the screen to itself (a story being
+ *                                       told): the window to talk in stays shut meanwhile
  *   applyRefit?(added)                  the refit window was confirmed
  *   missionHud?()                       the objective line (see GameSession.missionHud)
  *   update(dt)

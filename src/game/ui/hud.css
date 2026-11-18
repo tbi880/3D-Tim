@@ -315,6 +315,12 @@ html.eod-in-game .site-settings-toggle { display: none; }
 .eod-feed-tone--pirate { color: var(--eod-amber); }
 .eod-feed-tone--muted { color: rgba(205, 225, 240, 0.62); }
 .eod-feed-tone--warn { color: #ff9a5c; }
+.eod-feed-tone--plain { color: rgba(238, 246, 255, 0.96); }
+/* What a player said: the one line that may run on - it wraps, to three rows at most. */
+.eod-feed-line--chat { width: max-content; max-width: min(100%, 320px); white-space: normal; }
+.eod-feed-line--chat .eod-feed-name { flex: none; max-width: 45%; }
+.eod-feed-said { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.eod-feed-line--speaker { border-right-color: rgba(225, 240, 255, 0.75); }
 /* About the player themself: their kill in amber, their own end in red. */
 .eod-feed-line--killer { background: rgba(58, 40, 4, 0.72); border-right-color: var(--eod-amber); box-shadow: 0 0 10px rgba(255, 182, 72, 0.28); }
 .eod-feed-line--victim { background: rgba(60, 6, 18, 0.72); border-right-color: var(--eod-red); box-shadow: 0 0 10px rgba(255, 75, 110, 0.28); }
@@ -647,6 +653,9 @@ html.eod-in-game .site-settings-toggle { display: none; }
 .eod-hud--touch .eod-feed { gap: 2px; }
 .eod-hud--touch .eod-feed-line { gap: 4px; padding: 1px 6px; font-size: 9.5px; line-height: 1.4; }
 .eod-hud--touch .eod-feed-link { font-size: 9px; }
+/* What a player said: two rows at most here, and narrower - the column must end above the buttons. */
+.eod-hud--touch .eod-feed-line--chat { max-width: min(100%, 270px); }
+.eod-hud--touch .eod-feed-said { -webkit-line-clamp: 2; }
 /* A short phone, while a toast is up above it: two lines, or the third would reach the top button. */
 @media (max-height: 380px) { .eod-hud--touch .eod-dock--right:has(.eod-toast) .eod-feed-line:nth-last-child(n + 3) { display: none; } }
 

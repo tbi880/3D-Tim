@@ -506,6 +506,11 @@ export class BattleRoyalePresenter {
         return this.client?.state?.you?.dock?.left != null;
     }
 
+    /** False while a story has the screen to itself - before the match, and its ending: nothing is typed over it. */
+    canChat() {
+        return !this.outro && this.client.state?.intro == null;
+    }
+
     /**
      * With a window of the mode's open the pilot is not flying: the ship holds its course. Nor
      * are they while the ship is docked: the station has it.

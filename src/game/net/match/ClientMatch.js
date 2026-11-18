@@ -13,7 +13,7 @@ import { createControls, encodeInput, quantizeControls } from '../codec/inputPac
 import { decodeSnapshot } from '../codec/snapshotPacket.js';
 import { NET } from '../netConfig.js';
 import { MSG, WORLD_EVENT } from '../protocol.js';
-import { readFor, sanitizeFeedMessage } from './feed.js';
+import { FEED_TYPE, readFor, sanitizeFeedMessage } from './feed.js';
 import { cleanUpgrades } from './matchInfo.js';
 import { MATCH_PHASE, isMatchOver, sanitizeBasicState } from './matchState.js';
 import { EntityIndex, spawnReplicaProjectile, spawnReplicaShip } from './replication.js';
@@ -319,6 +319,18 @@ export class ClientMatch {
     /** Asks the game mode's rules for something (jump to a planet, spend refit points...). */
     request(name, data = null) {
         this.send({ t: MSG.REQUEST, k: name, ...(data ? { d: data } : {}) });
+    }
+
+    /**
+     * Says something to the other players (net/match/chat.js): the host passes it on to those
+     * who may hear it, this device among them. Returns false if there is no link to say it on.
+     * @param {string} channel CHAT_CHANNEL
+     * @param {{ text: string | null, phrase: string | null }} body one of the two
+     */
+    say(channel, { text = null, phrase = null }) {
+        if (!this.link.isOpen) return false;
+        this.send({ t: MSG.CHAT, c: channel, ...(phrase !== null ? { p: phrase } : { x: text }) });
+        return true;
     }
 
     missionHud() {
@@ -695,7 +707,12 @@ export class ClientMatch {
             case WORLD_EVENT.FEED: {
                 // A line for the side of the screen (who shot whom down...), as this player reads it.
                 const message = sanitizeFeedMessage(a, b);
-                if (message) session.feed.post(readFor(message, this.localPlayerId));
+                if (!message) break;
+                const line = readFor(message, this.localPlayerId);
+                // What a player said goes by the chat first: it keeps it to be read back, and one from a
+                // player this one has muted goes no further.
+                if (line.type === FEED_TYPE.CHAT && !session.chat.hear(line)) break;
+                session.feed.post(line);
                 break;
             }
             default:

@@ -4,7 +4,8 @@ import { useGameStore, useT } from '../state/gameStore.js';
 import { feedSegments, feedText } from './feedText.js';
 
 /**
- * The message feed on the page: the last few lines of a match's news - who shot whom down -
+ * The message feed on the page: the last few lines of a match's news - who shot whom down,
+ * and what the players say to each other (to answer: ui/multiplayer/ChatPanel.jsx) -
  * one under the other at the side of the screen, each for a few seconds (state/MessageFeed.js
  * keeps them and takes them down; with none left this draws nothing). GameHud puts it in the
  * top right dock, under the target and the toast, so it stacks with them.
@@ -25,7 +26,7 @@ function FeedLine({ line, session, compact }) {
     const [age] = useState(() => Math.max(0, session.feed.time - line.at));
     return (
         <div
-            className={`eod-feed-line ${line.you ? `eod-feed-line--${line.you}` : ''}`}
+            className={`eod-feed-line eod-feed-line--${line.type} ${line.you ? `eod-feed-line--${line.you}` : ''}`}
             style={{ animationDuration: `${line.until - line.at}s`, animationDelay: `${-age}s` }}
             title={feedText(t, line)}
         >

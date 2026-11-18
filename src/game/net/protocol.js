@@ -1,16 +1,20 @@
 import { PILOT_ACTIONS } from '../core/systems/pilotActions.js';
 import { PacketError } from './codec/binary.js';
+import { cleanChatBody, isChatChannel } from './match/chat.js';
 import { NET } from './netConfig.js';
 
 /**
  * Messages on the reliable channel, as JSON objects `{ t: type, ... }`.
  *
- * Client to host - the only four things a client may say; anything else is refused:
+ * Client to host - the only things a client may say; anything else is refused:
  *   hello   { v, m }        protocol version and match id: "send me the world"
  *   action  { a, f? }       a one-shot pilot action (core/systems/pilotActions.js);
  *                           f = [x, y, z] line of sight for 'targetCrosshair' (VR gaze)
  *   req     { k, d? }       a request to the game mode (jump to a planet, spend refit points...):
  *                           k names it, d is its data. The mode checks both (modes/index.js).
+ *   chat    { c, x | p }    something said to the other players (match/chat.js): c = the channel
+ *                           ('team' or 'all'), and x = the text or p = a ready phrase's id. Who
+ *                           says it and who hears it is the host's to work out, not the device's
  *   ping    { n }           echoed back as pong, for the latency read-out
  *   links   { c, r }        how fit this device is to host: c = milliseconds per benchmark step,
  *                           r = { playerId: round trip in ms } to the devices it is linked to
@@ -36,6 +40,7 @@ export const MSG = Object.freeze({
     HELLO: 'hello',
     ACTION: 'action',
     REQUEST: 'req',
+    CHAT: 'chat',
     PING: 'ping',
     WELCOME: 'welcome',
     BATCH: 'batch',
@@ -154,6 +159,13 @@ export function parseClientMessage(raw) {
             const data = message.d ?? null;
             if (data !== null && (typeof data !== 'object' || Array.isArray(data))) throw new PacketError('request data is not an object');
             return { t: MSG.REQUEST, k: message.k, d: data };
+        }
+
+        case MSG.CHAT: {
+            if (!isChatChannel(message.c)) throw new PacketError('chat without a channel');
+            const body = cleanChatBody(message.x, message.p);
+            if (!body) throw new PacketError('chat with nothing said');
+            return { t: MSG.CHAT, channel: message.c, text: body.text, phrase: body.phrase };
         }
 
         case MSG.PING:

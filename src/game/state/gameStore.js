@@ -37,6 +37,11 @@ export const useGameStore = create(() => ({
      * `{ id, type, weight, at, until, ... }` - a kill is `{ killer, victim, weapon, cause, you }` (net/match/feed.js).
      */
     feed: [],
+    /**
+     * The player's end of the talk in a match (state/MatchChat.js): whether the window to type in is open, the
+     * channel they speak on, the last lines said, the players they have muted, and why the last thing was not said.
+     */
+    chat: { open: false, channel: 'team', history: [], muted: [], notice: null },
     /** The match's own window that is open over the flight view ('map'), or null. */
     matchPanel: null,
     /** VR: a pilot who is down has put their menu away to watch somebody fly (modes/battleRoyale/BattleRoyalePresenter.js setWatchView). */

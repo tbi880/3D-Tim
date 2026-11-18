@@ -1,6 +1,6 @@
 import { MESSAGE_FEED, lineOpacity, shownLines } from '../state/MessageFeed.js';
 import { FEED_ROLE, feedSegments } from '../ui/feedText.js';
-import { roundRect } from './canvasPanel.js';
+import { roundRect, wrapText } from './canvasPanel.js';
 
 /**
  * The message feed inside the headset (the flat page's is ui/MessageFeed.jsx): a match's news
@@ -9,6 +9,8 @@ import { roundRect } from './canvasPanel.js';
  * over nothing the pilot flies by. It is narrow enough to stay right of the warnings that
  * come up in the middle of the pane at that height, and starts under the objective. Each line
  * holds for the seconds the feed keeps it and fades out at the end; with none there is nothing here.
+ * What a player said (net/match/chat.js) is the one line that may be long: it runs on under
+ * itself, to `SAID_ROWS` rows at most, and the lines after it stand lower.
  *
  * Drawn in the pane's logical pixels (640 x 480). A line that holds is the same picture frame
  * after frame, so the pane is uploaded again only while one comes in or fades.
@@ -26,6 +28,9 @@ export const FEED_MAX_WIDTH = 172;
 const FITS = Object.freeze([{}, { weapons: false }, { compact: true }]);
 const ROW_HEIGHT = 17;
 const ROW_GAP = 3;
+/** What a player said: the rows it may take, and the height of each after the first (px). */
+export const SAID_ROWS = 3;
+const SAID_ROW_HEIGHT = 13;
 const PADDING = 6;
 const PIECE_GAP = 5;
 /** Steps the fading is drawn in: fewer different pictures, fewer uploads. */
@@ -37,15 +42,18 @@ const TONES = Object.freeze({
     pirate: '#ffb648',
     muted: 'rgba(205, 225, 240, 0.72)',
     warn: '#ff9a5c',
+    plain: 'rgba(238, 246, 255, 0.96)',
 });
 /** A line's strip: [fill, edge] - plain, the player's own kill, the player's own end. */
 const STRIPS = Object.freeze({
     plain: ['rgba(4, 12, 22, 0.5)', 'rgba(140, 190, 230, 0.4)'],
+    speaker: ['rgba(4, 12, 22, 0.62)', 'rgba(225, 240, 255, 0.75)'],
     killer: ['rgba(58, 40, 4, 0.72)', '#ffb648'],
     victim: ['rgba(60, 6, 18, 0.72)', '#ff4b6e'],
 });
 
 const fontOf = (role, family) => (role === FEED_ROLE.NAME ? `700 11px ${family}` : role === FEED_ROLE.TAG ? `600 9px ${family}` : `500 10px ${family}`);
+const INNER_WIDTH = FEED_MAX_WIDTH - 2 * PADDING;
 /** A tag is boxed: this much room either side of its text. */
 const TAG_INSET = 3;
 
@@ -60,6 +68,52 @@ function measure(ctx, pieces, family) {
     });
     return { pieces: measured, width };
 }
+
+/**
+ * A line laid out for the column: `rows` of measured pieces (one row, but for what a player
+ * said), the width of the widest and how much it is squeezed to fit.
+ *
+ * A line with nothing long in it is told the roomiest way that fits (`FITS`), on one row. What
+ * a player said keeps its channel and its speaker on the first row, short, and the words run
+ * on from there: the rest of the first row, then whole rows under it - cut with an ellipsis
+ * after `SAID_ROWS`.
+ */
+function layOut(ctx, t, line, family) {
+    const short = feedSegments(t, line, { compact: true });
+    const said = short.find((piece) => piece.role === FEED_ROLE.SAID);
+    if (!said) {
+        let layout = null;
+        for (const fit of FITS) {
+            layout = measure(ctx, feedSegments(t, line, fit), family);
+            if (layout.width <= INNER_WIDTH) break;
+        }
+        return { rows: [layout.pieces], width: layout.width, squeeze: Math.min(1, INNER_WIDTH / layout.width) };
+    }
+    const lead = measure(ctx, short.filter((piece) => piece !== said), family);
+    ctx.font = fontOf(FEED_ROLE.SAID, family);
+    // (A speaker's name is cut short by feedText: the lead always leaves the words some room.)
+    const firstWidth = Math.max(40, INNER_WIDTH - lead.width - PIECE_GAP);
+    let [first = ''] = wrapText(ctx, said.text, firstWidth);
+    // A word that does not fit beside the speaker is not cut in two for it: the words start on the next row.
+    const after = said.text[first.length];
+    if (after !== undefined && after !== ' ' && !/[\s\u2e80-\uffff]/.test(first)) first = '';
+    const rest = said.text.slice(first.length).trimStart();
+    const texts = [...(first ? [first] : []), ...(rest ? wrapText(ctx, rest, INNER_WIDTH) : [])];
+    // (The speaker alone on the first row leaves one row fewer for the words.)
+    const room = first ? SAID_ROWS : SAID_ROWS - 1;
+    if (texts.length > room) {
+        texts.length = room;
+        let last = texts[room - 1];
+        while (last.length > 1 && ctx.measureText(`${last}…`).width > INNER_WIDTH) last = last.slice(0, -1);
+        texts[room - 1] = `${last.trimEnd()}…`;
+    }
+    const piece = (text) => ({ ...said, text, width: ctx.measureText(text).width });
+    const rows = first ? texts.map((text, index) => (index === 0 ? [...lead.pieces, piece(text)] : [piece(text)])) : [lead.pieces, ...texts.map((text) => [piece(text)])];
+    const widths = rows.map((row) => row.reduce((sum, each, index) => sum + each.width + (index > 0 ? PIECE_GAP : 0), 0));
+    return { rows, width: Math.max(...widths), squeeze: 1 };
+}
+
+const heightOf = (layout) => ROW_HEIGHT + (layout.rows.length - 1) * SAID_ROW_HEIGHT;
 
 /**
  * Draws the feed's lines (those there is room for), newest lowest, each ending at `right`.
@@ -78,46 +132,47 @@ export function drawMessageFeed(ctx, lines, t, time, { font = 'sans-serif', righ
     ctx.save();
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    shown.forEach((line, row) => {
+    let y = top;
+    for (const line of shown) {
+        const layout = layOut(ctx, t, line, font);
+        const height = heightOf(layout);
+        const lineTop = y;
+        // (A line that has faded to nothing still keeps its place: the ones under it do not jump.)
+        y += height + ROW_GAP;
         const opacity = Math.ceil(lineOpacity(line, time) * OPACITY_STEPS) / OPACITY_STEPS;
-        if (opacity <= 0) return;
-        let layout = null;
-        for (const fit of FITS) {
-            layout = measure(ctx, feedSegments(t, line, fit), font);
-            if (layout.width <= FEED_MAX_WIDTH - 2 * PADDING) break;
-        }
-        const squeeze = Math.min(1, (FEED_MAX_WIDTH - 2 * PADDING) / layout.width);
-        const width = layout.width * squeeze + 2 * PADDING;
-        const y = top + row * (ROW_HEIGHT + ROW_GAP);
+        if (opacity <= 0) continue;
+        const width = layout.width * layout.squeeze + 2 * PADDING;
         const [fill, edge] = STRIPS[line.you] ?? STRIPS.plain;
 
         ctx.globalAlpha = opacity;
-        roundRect(ctx, right - width, y, width, ROW_HEIGHT, 3);
+        roundRect(ctx, right - width, lineTop, width, height, 3);
         ctx.fillStyle = fill;
         ctx.fill();
         ctx.fillStyle = edge;
-        ctx.fillRect(right - 2, y, 2, ROW_HEIGHT);
+        ctx.fillRect(right - 2, lineTop, 2, height);
 
-        ctx.save();
-        ctx.translate(right - width + PADDING, y + ROW_HEIGHT / 2 + 0.5);
-        ctx.scale(squeeze, 1);
-        let x = 0;
-        for (const piece of layout.pieces) {
-            const color = TONES[piece.tone] ?? TONES.muted;
-            ctx.font = fontOf(piece.role, font);
-            if (piece.role === FEED_ROLE.TAG) {
-                ctx.strokeStyle = color;
-                ctx.lineWidth = 0.8;
-                ctx.strokeRect(x + 0.5, -6, piece.width - 1, 12);
-                ctx.fillStyle = color;
-                ctx.fillText(piece.text, x + TAG_INSET, 0);
-            } else {
-                ctx.fillStyle = color;
-                ctx.fillText(piece.text, x, 0);
+        layout.rows.forEach((pieces, row) => {
+            ctx.save();
+            ctx.translate(right - width + PADDING, lineTop + ROW_HEIGHT / 2 + 0.5 + row * SAID_ROW_HEIGHT);
+            ctx.scale(layout.squeeze, 1);
+            let x = 0;
+            for (const piece of pieces) {
+                const color = TONES[piece.tone] ?? TONES.muted;
+                ctx.font = fontOf(piece.role, font);
+                if (piece.role === FEED_ROLE.TAG) {
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 0.8;
+                    ctx.strokeRect(x + 0.5, -6, piece.width - 1, 12);
+                    ctx.fillStyle = color;
+                    ctx.fillText(piece.text, x + TAG_INSET, 0);
+                } else {
+                    ctx.fillStyle = color;
+                    ctx.fillText(piece.text, x, 0);
+                }
+                x += piece.width + PIECE_GAP;
             }
-            x += piece.width + PIECE_GAP;
-        }
-        ctx.restore();
-    });
+            ctx.restore();
+        });
+    }
     ctx.restore();
 }

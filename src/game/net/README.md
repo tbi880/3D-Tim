@@ -116,7 +116,7 @@ nothing new travels; its ships are tagged, so a checkpoint finds the squad again
 | --- | --- | --- | --- |
 | input | state | client, every frame | 11 bytes: stick, throttle, buttons (`codec/inputPacket.js`) |
 | snapshot | state | server, 30 / s | every ship's pose, hull, shield, flags (boosting, cloaked, shield held down ...); beams; the receiver's own ship in full, with where its ability stands - or, while the receiver has no ship and watches another pilot fly, that pilot's ship in its place, for the HUD (`codec/snapshotPacket.js`) |
-| hello / action / req / ping | events | client | "send me the world", a pilot action, a request to the game mode (`protocol.js`) |
+| hello / action / req / chat / ping | events | client | "send me the world", a pilot action, a request to the game mode, something said to the other players (`protocol.js`) |
 | welcome / batch | events | server | the whole zone; then what happened each frame: spawns, hits, kills, abilities starting, ending and going off, the match state, lines for the message feed |
 
 Remote ships are drawn a moment (45 ms) behind the newest snapshot, blended between two
@@ -135,11 +135,37 @@ checks every line on arrival (`sanitizeFeedMessage`). The device keeps the lines
 them down again (`state/MessageFeed.js`); the page and the headset draw the same words
 (`ui/feedText.js`, `ui/MessageFeed.jsx`, `xr/vrMessageFeed.js`).
 
-There is one kind today, `kill`. The feed is where what players say to each other is meant
-to go: a new kind needs a name, a check and its words (the list is at the top of
-`match/feed.js`), and - for something a player sends - a client message of its own, checked
-like the others (`protocol.js`). A device drops a type it does not know, and an older build
-ignores `feed` entries altogether, so neither needs a new protocol version.
+There are two kinds: `kill`, and `chat` (below). A new kind needs a name, a check and its
+words (the list is at the top of `match/feed.js`), and - for something a player sends - a
+client message of its own, checked like the others (`protocol.js`). A device drops a type it
+does not know, and an older build ignores `feed` entries altogether, so a new kind of line by
+itself needs no new protocol version; a new client message does (an older host counts it as a
+malformed packet).
+
+### What players say to each other
+
+In writing, on one of two channels: to their own side, or to everybody in the system
+(`match/chat.js` has the rules both ends go by). A device sends `chat { c, x | p }` - the
+channel and a text, or the id of one of a few ready phrases, which every reader gets in their
+own language (a headset has no keyboard: there the phrases are all there is). It says
+nothing about who it is or who should hear: `MatchServer.say` takes the speaker from the link
+the words came in on and the audience from the side the game mode says that speaker is on
+now (`sideOf`; a pilot who turns pirate changes channel with it), and puts the line on those
+players' message feeds, the speaker's own included - which is how a device knows it was
+said. So no device can speak in another's name or on another side's channel. Computer-flown
+players are told nothing.
+
+A text is tidied at both ends (`cleanChatText`: one line, no control or direction marks, 120
+characters). A player may say five things in any ten seconds (`ChatLimiter`); the host drops
+the rest without a strike, and a device does not send what would be dropped.
+
+On the device `state/MatchChat.js` keeps the player's end: the channel, whether the window
+is open, the last thirty lines to read back, and the players this one has muted - a muted
+player's lines are dropped there, on that device only, before they reach the feed. Nothing
+said is kept anywhere else, and nothing outlasts the match. The window is
+`ui/multiplayer/ChatPanel.jsx` on the page (Enter; a bar along the top edge on a phone) and a
+menu of phrases in the headset (`xr/VRMatchMenu.js`, from the star map). A game mode may shut
+it while it has the screen to itself (`canChat`).
 
 ## Cheating
 

@@ -1,3 +1,4 @@
+import { CHAT_CHANNEL } from '../net/match/chat.js';
 import { FEED_TYPE } from '../net/match/feed.js';
 
 /**
@@ -6,15 +7,16 @@ import { FEED_TYPE } from '../net/match/feed.js';
  * (xr/vrMessageFeed.js), which only differ in how they paint them.
  *
  * A piece is `{ text, tone, role }`:
- *   tone  'dawn' | 'umbra' | 'pirate' (a side's colour), 'muted', or 'warn'
- *   role  'tag' (a side's short name, before one of its ships), 'name' (a pilot, or a
- *         computer-flown ship's class), 'link' (what joins two names: the weapon, an arrow)
- *         or 'text' (the rest of a sentence)
+ *   tone  'dawn' | 'umbra' | 'pirate' (a side's colour), 'muted', 'warn', or 'plain'
+ *   role  'tag' (a side's short name, before one of its ships; the channel something was
+ *         said on), 'name' (a pilot, or a computer-flown ship's class), 'link' (what joins two
+ *         names: the weapon, an arrow), 'text' (the rest of a sentence) or 'said' (what a
+ *         player said: the one piece that may be long, and is wrapped)
  *
  * A kind of line has its words here: add its type to `WRITERS`.
  */
-export const FEED_ROLE = Object.freeze({ TAG: 'tag', NAME: 'name', LINK: 'link', TEXT: 'text' });
-export const FEED_TONE = Object.freeze({ MUTED: 'muted', WARN: 'warn' });
+export const FEED_ROLE = Object.freeze({ TAG: 'tag', NAME: 'name', LINK: 'link', TEXT: 'text', SAID: 'said' });
+export const FEED_TONE = Object.freeze({ MUTED: 'muted', WARN: 'warn', PLAIN: 'plain' });
 
 /** What stands between killer and victim where there is no room for the weapon's name. */
 const ARROW = '▸';
@@ -39,8 +41,26 @@ function killLine(t, { killer, victim, weapon, cause }, { tags, weapons }) {
     return [...party(t, killer, tags), { text: how, tone: FEED_TONE.MUTED, role: FEED_ROLE.LINK }, ...party(t, victim, tags)];
 }
 
+/** What a ready phrase says, or a text as it was typed (net/match/chat.js). */
+export const saidText = (t, { text, phrase }) => (phrase !== null ? t(`mp.chat.phrase.${phrase}`) : text);
+
+/**
+ * Something a player said: the channel as a tag - in the speaker's side's colour on their
+ * side's channel, grey on the open one - then who said it, in their side's colour, and what.
+ * The channel is always told, short of room or not (`tags` only shortens it): it says who else heard.
+ */
+function chatLine(t, { from, channel, text, phrase }, { tags }) {
+    const side = from.faction ?? FEED_TONE.MUTED;
+    return [
+        { text: t(`mp.chat.${tags ? 'tag' : 'tagShort'}.${channel}`), tone: channel === CHAT_CHANNEL.TEAM ? side : FEED_TONE.MUTED, role: FEED_ROLE.TAG },
+        { text: `${shorten(from.name)}:`, tone: side, role: FEED_ROLE.NAME },
+        { text: saidText(t, { text, phrase }), tone: FEED_TONE.PLAIN, role: FEED_ROLE.SAID },
+    ];
+}
+
 const WRITERS = Object.freeze({
     [FEED_TYPE.KILL]: killLine,
+    [FEED_TYPE.CHAT]: chatLine,
 });
 
 /**

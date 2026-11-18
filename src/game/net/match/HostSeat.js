@@ -37,6 +37,11 @@ export class HostSeat {
         return true;
     }
 
+    /** The player whose device this is. */
+    get localPlayerId() {
+        return this.client.localPlayerId;
+    }
+
     /** The game mode's presenter on this device (what the mode's menus and panels talk to). */
     get presenter() {
         return this.client.presenter;
@@ -63,6 +68,11 @@ export class HostSeat {
     /** Asks the game mode's rules for something, as any client would. */
     request(name, data) {
         this.client.request(name, data);
+    }
+
+    /** Says something to the other players, as any client would. */
+    say(channel, body) {
+        return this.client.say(channel, body);
     }
 
     applyRefit(added) {

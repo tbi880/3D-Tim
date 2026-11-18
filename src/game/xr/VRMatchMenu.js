@@ -6,17 +6,20 @@ import { PLANET_STATUS } from '../modes/battleRoyale/collapse.js';
 import { EQUIPMENT, EQUIPMENT_ORDER } from '../modes/battleRoyale/equipment.js';
 import { LAN_STATUS, LOBBY_SCOPE, ROOM_STATE, ROOM_VISIBILITY } from '../net/lobby/LanMultiplayer.js';
 import { useLanStore } from '../net/lobby/lanStore.js';
+import { CHAT_PHRASES } from '../net/match/chat.js';
+import { FEED_TYPE } from '../net/match/feed.js';
 import { MATCH_PHASE } from '../net/match/matchState.js';
 import { LINK_STATUS } from '../net/transport/PeerLink.js';
 import { PHASE } from '../state/GameSession.js';
+import { feedText } from '../ui/feedText.js';
 import { isStoryShown, matchMenuPlace } from './menuPlacement.js';
 import { exitVR } from './vrState.js';
 import { drawStarMap, fallFrame, respawnMarks } from './vrStarMap.js';
 
 /**
  * Multiplayer inside the headset: the LAN lobby, and in a match the star map (with the
- * beacon on it), the equipment, where to come back after being shot down, the menu and the
- * result. The flat page's screens for these (ui/
+ * beacon on it), the equipment, what to say to the other players, where to come back after
+ * being shot down, the menu and the result. The flat page's screens for these (ui/
  * multiplayer) cannot be seen in VR; these are the same choices as rows for VRMenu, which
  * draws them and moves the selection (see there for what a row is).
  *
@@ -46,10 +49,10 @@ function isDownMenuOpen(state) {
     return Boolean(you) && !you.alive && (Boolean(you.respawn) || you.out) && !state.matchWatchView;
 }
 
-/** True when a multiplayer panel should be up over the flight view: the story, the map, where to come back once shot down. */
+/** True when a multiplayer panel should be up over the flight view: the story, the map, what to say, where to come back once shot down. */
 export function isMatchMenuOpen(state) {
     const { match } = state;
-    return Boolean(match) && (match.intro != null || Boolean(state.matchOutro) || Boolean(state.matchPanel) || isDownMenuOpen(state));
+    return Boolean(match) && (match.intro != null || Boolean(state.matchOutro) || Boolean(state.matchPanel) || Boolean(state.chat?.open) || isDownMenuOpen(state));
 }
 
 /**
@@ -57,8 +60,10 @@ export function isMatchMenuOpen(state) {
  * @param {object} game { session, sound, lan }
  * @param {object} state the game store
  * @param {(key: string, params?: object) => string} t
- * @param {{ lobbyOpen: boolean, setLobbyOpen: (open: boolean) => void, openShipPage: () => void }} view whether the player opened
- *   the LAN lobby from the VR title menu, and the way to the ship page (VRMenu.buildShipPage)
+ * @param {{ lobbyOpen: boolean, setLobbyOpen: (open: boolean) => void, openShipPage: () => void,
+ *   commsPlayers: boolean, setCommsPlayers: (open: boolean) => void }} view whether the player opened
+ *   the LAN lobby from the VR title menu, the way to the ship page (VRMenu.buildShipPage), and whether,
+ *   on the menu of things to say, the list of players to mute is open
  */
 export function buildMatchMenu(game, state, t, view) {
     const { session, lan } = game;
@@ -91,6 +96,8 @@ export function buildMatchMenu(game, state, t, view) {
     const presenter = session.match?.presenter;
     if (match.intro != null) return introduction(presenter, state, t);
     if (!presenter) return null;
+    // Something to say to the others: opened from the map or from the menu of a pilot who is down, and over both.
+    if (state.chat?.open) return comms(session, state, match, t, view);
     if (state.matchPanel === MATCH_PANEL.MAP) return starMap(session, presenter, match, t);
     if (state.matchPanel === MATCH_PANEL.EQUIPMENT) return equipment(presenter, match, t);
     // Shot down: the choice of where to come back stays up until the pilot is (the map can be looked at
@@ -317,6 +324,8 @@ function starMap(session, presenter, match, t) {
         }
     }
     items.push(
+        // (Said from here, the map is put away with it: the pilot is back at the helm at once.)
+        commsRow(session, t, close),
         { label: t('mp.vr.gear'), value: you.picks > 0 ? t('mp.equipment.picks', { count: you.picks }) : carriedLine(you, t), select: () => presenter.setPanel(MATCH_PANEL.EQUIPMENT) },
         {
             label: t('mp.hud.refit'), value: String(you.points), disabled: !you.alive || you.points === 0,
@@ -340,6 +349,91 @@ function starMap(session, presenter, match, t) {
         diagram: (ctx, x, y, width, row) => drawStarMap(ctx, x, y, width, match, t, { focus: row?.planet ?? null, clock: presenter.fallClock }),
         diagramKey: JSON.stringify([match.planets, you.planet, fallFrame(presenter.fallClock)]),
         items,
+    };
+}
+
+// ---- Talking to the other players --------------------------------------------------------------
+
+/**
+ * The row that leads to the menu of things to say; its value is the channel it would be said on.
+ * `before` runs first: the window this row is on, closing.
+ */
+function commsRow(session, t, before = null) {
+    return {
+        id: 'comms',
+        label: t('mp.vr.comms'),
+        value: t(`mp.chat.tag.${session.chat.channel}`),
+        select: () => {
+            before?.();
+            session.openChat();
+        },
+    };
+}
+
+/** Lines said lately that the menu has room for above its rows, and the characters of each that fit on one row of the panel. */
+const COMMS_HISTORY = 2;
+const COMMS_LINE_LENGTH = 34;
+
+/** A line cut to one row of the panel: the menu's eleven rows need the room (the feed showed it whole). */
+function oneRow(text) {
+    const characters = Array.from(text);
+    // (A Chinese character is about twice as wide as a Latin letter.)
+    let width = 0;
+    const kept = [];
+    for (const character of characters) {
+        width += character.charCodeAt(0) > 0x2e7f ? 1 : 0.5;
+        if (width > COMMS_LINE_LENGTH) return `${kept.join('').trimEnd()}…`;
+        kept.push(character);
+    }
+    return text;
+}
+
+/**
+ * What to say to the other players (ui/multiplayer/ChatPanel.jsx in the headset, where nothing
+ * can be typed): the channel - the player's own side, or everybody in the system - and a row
+ * for each ready phrase (net/match/chat.js); picking one says it and puts the menu away. Above
+ * them, the last few lines said. A second page lists the other people in the match, each of
+ * whom can be muted. (State: state/MatchChat.js, the store's `chat`.)
+ */
+function comms(session, state, match, t, view) {
+    const { chat } = session;
+    const { channel, history, muted, notice } = state.chat;
+    const close = () => {
+        view.setCommsPlayers(false);
+        chat.close();
+    };
+    if (view.commsPlayers) {
+        const me = session.match?.localPlayerId ?? null;
+        const others = match.players.filter((player) => !player.bot && player.id !== me);
+        return {
+            key: 'match:comms:players',
+            title: t('mp.vr.commsMute'),
+            lines: others.length === 0 ? [t('mp.chat.noPlayers')] : [],
+            items: [
+                ...others.map((player) => {
+                    const isMuted = muted.includes(player.id);
+                    const toggle = () => chat.setMuted(player.id, !isMuted);
+                    return { label: player.name, sub: t(`mp.faction.${player.faction}`), value: isMuted ? t('mp.chat.muted') : '—', select: toggle, left: toggle, right: toggle };
+                }),
+                { label: t('mp.vr.commsBack'), select: () => view.setCommsPlayers(false) },
+            ],
+        };
+    }
+    const lines = history.slice(-COMMS_HISTORY).map((line) => oneRow(feedText(t, { type: FEED_TYPE.CHAT, ...line })));
+    if (notice) lines.push(t(`mp.chat.${notice.reason}`, { seconds: notice.seconds ?? 0 }));
+    else if (lines.length === 0) lines.push(t('mp.vr.commsNote'));
+    const flip = () => chat.switchChannel();
+    return {
+        key: 'match:comms',
+        title: t('mp.chat.title'),
+        lines,
+        items: [
+            // (No second line under a row here: with eleven rows there is no room for one.)
+            { label: t('mp.chat.channel'), value: t(`mp.chat.tag.${channel}`), left: flip, right: flip, select: flip },
+            ...CHAT_PHRASES.map((phrase) => ({ label: t(`mp.chat.phrase.${phrase}`), select: () => { if (chat.say({ phrase }).ok) close(); } })),
+            { label: t('mp.vr.commsMute'), value: muted.length > 0 ? String(muted.length) : null, select: () => view.setCommsPlayers(true) },
+            { label: t('mp.map.close'), select: close },
+        ],
     };
 }
 
@@ -394,7 +488,7 @@ function respawn(presenter, match, t) {
             title: t('mp.out.title'),
             lines: [t('mp.out.text')],
             // (No map here: every pilot still flying, of any side, may be watched - up to nine rows.)
-            items: [...watchRows(presenter, match, t), { label: t('mp.map.title'), select: () => presenter.setPanel(MATCH_PANEL.MAP) }],
+            items: [...watchRows(presenter, match, t), commsRow(session, t), { label: t('mp.map.title'), select: () => presenter.setPanel(MATCH_PANEL.MAP) }],
             tone: 'failure',
         };
     }
@@ -418,7 +512,7 @@ function respawn(presenter, match, t) {
             select: () => presenter.respawnAt(planetId),
         };
     });
-    items.push(...watchRows(presenter, match, t), {
+    items.push(...watchRows(presenter, match, t), commsRow(session, t), {
         label: t('mp.vr.gear'),
         value: you.picks > 0 ? t('mp.equipment.picks', { count: you.picks }) : carriedLine(you, t),
         select: () => presenter.setPanel(MATCH_PANEL.EQUIPMENT),

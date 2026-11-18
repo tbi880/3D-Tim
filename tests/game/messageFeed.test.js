@@ -107,8 +107,8 @@ test('a line from the host comes out in a known shape, whatever else was in it',
 test('a line that is not one is dropped: an unknown type, a ship or a side the game has not got, no victim', () => {
     const good = { killer: party('ann', 'kestrel', DAWN), victim: npc('raider', UMBRA) };
     assert.ok(sanitizeFeedMessage(FEED_TYPE.KILL, good));
-    // A kind of line a later build may send (what players say to each other): not this build's to show.
-    assert.equal(sanitizeFeedMessage('chat', { from: 'ann', text: 'hello' }), null);
+    // A kind of line a later build may send: not this build's to show.
+    assert.equal(sanitizeFeedMessage('weather', { from: 'ann', text: 'hello' }), null);
     assert.equal(sanitizeFeedMessage('toString', good), null);
     assert.equal(sanitizeFeedMessage(7, good), null);
     for (const data of [null, 'kill', [], 5]) assert.equal(sanitizeFeedMessage(FEED_TYPE.KILL, data), null);
@@ -240,7 +240,7 @@ test('a very long name is cut short, and a line of a kind without words has none
     const line = kill(party('TheLongestNameAnyoneEverTyped', 'kestrel', DAWN), npc('drone', UMBRA));
     const name = feedSegments(tEn, line)[1].text;
     assert.ok(name.length <= 14 && name.endsWith('…'), name);
-    assert.deepEqual(feedSegments(tEn, { type: 'chat', text: 'hello' }), []);
+    assert.deepEqual(feedSegments(tEn, { type: 'weather', text: 'hello' }), []);
 });
 
 test('everything the feed can say has its words, in both languages', () => {
@@ -360,7 +360,7 @@ test('the host\'s lines travel as feed entries with a type, and a type a device 
     assert.equal(entries[0][1], FEED_TYPE.KILL);
     assert.equal(entries[0][2].victim.id, 'ann');
     // What a later build's host might say: this one's devices let it pass.
-    server.announce('chat', { from: 'host', text: 'gg' });
+    server.announce('weather', { from: 'host', text: 'gg' });
     server.announce(FEED_TYPE.KILL, { victim: 'nobody' });
     match.run(0.2);
     for (const name of ['host', 'ann', 'bo']) assert.equal(feedOf(name).length, 1, name);

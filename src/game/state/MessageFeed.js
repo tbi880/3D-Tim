@@ -6,6 +6,8 @@ export const MESSAGE_FEED = Object.freeze({
     /** Seconds a line stays up, and one about the player themself (weight 2 and over). */
     seconds: 6,
     ownSeconds: 9,
+    /** A kind of line (its `type`) that stays up for a time of its own: what a player said takes reading. */
+    typeSeconds: Object.freeze({ chat: 10 }),
     /** The last of those seconds it spends fading out; and those it takes to come in. */
     fadeOut: 0.6,
     fadeIn: 0.2,
@@ -49,7 +51,7 @@ export class MessageFeed {
     /**
      * @param {object} params
      * @param {(lines: object[]) => void} params.onChange
-     * @param {object} [params.config] MESSAGE_FEED's `seconds`, `ownSeconds`, `ownWeight` and `capacity`
+     * @param {object} [params.config] MESSAGE_FEED's `seconds`, `ownSeconds`, `typeSeconds`, `ownWeight` and `capacity`
      */
     constructor({ onChange, config = MESSAGE_FEED }) {
         this.onChange = onChange;
@@ -62,8 +64,9 @@ export class MessageFeed {
     /** Puts a line up. Returns it as it is kept. */
     post(message) {
         const weight = Number.isFinite(message.weight) ? message.weight : 0;
-        const { seconds, ownSeconds, ownWeight, capacity } = this.config;
-        const line = { ...message, weight, id: this.nextId++, at: this.time, until: this.time + (weight >= ownWeight ? ownSeconds : seconds) };
+        const { seconds, ownSeconds, ownWeight, capacity, typeSeconds } = this.config;
+        const hold = typeSeconds?.[message.type] ?? (weight >= ownWeight ? ownSeconds : seconds);
+        const line = { ...message, weight, id: this.nextId++, at: this.time, until: this.time + hold };
         this.lines = shownLines([...this.lines, line], capacity);
         this.onChange(this.lines);
         return line;

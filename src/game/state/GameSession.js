@@ -11,6 +11,7 @@ import { CAMPAIGN, STARTING_SECTOR } from '../story/campaign.js';
 import { resolvePlacement } from '../story/placement.js';
 import { StoryDirector } from '../story/StoryDirector.js';
 import { CommsQueue, estimateReadingTime } from './CommsQueue.js';
+import { MatchChat } from './MatchChat.js';
 import { MessageFeed } from './MessageFeed.js';
 import { computeFinalScore, killPoints } from '../config/scoring.js';
 import { CAMERA_MODES, clearSave, loadSave, recordFinalScore, saveSettings, writeSave } from './saveGame.js';
@@ -125,6 +126,11 @@ export class GameSession {
         this.match = null;
         /** The lines at the side of the screen during a match: who shot whom down (net/match/feed.js). The store's `feed`. */
         this.feed = new MessageFeed({ onChange: (lines) => this.ui.set({ feed: lines }) });
+        /** What the players of a match say to each other, on this player's end (net/match/chat.js). The store's `chat`. */
+        this.chat = new MatchChat({
+            onChange: (chat) => this.ui.set({ chat }),
+            send: (channel, body) => this.match?.say?.(channel, body) ?? false,
+        });
         /** The first-flight tutorial: it can stop the game until the pilot has tried a control (state/Tutorial.js). */
         this.tutorial = new Tutorial(this);
 
@@ -299,6 +305,7 @@ export class GameSession {
         this.match = null;
         match.dispose();
         this.feed.clear();
+        this.chat.reset();
         this.world.setDifficulty(this.settings.difficulty);
         this.ui.set({ match: null, matchPanel: null, matchIntro: null, matchOutro: null, matchWatchView: false, refit: null });
     }
@@ -355,7 +362,9 @@ export class GameSession {
         // While a tutorial card has the game stopped, only what it asks for goes through.
         if (!this.match && this.tutorial.intercept(action)) return;
         if (action === 'skip') {
-            this.comms.skip();
+            // A match has no comms lines to skip: there the key opens the window to talk in.
+            if (this.match) this.openChat();
+            else this.comms.skip();
             return;
         }
         // In a match the host decides what the action does, so it goes through the match.
@@ -365,6 +374,20 @@ export class GameSession {
         }
         const cue = applyPilotAction(this.world, this.world.player, action, params);
         if (cue) this.playCue(cue);
+    }
+
+    /**
+     * Opens the window the player talks to the others of a match in (state/MatchChat.js; the
+     * page's ui/multiplayer/ChatPanel.jsx, in the headset a menu of ready phrases), on `channel`
+     * if one is given. Not while the match's mode has the screen to itself (a story being told).
+     */
+    openChat(channel = null) {
+        if (!this.canChat()) return;
+        this.chat.open(channel);
+    }
+
+    canChat() {
+        return Boolean(this.match) && this.phase === PHASE.PLAYING && this.match.presenter?.canChat?.() !== false;
     }
 
     // ---- Stage API used by the story script (story/beats.js) ----------------------------
@@ -513,6 +536,8 @@ export class GameSession {
             // With a menu open the ship flies on with its controls released.
             this.match.update(dt, this.phase === PHASE.PLAYING ? controls : IDLE_CONTROLS);
             this.feed.update(dt);
+            // (A story that starts - the match's ending - takes the screen from an open chat window.)
+            if (this.chat.isOpen && this.match.presenter?.canChat?.() === false) this.chat.close();
             this.updateWaypoint();
             this.updateTimers(dt);
             this.publishHud(dt);

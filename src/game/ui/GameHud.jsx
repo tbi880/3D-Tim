@@ -7,6 +7,7 @@ import { useGameStore, useT } from '../state/gameStore.js';
 import { abilityStateText } from './abilityText.js';
 import CommsPanel from './CommsPanel.jsx';
 import MessageFeed from './MessageFeed.jsx';
+import ChatPanel from './multiplayer/ChatPanel.jsx';
 import { DockPrompt, MatchAlerts, MatchButtons, MatchStatus, RespawnPrompt, TeamPanel, WatchTag } from './multiplayer/MatchHud.jsx';
 
 /**
@@ -475,6 +476,8 @@ function TouchHud({ session, radarCanvasRef }) {
                 <CommsPanel session={session} />
                 <MatchButtons session={session} />
             </div>
+            {/* Talking to the other players: a bar along the top edge, clear of the on-screen keyboard. */}
+            <ChatPanel session={session} compact />
         </>
     );
 }
@@ -498,6 +501,8 @@ function DesktopHud({ session, radarCanvasRef }) {
                 <TargetPanel />
                 <Toast />
                 <MessageFeed session={session} />
+                {/* What the players say shows on the feed; this is where the player answers (Enter). */}
+                <ChatPanel session={session} />
             </div>
             <StatusPanel />
             <WeaponsPanel />

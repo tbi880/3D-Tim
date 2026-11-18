@@ -41,6 +41,12 @@ head-up pane - with the player's own kills and their own end standing out. A com
 ship is named by its class and side. Short of room, a line with a pilot in it stays up before
 one about garrisons shooting each other (`state/MessageFeed.js` `shownLines`).
 
+Players talk to each other in writing on the same feed (`net/README.md`, "What players say to
+each other"): to their own side or to everybody in the system, typed (Enter on a keyboard, the
+chat button on a phone) or picked from eight ready phrases (all there is in the headset: the
+star map's comms row). The host decides who hears a line; a player can mute another on their
+own device.
+
 A planet's fall into the black hole is a show too, and every device plays the same moment of
 it (`modes/battleRoyale/planetFall.js`): the match state carries the host's collapse clock and
 each planet's two times on it, a device keeps that clock running between states (`FallClock`),

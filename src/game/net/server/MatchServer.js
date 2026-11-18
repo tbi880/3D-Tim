@@ -6,6 +6,8 @@ import { IDLE_CONTROLS } from '../../core/systems/playerFlight.js';
 import { ClientGuard } from '../ClientGuard.js';
 import { createControls } from '../codec/inputPacket.js';
 import { NET } from '../netConfig.js';
+import { ChatLimiter, chatAudience } from '../match/chat.js';
+import { FEED_TYPE, describeChat } from '../match/feed.js';
 import { cleanUpgrades } from '../match/matchInfo.js';
 import { MSG, WORLD_EVENT } from '../protocol.js';
 import { captureZone, restoreZone } from './checkpoint.js';
@@ -45,6 +47,8 @@ class Pilot {
 
         this.link = null;
         this.guard = null;
+        /** Keeps them from flooding the others with what they say (net/match/chat.js). */
+        this.chat = new ChatLimiter();
         /** True once their device has asked for the world. */
         this.joined = false;
         /** Their device must be sent the whole zone before anything else (it joined, or they changed zone). */
@@ -295,6 +299,9 @@ export class MatchServer {
             }
             case MSG.REQUEST:
                 if (pilot.joined) this.mode.onRequest(pilot, message.k, message.d ?? {});
+                return;
+            case MSG.CHAT:
+                if (pilot.joined) this.say(pilot, message);
                 return;
             case MSG.PING:
                 pilot.link.sendMessage(JSON.stringify({ t: MSG.PONG, n: message.n }));
@@ -581,6 +588,25 @@ export class MatchServer {
         for (const pilot of audience) {
             if (pilot.joined && !pilot.gone) pilot.tell(WORLD_EVENT.FEED, type, data);
         }
+    }
+
+    /**
+     * A player says something to the others (net/match/chat.js): it goes on the message feed
+     * of those who may hear it - on the side's channel the players of the side the speaker is
+     * on now (the game mode's `sideOf`), on the open channel everybody - and on the speaker's
+     * own, which is how their device knows it was said. Who speaks and who hears is decided
+     * here, from the link the words came in on: a device can say nothing in another's name or
+     * on another side's channel. A player who says too much too quickly is not passed on.
+     * @param {Pilot} pilot the speaker
+     * @param {{ channel: string, text: string | null, phrase: string | null }} said as protocol.js checked it
+     * @returns {boolean} whether it was passed on
+     */
+    say(pilot, { channel, text, phrase }) {
+        if (pilot.gone || !pilot.chat.take(this.now())) return false;
+        const sideOf = (who) => this.mode.sideOf?.(who) ?? null;
+        const audience = chatAudience(this.pilots.values(), pilot, channel, sideOf);
+        this.announce(FEED_TYPE.CHAT, describeChat(pilot, sideOf(pilot), channel, { text, phrase }), audience);
+        return true;
     }
 
     /** Sends every player their match state now instead of at the next regular update. */

@@ -1016,6 +1016,15 @@ export class BattleRoyaleMode {
         return target && this.mayWatch(viewer, target) ? target.pilot : null;
     }
 
+    /**
+     * The side a player is on now (a turncoat's is the pirates'), or null: who hears what they say
+     * on their side's channel (net/match/chat.js). A pilot who is down, or whose side is out of the
+     * match, is still of it: they go on talking with their comrades.
+     */
+    sideOf(pilot) {
+        return this.contestants.get(pilot.id)?.faction ?? null;
+    }
+
     // ---- What players ask for ----------------------------------------------------------------
 
     /** `data` comes straight from a player's device: every field is checked before it is used. */

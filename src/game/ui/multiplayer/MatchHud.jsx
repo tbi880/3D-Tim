@@ -4,6 +4,7 @@ import { jumpStatusText, respawnBlockedKey, upgradesText, watchedPilot } from '.
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT_ORDER } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
+import { ChatButton } from './ChatPanel.jsx';
 import { EQUIPMENT_ICONS } from './EquipmentPanel.jsx';
 
 /**
@@ -11,7 +12,8 @@ import { EQUIPMENT_ICONS } from './EquipmentPanel.jsx';
  * are and how long that will last, the jump drive, what they carry and have to spend, the
  * station's dock when the ship is in it, the comrades, where to come back after being shot
  * down and whom to watch meanwhile - and the buttons for the map, the refit window,
- * reinforcements, docking and the equipment (keys G, U, B, E and I).
+ * reinforcements, docking and the equipment (keys G, U, B, E and I), and for talking to the
+ * other players (Enter; the window itself is ChatPanel.jsx).
  *
  * While the player is down and watches a comrade fly, the panels that are about a pilot in
  * flight - planet, jump drive, refits, equipment, a docking in progress, the collapse's warnings
@@ -130,6 +132,7 @@ export function MatchButtons({ session }) {
             <button type="button" className="eod-match-button" disabled={!you.alive || you.summons === 0} onClick={act(MATCH_ACTION.SUMMON)}>
                 <kbd>{t('mp.hud.keySummon')}</kbd>{t('mp.hud.summon')}<b>{you.summons}</b>
             </button>
+            <ChatButton session={session} />
         </div>
     );
 }
