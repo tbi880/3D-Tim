@@ -3,7 +3,7 @@ import { LINK_STATUS } from '../../../src/game/net/transport/PeerLink.js';
 import { createMemoryLinkPair } from '../../../src/game/net/transport/MemoryLink.js';
 
 /** A public room's countdown in the fake server (the real one's is the backend's LanRoomManager.AutoStartDelay). */
-export const FAKE_AUTO_START_SECONDS = 20;
+export const FAKE_AUTO_START_SECONDS = 10;
 
 /**
  * A stand-in for the lobby server and for WebRTC, in memory, so several LanMultiplayer
