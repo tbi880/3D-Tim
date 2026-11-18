@@ -88,6 +88,7 @@ export class SoundEngine {
             world.on(GAME_EVENTS.LANCE_CHARGING, ({ weapon }) => this.tone({ from: 60, to: 520, duration: weapon.def.chargeTime, gain: 0.16, type: 'sawtooth' })),
             world.on(GAME_EVENTS.LANCE_FIRING, ({ weapon }) => this.noise({ duration: weapon.def.fireTime, frequency: 240, gain: 0.5 })),
             world.on(GAME_EVENTS.ABILITY, (event) => this.onAbility(event)),
+            world.on(GAME_EVENTS.MENDING, (event) => this.onMending(event)),
             world.on(GAME_EVENTS.WARP_IN_STARTED, ({ ship }) => this.arrivals.onStart(ship)),
             world.on(GAME_EVENTS.WARP_FLASH, ({ position, ship }) => {
                 if (ship) this.arrivals.onLanding(ship);
@@ -451,6 +452,22 @@ export class SoundEngine {
         } else if (phase === ABILITY_PHASE.END && own) {
             // The guns have their power back.
             this.tone({ from: REPAIR_CHORD[2], to: REPAIR_CHORD[0] * 0.5, duration: 0.4, gain: 0.1, type: 'triangle' });
+        }
+    }
+
+    /**
+     * Memory metal mending a hull (GAME_EVENTS.MENDING), heard by that ship's own pilot only: as it
+     * starts, plates creaking back into shape under two soft rising notes; while it goes on, one
+     * faint note every little while.
+     */
+    onMending({ ship, first }) {
+        if (!this.isOwnShip(ship)) return;
+        if (first) {
+            this.noise({ duration: 0.5, frequency: 520, gain: 0.08 });
+            this.tone({ from: 392, to: 392, duration: 0.22, gain: 0.09, type: 'triangle' });
+            this.tone({ from: 587, to: 587, duration: 0.5, gain: 0.09, type: 'triangle', delay: 0.18 });
+        } else {
+            this.tone({ from: 587, to: 587, duration: 0.3, gain: 0.035, type: 'triangle' });
         }
     }
 

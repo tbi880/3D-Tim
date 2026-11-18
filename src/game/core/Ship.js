@@ -130,10 +130,13 @@ export class Ship {
         /** Seconds the shield is held down, unable to come back (a breach torpedo's blast: systems/damage.js `stripShield`). */
         this.shieldDown = 0;
         /**
-         * True while nothing can lock the ship or fire on it (the cloak ability). Kept by
-         * systems/abilities.js where the ship is simulated, by the host's snapshots on other devices.
+         * True while nothing can lock the ship or fire on it (the cloak ability, or a stealth
+         * coating: `stealth`). Kept by systems/abilities.js and systems/stealth.js where the ship
+         * is simulated, by the host's snapshots on other devices.
          */
         this.cloaked = false;
+        /** Seconds a stealth coating still hides the ship (0: none): a cloak it was given, not its own ability (systems/stealth.js). */
+        this.stealth = 0;
 
         this.alive = true;
         this.invulnerable = options.invulnerable ?? cls.invulnerable ?? false;

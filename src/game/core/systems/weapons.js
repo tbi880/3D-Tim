@@ -8,6 +8,7 @@ import { endAbility } from './abilities.js';
 import { applyDamage, applyTrueDamage, areHostile, classScale, isEnemyFleet, mayAttack } from './damage.js';
 import { damageObstacle, raycastObstacles } from './obstacles.js';
 import { IDLE_CONTROLS } from './playerFlight.js';
+import { endStealth } from './stealth.js';
 import { aimPointOn, angleOffAxis, isValidTarget } from './targeting.js';
 
 const scratchForward = new Vector3();
@@ -382,6 +383,8 @@ function updatePlayerWeapons(world, ship, dt) {
     const lance = ship.effect('lance');
     // An ability that takes the guns' power (the repair wave): the triggers do nothing while it lasts.
     const armed = helmFree && !ship.disarmed;
+    // Nor does a stealth coating: a trigger pulled on live guns shows the ship to everybody.
+    if (armed && (controls.firePrimary || controls.fireSecondary)) endStealth(world, ship);
     for (const weapon of ship.weapons) {
         weapon.cooldown = Math.max(0, weapon.cooldown - dt);
         if (weapon.def.type === 'beam' && lance) updatePlayerLance(world, ship, weapon, dt, armed && controls.firePrimary, lance);

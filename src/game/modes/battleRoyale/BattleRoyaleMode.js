@@ -5,7 +5,9 @@ import { RATING_ORDER } from '../../config/playerShips.js';
 import { SECTORS } from '../../config/sectors.js';
 import { createRng, randomUnitVector } from '../../core/math.js';
 import { mergeUpgrades } from '../../core/refit.js';
-import { destroyShip, drainShip } from '../../core/systems/damage.js';
+import { GAME_EVENTS } from '../../core/EventBus.js';
+import { destroyShip, drainShip, repairShip } from '../../core/systems/damage.js';
+import { endStealth, startStealth } from '../../core/systems/stealth.js';
 import { FEED_TYPE, KILL_CAUSE, describeKill } from '../../net/match/feed.js';
 import { cleanUpgrades } from '../../net/match/matchInfo.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
@@ -57,6 +59,10 @@ class Contestant {
         this.emergencyShieldUntil = 0;
         /** When their ship was last hurt, as of the last look (see updateEmergencyShield). */
         this.seenDamageAt = -Infinity;
+        /** While their memory metal is mending the hull: seconds until its next flicker is shown. Null while it is not. */
+        this.mendFlickerIn = null;
+        /** The power mode their ship was in at the last look (see updateNanoCoating). */
+        this.seenPowerMode = null;
         /** Times they have come back at a station after being shot down: each one makes the next wait longer. */
         this.respawns = 0;
         /** While they are down: the match time from which they may come back (null while they fly). */
@@ -289,6 +295,7 @@ export class BattleRoyaleMode {
                 equipment: contestant.inventory.describe(),
                 gravityShieldLeft: contestant.gravityShieldUntil - time,
                 emergencyShieldLeft: contestant.emergencyShieldUntil - time,
+                unhurtFor: this.unhurtFor(contestant),
                 respawns: contestant.respawns,
                 respawnIn: contestant.respawnAt === null ? null : contestant.respawnAt - time,
                 chooseIn: contestant.chooseUntil === null ? null : contestant.chooseUntil - time,
@@ -374,7 +381,10 @@ export class BattleRoyaleMode {
                 contestant.chooseUntil = Number.isFinite(saved.chooseIn) ? time + saved.chooseIn : null;
             }
             if (contestant.alive) {
+                // (A checkpoint does not say when a ship was last hurt: without this, memory metal would start mending at once.)
+                if (Number.isFinite(saved.unhurtFor)) pilot.ship.lastDamagedAt = pilot.zone.world.time - Math.max(0, saved.unhurtFor);
                 contestant.seenDamageAt = pilot.ship.lastDamagedAt;
+                contestant.seenPowerMode = pilot.ship.powerMode;
                 if (saved.jump && planetId(saved.jump.to)) contestant.jump = { to: saved.jump.to, left: Math.max(0, seconds(saved.jump.left)), overdrive: Boolean(saved.jump.overdrive) };
                 const dockedAt = this.places.get(planetId(saved.dock?.place));
                 // (A dock holds one ship: a checkpoint that says otherwise gives it to the first.)
@@ -411,6 +421,8 @@ export class BattleRoyaleMode {
         });
         ship.throttle = fromStation ? 1 : 0;
         contestant.seenDamageAt = ship.lastDamagedAt;
+        contestant.seenPowerMode = ship.powerMode;
+        contestant.mendFlickerIn = null;
         this.armEmergencyShield(contestant);
         return ship;
     }
@@ -469,6 +481,8 @@ export class BattleRoyaleMode {
             this.updateJump(contestant, dt);
             this.updateDock(contestant, dt);
             this.updateEmergencyShield(contestant);
+            this.updateMemoryMetal(contestant, dt);
+            this.updateNanoCoating(contestant);
             this.updateRespawn(contestant);
             this.updateWatching(contestant);
         }
@@ -682,6 +696,9 @@ export class BattleRoyaleMode {
             // A jump does not recharge the ship's ability, and ends one that was running.
             abilityCooldown: ship.ability ? (ship.ability.active > 0 ? ship.ability.def.cooldown : ship.ability.cooldown) : 0,
             shieldDown: ship.shieldDown,
+            // Nor does it mend a hull or uncover a hidden ship: how long since it was hurt, and how long it stays hidden, go with it.
+            unhurtFor: this.unhurtFor(contestant),
+            stealth: ship.stealth,
         };
         pilot.zone.world.removeShip(ship, { flash: true });
         contestant.jump = null;
@@ -702,6 +719,12 @@ export class BattleRoyaleMode {
         arrived.weapons.forEach((weapon, index) => Object.assign(weapon, carried.weapons[index]));
         if (arrived.ability) arrived.ability.cooldown = carried.abilityCooldown;
         arrived.shieldDown = carried.shieldDown;
+        arrived.lastDamagedAt = pilot.zone.world.time - carried.unhurtFor;
+        contestant.seenDamageAt = arrived.lastDamagedAt;
+        contestant.seenPowerMode = arrived.powerMode;
+        // (Still hidden, it arrives hidden: nobody is told of a coating coming on that was on already.)
+        arrived.stealth = carried.stealth;
+        arrived.cloaked = arrived.stealth > 0;
         this.tellMode(pilot, BR_EVENT.JUMPED, { to: jump.to });
         this.server.publishState();
     }
@@ -761,6 +784,8 @@ export class BattleRoyaleMode {
         const seconds = this.dockSeconds(place);
         contestant.dock = { place, left: seconds, seconds };
         contestant.pilot.helmHeld = true;
+        // The locks closing on a hull show it, whatever coating it wears.
+        endStealth(contestant.pilot.zone.world, contestant.pilot.ship);
         this.tellMode(contestant.pilot, BR_EVENT.DOCKED, { seconds });
         // The side that holds the station hears its alarm wherever its pilots are.
         if (place.owner) this.tellSide(place.owner, BR_EVENT.STATION_ALARM, { planet: place.planet.id, faction: contestant.faction });
@@ -1129,6 +1154,67 @@ export class BattleRoyaleMode {
         this.armEmergencyShield(contestant);
     }
 
+    /** Seconds since a contestant's ship was last hurt, by anything (Infinity: never, or they have no ship). */
+    unhurtFor(contestant) {
+        const { pilot } = contestant;
+        return pilot.ship?.alive ? pilot.zone.world.time - pilot.ship.lastDamagedAt : Infinity;
+    }
+
+    /**
+     * Seconds until a contestant's memory metal starts on their hull: 0 while it is mending,
+     * null when there is nothing for it to do - they carry none, they have no ship, or its hull
+     * is whole. It waits for the ship to have gone unhurt long enough, and for an emergency
+     * shield to be off (while one is on nothing mends).
+     */
+    memoryMetalWait(contestant) {
+        const ship = contestant.pilot.ship;
+        if (!ship?.alive || ship.hull >= ship.maxHull || !contestant.inventory.has(EQUIPMENT.MEMORY_METAL)) return null;
+        const calm = BATTLE_ROYALE.equipment.memoryMetalDelay - this.unhurtFor(contestant);
+        return Math.max(0, calm, contestant.emergencyShieldUntil - this.server.time);
+    }
+
+    /**
+     * Memory metal: the hull of a ship that has been left alone for a while goes back to its
+     * shape, a little every second, for as long as nothing hurts it again. Everybody there
+     * sees it at work (GAME_EVENTS.MENDING: a flicker round the hull as it starts, and every
+     * little while after).
+     */
+    updateMemoryMetal(contestant, dt) {
+        const { pilot } = contestant;
+        if (this.memoryMetalWait(contestant) !== 0) {
+            contestant.mendFlickerIn = null;
+            return;
+        }
+        const ship = pilot.ship;
+        repairShip(ship, 0, ship.maxHull * BATTLE_ROYALE.equipment.memoryMetalRepair * dt);
+        const first = contestant.mendFlickerIn === null;
+        contestant.mendFlickerIn = first ? 0 : contestant.mendFlickerIn - dt;
+        if (contestant.mendFlickerIn > 0) return;
+        contestant.mendFlickerIn = BATTLE_ROYALE.equipment.memoryMetalFlicker;
+        pilot.zone.world.events.emit(GAME_EVENTS.MENDING, { ship, first });
+        // (The pilot's HUD says "mending" from this moment, not from the next regular update.)
+        if (first) this.server.publishState();
+    }
+
+    /**
+     * The nano coating: the moment a pilot who carries one puts their power to defence, it
+     * comes on and the ship is hidden (core/systems/stealth.js) - until its time is up, or the
+     * ship fires, runs into something or clamps on to a station. Being in defence already is
+     * not switching to it, nor is arriving from a jump in it; and none is spent on a ship that
+     * is hidden already, or held in a dock.
+     */
+    updateNanoCoating(contestant) {
+        const { pilot } = contestant;
+        const ship = pilot.ship;
+        if (!ship?.alive) return;
+        const switched = ship.powerMode === BATTLE_ROYALE.equipment.nanoCoatingMode && contestant.seenPowerMode !== ship.powerMode;
+        contestant.seenPowerMode = ship.powerMode;
+        if (!switched || ship.arriving || ship.stealth > 0 || contestant.dock || !contestant.inventory.use(EQUIPMENT.NANO_COATING)) return;
+        startStealth(pilot.zone.world, ship, BATTLE_ROYALE.equipment.nanoCoatingSeconds);
+        this.tellMode(pilot, BR_EVENT.EQUIPMENT_USED, { item: EQUIPMENT.NANO_COATING });
+        this.server.publishState();
+    }
+
     /** Spends refit points on the ship's ratings: never more than the pilot has, never past a rating's cap. */
     spendPoints(contestant, added) {
         const { pilot } = contestant;
@@ -1239,6 +1325,8 @@ export class BattleRoyaleMode {
             victim.jump = null;
             victim.gravityShieldUntil = 0;
             victim.emergencyShieldUntil = 0;
+            // Memory metal is part of the hull it mended: one piece is gone with every ship lost.
+            if (victim.inventory.use(EQUIPMENT.MEMORY_METAL)) this.tellMode(victim.pilot, BR_EVENT.EQUIPMENT_LOST, { item: EQUIPMENT.MEMORY_METAL });
             this.undock(victim);
             // A person stays to watch their wreck; a bot has nothing to watch with, and the
             // place need not be kept running for it.
@@ -1489,12 +1577,20 @@ export class BattleRoyaleMode {
         };
     }
 
-    /** Seconds each piece of a contestant's equipment that switches itself on is still on (0: off). */
+    /**
+     * Seconds each piece of a contestant's equipment that switches itself on is still on (0: off).
+     * Memory metal is two entries: `memoryMetal` counts down to the moment it starts on a hurt
+     * hull, `memoryMetalMending` is 1 while it is at work.
+     */
     describeEffects(contestant) {
         const { time } = this.server;
+        const mendIn = this.memoryMetalWait(contestant);
         return {
             gravityShield: Math.max(0, Math.ceil(contestant.gravityShieldUntil - time)),
             emergencyShield: Math.max(0, Math.ceil(contestant.emergencyShieldUntil - time)),
+            nanoCoating: contestant.pilot.ship?.alive ? Math.ceil(contestant.pilot.ship.stealth) : 0,
+            memoryMetal: mendIn === null ? 0 : Math.ceil(mendIn),
+            memoryMetalMending: mendIn === 0 ? 1 : 0,
         };
     }
 

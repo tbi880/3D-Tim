@@ -3,7 +3,7 @@ import { PLAYER_SHIPS } from '../config/playerShips.js';
 import { MATCH_ACTION, MATCH_PANEL, OUTRO_ACT } from '../modes/battleRoyale/BattleRoyalePresenter.js';
 import { jumpChoice, rankPlayers, respawnBlockedKey, rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../modes/battleRoyale/collapse.js';
-import { EQUIPMENT, EQUIPMENT_ORDER } from '../modes/battleRoyale/equipment.js';
+import { EQUIPMENT, EQUIPMENT_ORDER, EQUIPMENT_TEXT_PARAMS } from '../modes/battleRoyale/equipment.js';
 import { LAN_STATUS, LOBBY_SCOPE, ROOM_STATE, ROOM_VISIBILITY } from '../net/lobby/LanMultiplayer.js';
 import { useLanStore } from '../net/lobby/lanStore.js';
 import { CHAT_PHRASES } from '../net/match/chat.js';
@@ -28,11 +28,6 @@ import { drawStarMap, fallFrame, respawnMarks } from './vrStarMap.js';
  */
 
 const cycle = (list, current, step) => list[(list.indexOf(current) + step + list.length) % list.length];
-/** The numbers each piece of equipment's description quotes (as ui/multiplayer/EquipmentPanel.jsx). */
-const EQUIPMENT_PARAMS = Object.freeze({
-    [EQUIPMENT.GRAVITY_SHIELD]: { seconds: BATTLE_ROYALE.equipment.gravityShieldSeconds },
-    [EQUIPMENT.EMERGENCY_SHIELD]: { seconds: BATTLE_ROYALE.equipment.emergencyShieldSeconds },
-});
 const ORBITS = STAR_SYSTEM.planets.map((planet) => planet.id);
 /**
  * Rows that fit, at a comfortable height, under the star map on the menu of a pilot who is down
@@ -187,7 +182,7 @@ function lobbyRoom(game, state, lanState, t, view, exitItem) {
     const pieceRow = (step) => () => { if (inLobby) lan.setLoadout({ equipment: cycle(pieces, piece, step) }); };
     items.push({
         label: t('mp.equipment.title'),
-        sub: piece ? t(`mp.equipment.${piece}.text`, EQUIPMENT_PARAMS[piece]) : t('mp.lan.loadoutLater'),
+        sub: piece ? t(`mp.equipment.${piece}.text`, EQUIPMENT_TEXT_PARAMS[piece]) : t('mp.lan.loadoutLater'),
         value: piece ? t(`mp.equipment.${piece}.name`) : '—',
         left: pieceRow(-1), right: pieceRow(1), select: pieceRow(1),
     });
@@ -458,7 +453,7 @@ function equipment(presenter, match, t) {
     const { you } = match;
     const items = EQUIPMENT_ORDER.map((item) => ({
         label: t(`mp.equipment.${item}.name`),
-        sub: t(`mp.equipment.${item}.text`, EQUIPMENT_PARAMS[item]),
+        sub: t(`mp.equipment.${item}.text`, EQUIPMENT_TEXT_PARAMS[item]),
         value: `×${you.equipment[item]}`,
         disabled: you.picks === 0 || you.equipment[item] >= BATTLE_ROYALE.equipment.stack,
         select: () => presenter.pickEquipment(item),
@@ -471,7 +466,8 @@ function equipment(presenter, match, t) {
     return {
         key: 'match:equipment',
         title: t('mp.equipment.title'),
-        lines: [you.picks > 0 ? t('mp.equipment.picks', { count: you.picks }) : t('mp.equipment.noPicks'), ...effects],
+        // (What is on right now goes on one line: six pieces and two more rows need the room.)
+        lines: [you.picks > 0 ? t('mp.equipment.picks', { count: you.picks }) : t('mp.equipment.noPicks'), ...(effects.length > 0 ? [effects.join(' · ')] : [])],
         items,
     };
 }

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
-import { ABILITIES } from '../../src/game/config/abilities.js';
+import { ABILITIES, ABILITY_PHASE } from '../../src/game/config/abilities.js';
 import { BATTLE_ROYALE, NPC_FACTIONS, STAR_SYSTEM } from '../../src/game/config/battleRoyale.js';
 import { FACTION, PLAYER } from '../../src/game/config/gameConfig.js';
 import { PLAYER_SHIPS } from '../../src/game/config/playerShips.js';
 import { SHIP_CLASSES } from '../../src/game/config/shipClasses.js';
 import { WEAPONS } from '../../src/game/config/weapons.js';
+import { GAME_EVENTS } from '../../src/game/core/EventBus.js';
 import { applyDamage, areHostile, destroyShip, mayAttack } from '../../src/game/core/systems/damage.js';
+import { applyPilotAction } from '../../src/game/core/systems/pilotActions.js';
+import { isValidTarget } from '../../src/game/core/systems/targeting.js';
 import { playerTorpedoRange } from '../../src/game/core/systems/weapons.js';
 import { LOYALTY } from '../../src/game/modes/battleRoyale/allegiance.js';
 import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, JUMP_REFUSAL, RESPAWN_REFUSAL } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
@@ -18,7 +21,7 @@ import { EQUIPMENT } from '../../src/game/modes/battleRoyale/equipment.js';
 import { GATE_TAG, STATION_TAG } from '../../src/game/modes/battleRoyale/station.js';
 import { MATCH_PHASE } from '../../src/game/net/match/matchState.js';
 import { WORLD_EVENT } from '../../src/game/net/protocol.js';
-import { createTestMatch, createTestServer } from './support/matchHarness.js';
+import { createTestMatch, createTestServer, shipOf } from './support/matchHarness.js';
 
 /**
  * The battle royale's rules, played on a bare server: tests put pilots where a scene needs
@@ -1642,7 +1645,7 @@ test('every pilot has one piece of equipment to choose, and can choose it before
     ask('ann', EQUIPMENT.OVERDRIVE);
     ask('ann', EQUIPMENT.BEACON);
 
-    assert.deepEqual(hold('ann').describe(), { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 1 });
+    assert.deepEqual(hold('ann').describe(), { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 1, memoryMetal: 0, nanoCoating: 0 });
     assert.equal(hold('ann').picks, 0, 'one choice, one piece');
     assert.equal(hold('bo').picks, 1, 'which can wait: Bo has not chosen yet');
 
@@ -1841,6 +1844,304 @@ test('the emergency shield holds against the black hole too, and survives a jump
     assert.equal(game.who('ann').alive, true, 'ten seconds longer than anybody else');
     game.run(4);
     assert.equal(game.who('ann').alive, false);
+});
+
+// ---- Memory metal ----------------------------------------------------------------------------
+
+test('memory metal mends a hull that has gone ten seconds unhurt, two percent a second, and stops the moment it is hurt again', () => {
+    const game = arrange({ ann: [DAWN, THIRD], bo: [UMBRA, THIRD] });
+    game.empty(THIRD);
+    game.equip('ann', EQUIPMENT.MEMORY_METAL);
+    const ship = game.ship('ann');
+    const world = game.world(THIRD);
+    const mendings = [];
+    world.events.on(GAME_EVENTS.MENDING, (event) => mendings.push(event));
+    assert.deepEqual([GEAR.memoryMetalDelay, GEAR.memoryMetalRepair], [10, 0.02]);
+    const effects = () => { const { memoryMetal, memoryMetalMending } = game.state('ann').you.effects; return [memoryMetal, memoryMetalMending]; };
+    assert.deepEqual(effects(), [0, 0], 'a whole hull: nothing to wait for');
+
+    ship.shield = 0;
+    applyDamage(world, ship, ship.maxHull * 0.5, { source: game.ship('bo') });
+    const hurtTo = ship.hull;
+    assert.ok(hurtTo < ship.maxHull);
+    game.run(1);
+    assert.deepEqual(effects(), [9, 0], 'the pilot is shown the wait');
+    game.run(GEAR.memoryMetalDelay - 1.2);
+    assert.equal(ship.hull, hurtTo, 'nothing for ten seconds');
+    assert.equal(mendings.length, 0);
+
+    game.run(0.4);
+    assert.ok(ship.hull > hurtTo, 'then it starts');
+    assert.deepEqual(effects(), [0, 1]);
+    assert.deepEqual(mendings.map((event) => [event.ship, event.first]), [[ship, true]], 'and everybody there is shown');
+    const before = ship.hull;
+    game.run(5);
+    assert.ok(Math.abs(ship.hull - before - ship.maxHull * GEAR.memoryMetalRepair * 5) < 0.05, `mended ${ship.hull - before} of ${ship.maxHull}`);
+    assert.deepEqual(mendings.map((event) => event.first), [true, false, false], 'a reminder every little while');
+
+    // A hit on the shield is being hurt too: the ten seconds start over.
+    ship.shield = ship.maxShield;
+    applyDamage(world, ship, 5, { source: game.ship('bo') });
+    const stoppedAt = ship.hull;
+    game.run(GEAR.memoryMetalDelay - 0.5);
+    assert.equal(ship.hull, stoppedAt);
+    assert.equal(effects()[1], 0);
+    game.run(1);
+    assert.ok(ship.hull > stoppedAt);
+
+    game.run(60);
+    assert.equal(ship.hull, ship.maxHull, 'never past whole');
+    assert.deepEqual(effects(), [0, 0]);
+    assert.equal(game.who('ann').inventory.counts.memoryMetal, 1, 'it is not used up by mending');
+    assert.equal(game.ship('bo').hull, game.ship('bo').maxHull);
+});
+
+test('a pilot without memory metal does not mend', () => {
+    const game = arrange({ ann: [DAWN, THIRD] });
+    game.empty(THIRD);
+    const ship = game.ship('ann');
+    ship.shield = 0;
+    applyDamage(game.world(THIRD), ship, ship.maxHull * 0.5, {});
+    const hurtTo = ship.hull;
+    game.run(30);
+    assert.equal(ship.hull, hurtTo);
+});
+
+test('memory metal lasts until the pilot is next shot down: one piece goes with every ship lost', () => {
+    const game = arrange({ ann: [DAWN, THIRD], cy: [DAWN, THIRD], bo: [UMBRA, THIRD] });
+    game.empty(THIRD);
+    game.place(THIRD).owner = DAWN;
+    game.equip('ann', EQUIPMENT.MEMORY_METAL, 2);
+    game.equip('ann', EQUIPMENT.BEACON);
+
+    destroyShip(game.world(THIRD), game.ship('ann'), game.ship('bo'));
+    assert.equal(game.who('ann').inventory.counts.memoryMetal, 1, 'the second piece is for the next ship');
+    assert.equal(game.who('ann').inventory.counts.beacon, 1, 'other equipment is not lost with a ship');
+    assert.deepEqual(game.told('ann', BR_EVENT.EQUIPMENT_LOST), [{ item: EQUIPMENT.MEMORY_METAL }]);
+
+    game.run(RESPAWN.wait + 1);
+    game.ask('ann', BR_REQUEST.RESPAWN, { at: THIRD });
+    game.run(0.2);
+    let ship = game.ship('ann');
+    assert.equal(ship.alive, true);
+    ship.shield = 0;
+    applyDamage(game.world(THIRD), ship, ship.maxHull * 0.5, {});
+    const hurtTo = ship.hull;
+    game.run(GEAR.memoryMetalDelay + 1);
+    assert.ok(ship.hull > hurtTo, 'the new ship mends with the piece that is left');
+
+    destroyShip(game.world(THIRD), ship, game.ship('bo'));
+    assert.equal(game.who('ann').inventory.counts.memoryMetal, 0);
+    game.run(RESPAWN.wait + RESPAWN.waitStep + 1);
+    game.ask('ann', BR_REQUEST.RESPAWN, { at: THIRD });
+    game.run(0.2);
+    ship = game.ship('ann');
+    ship.shield = 0;
+    applyDamage(game.world(THIRD), ship, ship.maxHull * 0.5, {});
+    const bare = ship.hull;
+    game.run(GEAR.memoryMetalDelay + 5);
+    assert.equal(ship.hull, bare, 'and with none left, not at all');
+});
+
+test('memory metal does not mend under the black hole\'s pull, nor while an emergency shield is on, and a jump does not hurry it', () => {
+    const game = arrange({ ann: [DAWN, SECOND], bo: [DAWN, THIRD] });
+    game.empty(SECOND);
+    game.empty(THIRD);
+    game.equip('ann', EQUIPMENT.MEMORY_METAL);
+    const ship = game.ship('ann');
+    ship.shield = 0;
+    applyDamage(game.world(SECOND), ship, ship.maxHull * 0.5, {});
+    const hurtTo = ship.hull;
+    game.run(4);
+    game.chargeJump('ann');
+    game.ask('ann', BR_REQUEST.JUMP, { to: THIRD });
+    game.run(BATTLE_ROYALE.jump.spool + 0.3);
+    const arrived = game.ship('ann');
+    assert.notEqual(arrived, ship);
+    assert.ok(Math.abs(arrived.hull - hurtTo) < 1e-6, 'the wait goes with the ship through the jump');
+    assert.equal(game.state('ann').you.effects.memoryMetal, Math.ceil(GEAR.memoryMetalDelay - 4 - BATTLE_ROYALE.jump.spool - 0.3));
+    game.run(GEAR.memoryMetalDelay - 4 - BATTLE_ROYALE.jump.spool + 0.5);
+    assert.ok(arrived.hull > hurtTo, 'ten seconds after the hit, not ten after arriving');
+
+    // An emergency shield on: nothing mends.
+    const boShip = game.ship('bo');
+    game.equip('bo', EQUIPMENT.MEMORY_METAL);
+    game.equip('bo', EQUIPMENT.EMERGENCY_SHIELD);
+    applyDamage(game.world(THIRD), boShip, 100000, {});
+    game.run(0.1);
+    assert.ok(game.state('bo').you.effects.emergencyShield > 0);
+    const sliver = boShip.hull;
+    game.run(GEAR.emergencyShieldSeconds - 0.5);
+    assert.equal(boShip.hull, sliver);
+    game.run(GEAR.memoryMetalDelay + 1);
+    assert.ok(boShip.hull > sliver, 'once it is off and the ship has been left alone, it does');
+
+    // The pull of the black hole is being hurt, every moment of it.
+    const game2 = arrange({ ann: [DAWN, INNERMOST] });
+    game2.empty(INNERMOST);
+    game2.equip('ann', EQUIPMENT.MEMORY_METAL);
+    game2.skipTo(goneAt(game2, 0) + 1);
+    const falling = game2.ship('ann');
+    game2.run(BATTLE_ROYALE.collapse.swallowedSeconds - 3);
+    assert.equal(game2.state('ann').you.effects.memoryMetalMending, 0);
+    game2.run(4);
+    assert.equal(falling.alive, false, 'it dies when anybody would');
+});
+
+// ---- The nano coating ------------------------------------------------------------------------
+
+/** The pilot puts their power somewhere, the way their device asks for it. */
+const power = (game, name, mode) => applyPilotAction(game.pilot(name).zone.world, game.ship(name), `power:${mode}`);
+
+test('the nano coating comes on the next time the pilot switches to defence, and hides the ship for ten seconds', () => {
+    const game = arrange({ ann: [DAWN, THIRD], bo: [UMBRA, THIRD] });
+    game.empty(THIRD);
+    const ship = game.ship('ann');
+    const world = game.world(THIRD);
+    const shown = [];
+    world.events.on(GAME_EVENTS.ABILITY, (event) => shown.push([event.ship, event.ability, event.phase]));
+
+    power(game, 'ann', 'defense');
+    game.run(0.2);
+    assert.equal(ship.cloaked, false, 'without the coating, defence is only defence');
+    game.equip('ann', EQUIPMENT.NANO_COATING);
+    game.run(1);
+    assert.equal(ship.cloaked, false, 'being in defence already is not switching to it');
+    power(game, 'ann', 'attack');
+    game.run(0.2);
+    assert.equal(ship.cloaked, false);
+    assert.equal(game.who('ann').inventory.counts.nanoCoating, 1);
+
+    power(game, 'ann', 'defense');
+    game.run(0.1);
+    assert.equal(ship.cloaked, true);
+    assert.equal(game.who('ann').inventory.counts.nanoCoating, 0, 'used up');
+    assert.deepEqual(game.told('ann', BR_EVENT.EQUIPMENT_USED), [{ item: EQUIPMENT.NANO_COATING }]);
+    assert.deepEqual(shown, [[ship, 'cloak', ABILITY_PHASE.START]], 'told the way the cloak ability is: every device draws and plays it');
+    assert.equal(GEAR.nanoCoatingSeconds, 10);
+    assert.equal(game.state('ann').you.effects.nanoCoating, 10);
+    assert.equal(isValidTarget(ship), false, 'nothing can lock it');
+
+    // Leaving defence does not end it, and what hides it is not armour: a blast around it still hurts.
+    power(game, 'ann', 'balanced');
+    game.run(GEAR.nanoCoatingSeconds - 1);
+    assert.equal(ship.cloaked, true);
+    game.run(1.2);
+    assert.equal(ship.cloaked, false, 'ten seconds, no more');
+    assert.equal(game.state('ann').you.effects.nanoCoating, 0);
+    assert.deepEqual(shown.at(-1), [ship, 'cloak', ABILITY_PHASE.END]);
+    assert.equal(isValidTarget(ship), true);
+});
+
+test('a hidden ship that fires, rams something or docks is seen at once', () => {
+    const hidden = (after) => {
+        const game = arrange({ ann: [DAWN, THIRD], bo: [UMBRA, THIRD] });
+        game.empty(THIRD);
+        game.equip('ann', EQUIPMENT.NANO_COATING);
+        power(game, 'ann', 'defense');
+        game.run(0.5);
+        assert.equal(game.ship('ann').cloaked, true);
+        after(game);
+        return game;
+    };
+    const controlsOf = (game) => { const { pilot } = game.who('ann'); pilot.lastInputAt = Infinity; return pilot.controls; };
+
+    let game = hidden((scene) => { controlsOf(scene).firePrimary = true; scene.run(0.1); });
+    assert.equal(game.ship('ann').cloaked, false, 'beams');
+    assert.equal(game.state('ann').you.effects.nanoCoating, 0);
+
+    game = hidden((scene) => { controlsOf(scene).fireSecondary = true; scene.run(0.1); });
+    assert.equal(game.ship('ann').cloaked, false, 'torpedoes');
+
+    game = hidden((scene) => { applyPilotAction(scene.world(THIRD), scene.ship('ann'), 'ability'); });
+    assert.equal(game.ship('ann').cloaked, false, 'the Kestrel\'s breach torpedo');
+
+    game = hidden((scene) => {
+        // Nose first into the station's hull.
+        const ship = scene.ship('ann');
+        const station = scene.place(THIRD).station.ship;
+        const wall = station.closestPoint(ship.position, new Vector3());
+        const heading = wall.clone().sub(ship.position).normalize();
+        ship.position.copy(wall).addScaledVector(heading, -(ship.boundingRadius + 30));
+        ship.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), heading);
+        ship.velocity.copy(heading).multiplyScalar(150);
+        ship.speed = 150;
+        ship.throttle = 1;
+        scene.run(0.6);
+        assert.ok(ship.hull < ship.maxHull || ship.shield < ship.maxShield, 'it hit');
+    });
+    assert.equal(game.ship('ann').cloaked, false, 'a collision');
+
+    game = hidden((scene) => scene.dock('ann'));
+    assert.ok(game.who('ann').dock, 'docked');
+    assert.equal(game.ship('ann').cloaked, false, 'the locks closing on the hull');
+
+    // Being hurt does not show it; it is still hidden once the smoke clears.
+    game = hidden((scene) => { applyDamage(scene.world(THIRD), scene.ship('ann'), 20, {}); scene.run(0.5); });
+    assert.equal(game.ship('ann').cloaked, true);
+});
+
+test('one coating a time: a second is kept for the next switch to defence, and none is spent at a dock', () => {
+    const game = arrange({ ann: [DAWN, THIRD] });
+    game.empty(THIRD);
+    game.equip('ann', EQUIPMENT.NANO_COATING, 2);
+    power(game, 'ann', 'defense');
+    game.run(1);
+    power(game, 'ann', 'balanced');
+    game.run(0.1);
+    power(game, 'ann', 'defense');
+    game.run(0.1);
+    assert.equal(game.who('ann').inventory.counts.nanoCoating, 1, 'hidden already: the second is not wasted on it');
+    game.run(GEAR.nanoCoatingSeconds);
+    assert.equal(game.ship('ann').cloaked, false);
+
+    power(game, 'ann', 'balanced');
+    game.dock('ann');
+    power(game, 'ann', 'defense');
+    game.run(0.2);
+    assert.deepEqual([game.ship('ann').cloaked, game.who('ann').inventory.counts.nanoCoating], [false, 1], 'held in the dock');
+    game.ask('ann', BR_REQUEST.UNDOCK);
+    power(game, 'ann', 'balanced');
+    game.run(0.1);
+    power(game, 'ann', 'defense');
+    game.run(0.1);
+    assert.deepEqual([game.ship('ann').cloaked, game.who('ann').inventory.counts.nanoCoating], [true, 0]);
+});
+
+test('a hidden ship jumps hidden, and arriving in defence does not burn a second coating', () => {
+    const game = arrange({ ann: [DAWN, SECOND] });
+    game.empty(SECOND);
+    game.empty(THIRD);
+    game.equip('ann', EQUIPMENT.NANO_COATING, 2);
+    game.chargeJump('ann');
+    game.ask('ann', BR_REQUEST.JUMP, { to: THIRD });
+    game.run(BATTLE_ROYALE.jump.spool - 1);
+    power(game, 'ann', 'defense');
+    game.run(1.3);
+    const arrived = game.ship('ann');
+    assert.equal(game.state('ann').you.planet, THIRD);
+    assert.equal(arrived.powerMode, 'defense');
+    assert.equal(arrived.cloaked, true, 'still hidden where it arrives');
+    assert.ok(arrived.stealth > GEAR.nanoCoatingSeconds - 2 && arrived.stealth < GEAR.nanoCoatingSeconds);
+    assert.equal(game.who('ann').inventory.counts.nanoCoating, 1);
+    game.run(GEAR.nanoCoatingSeconds);
+    assert.equal(arrived.cloaked, false);
+    assert.equal(game.who('ann').inventory.counts.nanoCoating, 1, 'the second waits for the next switch');
+});
+
+test('a coating that was never used is not lost with the ship, and a dead ship\'s is over', () => {
+    const game = arrange({ ann: [DAWN, THIRD], cy: [DAWN, THIRD] });
+    game.empty(THIRD);
+    game.place(THIRD).owner = DAWN;
+    game.equip('ann', EQUIPMENT.NANO_COATING, 2);
+    power(game, 'ann', 'defense');
+    game.run(0.5);
+    destroyShip(game.world(THIRD), game.ship('ann'), null);
+    assert.equal(game.state('ann').you.effects.nanoCoating, 0);
+    game.run(RESPAWN.wait + 1);
+    game.ask('ann', BR_REQUEST.RESPAWN, { at: THIRD });
+    game.run(0.2);
+    assert.deepEqual([game.ship('ann').cloaked, game.who('ann').inventory.counts.nanoCoating], [false, 1]);
 });
 
 test('an overdrive chip lets one jump cross two orbits; a jump to the next orbit leaves it alone', () => {
@@ -2191,6 +2492,29 @@ test('a bot uses its ship\'s ability as a pilot would: the dash and the cloak to
         game.run(2);
         assert.equal(abilities.filter((event) => event.phase === 'start').length, count, `${classId}: docked`);
     }
+});
+
+test('a bot that carries a nano coating hides under it when it runs, and puts its power back once it has stopped running', () => {
+    const { game, bot, ship } = botIn('kestrel', 'raider', { x: 0, y: 0, z: -600 });
+    bot.inventory.counts[EQUIPMENT.NANO_COATING] = 1;
+    game.run(1);
+    assert.deepEqual([ship.powerMode, ship.cloaked], ['balanced', false], 'not with its shield whole');
+
+    ship.shield = ship.maxShield * 0.1;
+    ship.shieldCooldown = 30;
+    for (let tick = 0; tick < 40 && !ship.cloaked; tick++) game.run(0.1);
+    assert.deepEqual([ship.powerMode, ship.cloaked], ['defense', true], 'it switches to defence, as a person has to');
+    assert.equal(bot.inventory.counts[EQUIPMENT.NANO_COATING], 0);
+    game.run(2);
+    assert.equal(ship.cloaked, true, 'and does not give itself away while it runs');
+
+    // Nothing left to run from: its power goes back, ready for the next coating.
+    for (const other of [...ship.target ? [ship.target] : [], ...game.place(THIRD).zone.world.ships.filter((each) => each.classId === 'raider')]) {
+        if (other.alive) game.place(THIRD).zone.world.removeShip(other);
+    }
+    ship.shield = ship.maxShield;
+    game.run(3);
+    assert.equal(ship.powerMode, 'balanced');
 });
 
 test('a bot uses its ship\'s ability as a pilot would: the Peregrine\'s repair wave once its hull has lost enough, and it runs while its guns are silent', () => {
@@ -2671,6 +2995,64 @@ test('on a player\'s device a jump is a new sky, a warp, and the same ship', () 
     assert.deepEqual(warps, ['spool', 'arrive']);
     assert.ok(ann.world.warpFactor < 0.2, 'and lets go on arrival');
     assert.ok(ann.ui.match.you.jump.cooldown > 0);
+});
+
+test('on every device a coated ship is hidden and its pilot told so, and memory metal is seen and shown at work', () => {
+    const match = createTestMatch(['host', 'ann', 'bo'], { start: { settings: { pace: 'quick', bots: 'none' } } });
+    match.run(0.5);
+    const [ann, bo] = match.clients;
+    const mode = match.server.mode;
+    const [annSeat, boSeat] = ['ann', 'bo'].map((id) => mode.contestants.get(id));
+    // Bo on the other side, at Ann's planet, with nothing computer-flown about.
+    const place = mode.placeOf(annSeat);
+    boSeat.pilot.zone.world.removeShip(boSeat.pilot.ship);
+    boSeat.faction = annSeat.faction === DAWN ? UMBRA : DAWN;
+    mode.launch(boSeat, place, { warpIn: false });
+    for (const ship of [...place.zone.world.ships]) if (!ship.isPlayer && ship.faction !== FACTION.NEUTRAL) place.zone.world.removeShip(ship);
+    match.run(1);
+    const toasts = [];
+    const showToast = ann.session.showToast.bind(ann.session);
+    ann.session.showToast = (key, params) => { toasts.push(key); showToast(key, params); };
+    const seen = { ann: [], bo: [] };
+    for (const [name, device] of [['ann', ann], ['bo', bo]]) {
+        device.world.events.on(GAME_EVENTS.ABILITY, (event) => seen[name].push([event.ship?.pilotId, event.ability, event.phase]));
+        device.world.events.on(GAME_EVENTS.MENDING, (event) => seen[name].push([event.ship?.pilotId, 'mending', event.first]));
+    }
+
+    annSeat.inventory.counts[EQUIPMENT.NANO_COATING] = 1;
+    annSeat.inventory.counts[EQUIPMENT.MEMORY_METAL] = 1;
+    const onHost = annSeat.pilot.ship;
+    onHost.shield = 0;
+    applyDamage(place.zone.world, onHost, onHost.maxHull * 0.5, {});
+    match.run(0.5);
+    assert.equal(ann.ui.match.you.effects.memoryMetal, GEAR.memoryMetalDelay, 'the wait is on Ann\'s HUD');
+
+    ann.session.handleAction('power:defense');
+    match.run(0.5);
+    assert.equal(onHost.cloaked, true, 'the host decides');
+    assert.equal(ann.ui.hud.cloaked, true, 'Ann\'s HUD says she is hidden');
+    assert.equal(ann.ui.match.you.effects.nanoCoating, GEAR.nanoCoatingSeconds, 'and for how long');
+    assert.equal(ann.ui.match.you.equipment.nanoCoating, 0);
+    assert.deepEqual(toasts, ['mp.equipment.nanoCoating.used']);
+    assert.equal(shipOf(bo.world, 'ann').cloaked, true, 'Bo\'s device knows not to draw or lock her');
+    assert.equal(isValidTarget(shipOf(bo.world, 'ann')), false);
+    assert.deepEqual(seen.ann, [['ann', 'cloak', ABILITY_PHASE.START]], 'her own device plays it going on');
+
+    // Firing shows her on every device at once.
+    ann.controls.firePrimary = true;
+    match.run(0.4);
+    ann.controls.firePrimary = false;
+    assert.equal(onHost.cloaked, false);
+    assert.equal(ann.ui.hud.cloaked, false);
+    assert.equal(shipOf(bo.world, 'ann').cloaked, false);
+    assert.deepEqual(seen.bo.at(-1), ['ann', 'cloak', ABILITY_PHASE.END], 'and Bo sees where she shows');
+
+    match.run(GEAR.memoryMetalDelay);
+    assert.equal(ann.ui.match.you.effects.memoryMetalMending, 1);
+    assert.ok(ann.ui.hud.hull > 0.5, `Ann's hull gauge climbs: ${ann.ui.hud.hull}`);
+    assert.ok(seen.bo.some((entry) => entry[0] === 'ann' && entry[1] === 'mending' && entry[2] === true), 'Bo sees her hull flicker as it starts');
+    match.run(GEAR.memoryMetalFlicker + 0.5);
+    assert.ok(seen.ann.some((entry) => entry[1] === 'mending' && entry[2] === false), 'and it goes on');
 });
 
 /**

@@ -365,6 +365,19 @@ export const BATTLE_ROYALE = Object.freeze({
         emergencyHull: 0.01,
         /** Orbits an overdrive chip lets one jump cross (an ordinary jump crosses 1). */
         overdriveReach: 2,
+        /**
+         * Memory metal: once the ship has gone `memoryMetalDelay` seconds without being hurt (by
+         * anything: a shot on its shield, a rock, the black hole's pull), its hull mends by
+         * `memoryMetalRepair` of its full strength every second until it is whole or hurt again
+         * - from nothing to whole in 50 s, where a shield comes back in under ten. A flicker
+         * round the hull every `memoryMetalFlicker` seconds shows it at work.
+         */
+        memoryMetalDelay: 10,
+        memoryMetalRepair: 0.02,
+        memoryMetalFlicker: 2.5,
+        /** Seconds the nano coating hides a ship once it has come on, and the power mode (config/gameConfig.js POWER_MODES) that brings it on. */
+        nanoCoatingSeconds: 10,
+        nanoCoatingMode: 'defense',
     }),
 
     /**
@@ -495,6 +508,8 @@ export const BATTLE_ROYALE = Object.freeze({
         /** With its shield down to this share a bot runs - afterburner, away from whoever is nearest - until it is back to `recoverShield`. */
         retreatShield: 0.2,
         recoverShield: 0.6,
+        /** A bot that is running with a nano coating aboard (equipment, above) hides under it once its shield is down to this share. */
+        coatingShield: 0.5,
         /** Big ships are only attacked when no small one is within this many metres. */
         fighterFirstRange: 2000,
         /**

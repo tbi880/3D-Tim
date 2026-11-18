@@ -15,6 +15,7 @@ import en from '../../src/game/i18n/en.js';
 import { translate } from '../../src/game/i18n/index.js';
 import zh from '../../src/game/i18n/zh.js';
 import { DOCK_END, DOCK_REFUSAL, JUMP_REFUSAL, RESPAWN_REFUSAL } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
+import { EQUIPMENT_EFFECTS } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
 import { EQUIPMENT_ORDER } from '../../src/game/modes/battleRoyale/equipment.js';
 
 /**
@@ -80,6 +81,10 @@ test('everything the tables name has its texts', () => {
         ...STAR_SYSTEM.planets.map((planet) => `mp.planet.${planet.id}`),
         ...PLAYER_FACTIONS.map((faction) => `mp.faction.${faction}`),
         ...EQUIPMENT_ORDER.flatMap((item) => [`mp.equipment.${item}.name`, `mp.equipment.${item}.text`]),
+        // What a piece says as it comes on by itself or is lost with a ship, and while it is on.
+        ...['gravityShield', 'emergencyShield', 'overdrive', 'nanoCoating'].map((item) => `mp.equipment.${item}.used`),
+        'mp.equipment.memoryMetal.lost',
+        ...EQUIPMENT_EFFECTS.map((effect) => `mp.equipment.effect.${effect}`),
         // The host's reasons for saying no, and for a docking ending, are shown as `...${reason}`.
         ...Object.values(JUMP_REFUSAL).map((reason) => `mp.jump.refused.${reason}`),
         ...Object.values(DOCK_REFUSAL).map((reason) => `mp.dock.refused.${reason}`),

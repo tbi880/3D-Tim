@@ -61,6 +61,8 @@ export function captureZone(zone) {
             // The active ability as it stands (a warhead in flight is not kept, like any shot), and a shield held down.
             ability: ship.ability ? [round(ship.ability.cooldown), round(Math.max(0, ship.ability.active))] : null,
             shieldDown: round(ship.shieldDown),
+            // A stealth coating still hiding the ship (core/systems/stealth.js).
+            stealth: round(ship.stealth),
             // Infinity (an energy weapon's "ammunition") does not survive JSON: null stands for it.
             weapons: ship.weapons.map((weapon) => [Number.isFinite(weapon.ammo) ? weapon.ammo : null, round(weapon.reloadTimer), round(weapon.cooldown), weapon.depleted ? 1 : 0]),
             aiMode: ship.ai.mode,
@@ -141,8 +143,9 @@ function restoreShip(world, entry, built) {
         const { def } = ship.ability;
         ship.ability.cooldown = Math.min(def.cooldown, Math.max(0, number(entry.ability[0])));
         ship.ability.active = Math.min(def.duration ?? 0, Math.max(0, number(entry.ability[1])));
-        ship.cloaked = Boolean(ship.effect('cloak'));
     }
+    ship.stealth = Math.min(60, Math.max(0, number(entry.stealth)));
+    ship.cloaked = Boolean(ship.effect('cloak')) || ship.stealth > 0;
     ship.shieldDown = Math.min(60, Math.max(0, number(entry.shieldDown)));
     if (Array.isArray(entry.weapons)) {
         ship.weapons.forEach((weapon, index) => {

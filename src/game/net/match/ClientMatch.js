@@ -701,6 +701,11 @@ export class ClientMatch {
                 });
                 break;
             }
+            case WORLD_EVENT.MEND: {
+                const ship = index.ships.get(a);
+                if (ship?.alive) world.events.emit(GAME_EVENTS.MENDING, { ship, first: b === 1 });
+                break;
+            }
             case WORLD_EVENT.STAGE:
                 if (STAGE_CALLS.has(a) && (b === null || typeof b === 'string')) session[a](b);
                 break;

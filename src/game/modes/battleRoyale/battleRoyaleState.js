@@ -39,7 +39,9 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *                         one ship at a time), else null; null while they have no ship
  *     picks,              pieces of equipment they may still choose
  *     equipment,          { item: count } they carry (equipment.js)
- *     effects,            { gravityShield, emergencyShield }: seconds each is still on (0: off)
+ *     effects,            { gravityShield, emergencyShield, nanoCoating }: seconds each is still on (0: off);
+ *                         { memoryMetal }: seconds until memory metal starts on a hurt hull (0: nothing to
+ *                         wait for), { memoryMetalMending }: 1 while it is mending the hull
  *     shielded: [id],     the pilots where they are whose gravity shields are on (themself too): the
  *                         black hole's pull does not show on those ships
  *     respawn,            while they are down: { wait, stations, contested, falling, choose, next } - seconds
@@ -102,7 +104,9 @@ const cleanJump = (raw) => ({
     reach: Math.max(1, count(raw?.reach)),
 });
 const cleanEquipment = (raw) => Object.fromEntries(EQUIPMENT_ORDER.map((item) => [item, count(raw?.[item])]));
-const cleanEffects = (raw) => ({ gravityShield: count(raw?.gravityShield), emergencyShield: count(raw?.emergencyShield) });
+/** What `effects` holds, in the order a HUD lists them (each is shown as `mp.equipment.effect.<name>`). */
+export const EQUIPMENT_EFFECTS = Object.freeze(['gravityShield', 'emergencyShield', 'nanoCoating', 'memoryMetal', 'memoryMetalMending']);
+const cleanEffects = (raw) => Object.fromEntries(EQUIPMENT_EFFECTS.map((effect) => [effect, count(raw?.[effect])]));
 
 /** The pilot whose ship is clamped on to a station (`you.dock.busy`): { faction, name }, or null. */
 function cleanOccupant(raw) {

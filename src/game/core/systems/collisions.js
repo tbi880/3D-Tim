@@ -3,6 +3,7 @@ import { GAME_EVENTS } from '../EventBus.js';
 import { clamp } from '../math.js';
 import { applyDamage } from './damage.js';
 import { damageObstacle } from './obstacles.js';
+import { endStealth } from './stealth.js';
 
 const scratchCentre = new Vector3();
 const scratchNormal = new Vector3();
@@ -43,6 +44,8 @@ function bounce(world, player, own, ownRadius, centre, solidRadius) {
     if (world.time < player.collisionReadyAt) return true;
     player.collisionReadyAt = world.time + COLLISION_DAMAGE_COOLDOWN;
     applyDamage(world, player, clamp(closingSpeed * COLLISION_DAMAGE_PER_SPEED, 3, 18), { point: own });
+    // Whatever it was hiding under, a ship that runs into something is seen.
+    endStealth(world, player);
     world.events.emit(GAME_EVENTS.PLAYER_COLLISION, { speed: closingSpeed, ship: player });
     return true;
 }
@@ -91,6 +94,7 @@ function resolveCollisionsOf(world, player) {
         applyDamage(world, player, clamp(ROCK_DAMAGE_BASE + obstacle.radius * ROCK_DAMAGE_PER_METRE, 0, ROCK_DAMAGE_MAX) * speedFactor, {
             point: obstacle.position,
         });
+        endStealth(world, player);
         world.events.emit(GAME_EVENTS.PLAYER_COLLISION, { speed: player.speed, ship: player });
     }
 }

@@ -112,6 +112,8 @@ export const WORLD_EVENT = Object.freeze({
      * and for a blast (a warhead's, a dying Bulwark's) `x, y, z, radius` after them.
      */
     ABILITY: 'ability',
+    /** A ship's hull is mending by itself (GAME_EVENTS.MENDING): `[kind, shipId, first]` - `first` is 1 as it starts, 0 for each reminder that it goes on. */
+    MEND: 'mend',
     /**
      * A line for the receiving device's message feed - who shot whom down, say: `[kind, type, data]`.
      * `type` says what kind of line, and so what `data` holds (match/feed.js); a device drops a

@@ -66,6 +66,8 @@ export const BR_EVENT = Object.freeze({
     PICKS: 'picks',
     /** { item } - a piece of the player's equipment has come on by itself */
     EQUIPMENT_USED: 'equipmentUsed',
+    /** { item } - a piece that lasts only as long as the ship it is on (memory metal) went with the player's ship */
+    EQUIPMENT_LOST: 'equipmentLost',
     /** { planet } - the player's beacon has reached a planet */
     BEACON_SET: 'beaconSet',
 });

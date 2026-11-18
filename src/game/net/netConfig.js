@@ -18,7 +18,9 @@ export const NET = Object.freeze({
      *    match/voice.js): an older host would count what a device says as a malformed packet, a
      *    strike each. Every link carries a line for sound (transport/PeerLink.js). The Peregrine's
      *    ability is the repair wave (config/abilities.js `repairWave`, ABILITY_PHASE.PULSE): an
-     *    older device would drop its events and show a cloak that never comes.
+     *    older device would drop its events and show a cloak that never comes. Two more pieces of
+     *    battle royale equipment (memory metal, the nano coating: modes/battleRoyale/equipment.js)
+     *    and a hull seen mending (WORLD_EVENT.MEND): an older host would refuse to hand them out.
      */
     protocolVersion: 9,
 

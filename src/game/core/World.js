@@ -13,6 +13,7 @@ import { regenerateShield } from './systems/damage.js';
 import { generateAsteroids, updateObstacles } from './systems/obstacles.js';
 import { IDLE_CONTROLS, updatePlayerFlight } from './systems/playerFlight.js';
 import { updateProjectiles } from './systems/projectiles.js';
+import { updateStealth } from './systems/stealth.js';
 import { findFriendlyUnderCrosshair, findNearestHostile, findTargetNearCrosshair, getLockCandidates, isValidTarget } from './systems/targeting.js';
 import { createWeaponState, updateShipWeapons } from './systems/weapons.js';
 
@@ -363,6 +364,7 @@ export class World {
             if (!ship.alive || !ship.isPlayer) continue;
             ship.cannonLock = 0;
             updateAbility(this, ship, step);
+            updateStealth(this, ship, step);
             updatePlayerFlight(this, ship, this.controlsLocked ? IDLE_CONTROLS : ship.controls ?? IDLE_CONTROLS, step);
         }
         for (const ship of this.ships) {

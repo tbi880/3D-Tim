@@ -1,3 +1,5 @@
+import { BATTLE_ROYALE } from '../../config/battleRoyale.js';
+
 /**
  * Equipment: the single-use pieces a pilot can carry in the battle royale. What each one
  * does is played by the rules (BattleRoyaleMode); this is the list, and the pilot's bag.
@@ -14,10 +16,31 @@ export const EQUIPMENT = Object.freeze({
      * charging (the charge does not hold it, and runs on as it was); an ordinary jump leaves it alone.
      */
     OVERDRIVE: 'overdrive',
+    /**
+     * Works from the moment it is taken until the pilot is next shot down, and is lost with
+     * that ship: whenever the ship has gone a while without being hurt, its hull mends by itself.
+     */
+    MEMORY_METAL: 'memoryMetal',
+    /**
+     * Comes on by itself the next time the pilot switches their power to defence: for a while
+     * the ship is hidden (core/systems/stealth.js) - unless it fires, runs into something or
+     * clamps on to a station first.
+     */
+    NANO_COATING: 'nanoCoating',
 });
 
 /** The order equipment is always listed in. */
-export const EQUIPMENT_ORDER = Object.freeze([EQUIPMENT.BEACON, EQUIPMENT.GRAVITY_SHIELD, EQUIPMENT.EMERGENCY_SHIELD, EQUIPMENT.OVERDRIVE]);
+export const EQUIPMENT_ORDER = Object.freeze([
+    EQUIPMENT.BEACON, EQUIPMENT.GRAVITY_SHIELD, EQUIPMENT.EMERGENCY_SHIELD, EQUIPMENT.OVERDRIVE, EQUIPMENT.MEMORY_METAL, EQUIPMENT.NANO_COATING,
+]);
+
+/** The numbers each piece's description quotes (`mp.equipment.<item>.text`). */
+export const EQUIPMENT_TEXT_PARAMS = Object.freeze({
+    [EQUIPMENT.GRAVITY_SHIELD]: { seconds: BATTLE_ROYALE.equipment.gravityShieldSeconds },
+    [EQUIPMENT.EMERGENCY_SHIELD]: { seconds: BATTLE_ROYALE.equipment.emergencyShieldSeconds },
+    [EQUIPMENT.MEMORY_METAL]: { seconds: BATTLE_ROYALE.equipment.memoryMetalDelay, percent: Math.round(BATTLE_ROYALE.equipment.memoryMetalRepair * 100) },
+    [EQUIPMENT.NANO_COATING]: { seconds: BATTLE_ROYALE.equipment.nanoCoatingSeconds },
+});
 
 export const isEquipment = (value) => EQUIPMENT_ORDER.includes(value);
 

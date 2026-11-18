@@ -2,6 +2,7 @@ import { ABILITY_DENIED_CUE, ABILITY_PHASE } from '../../config/abilities.js';
 import { GAME_EVENTS } from '../EventBus.js';
 import { repairShip } from './damage.js';
 import { detonateBreach } from './projectiles.js';
+import { endStealth } from './stealth.js';
 import { launchAbilityTorpedo } from './weapons.js';
 
 /**
@@ -81,6 +82,8 @@ export function triggerAbility(world, ship) {
     if (ability.cooldown > 0) return ABILITY_DENIED_CUE;
 
     if (def.kind === 'torpedo') {
+        // A warhead leaving its tube gives a hidden ship away like any shot of its own.
+        endStealth(world, ship);
         ability.projectile = launchAbilityTorpedo(world, ship, def.weapon);
         ability.armed = true;
         ability.cooldown = def.cooldown;
@@ -98,7 +101,8 @@ function finish(world, ship) {
     const ability = ship.ability;
     ability.active = 0;
     ability.cooldown = ability.def.cooldown;
-    ship.cloaked = false;
+    // (A stealth coating - systems/stealth.js - hides the ship on its own account.)
+    ship.cloaked = ship.stealth > 0;
     announce(world, ship, ABILITY_PHASE.END);
 }
 

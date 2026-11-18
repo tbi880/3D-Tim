@@ -359,8 +359,8 @@ test('a well-formed state comes through unchanged in substance', () => {
     assert.equal(clean.you.jump.reach, 2);
     assert.deepEqual(clean.you.dock, { ready: false, left: 6.5, seconds: 15, busy: null });
     assert.equal(clean.you.picks, 1);
-    assert.deepEqual(clean.you.equipment, { beacon: 2, gravityShield: 0, emergencyShield: 0, overdrive: 1 }, 'every piece is present');
-    assert.deepEqual(clean.you.effects, { gravityShield: 12, emergencyShield: 0 });
+    assert.deepEqual(clean.you.equipment, { beacon: 2, gravityShield: 0, emergencyShield: 0, overdrive: 1, memoryMetal: 0, nanoCoating: 0 }, 'every piece is present');
+    assert.deepEqual(clean.you.effects, { gravityShield: 12, emergencyShield: 0, nanoCoating: 0, memoryMetal: 0, memoryMetalMending: 0 });
     assert.deepEqual(clean.players[0], { id: 'a', name: 'Ann', classId: 'kestrel', bot: false, faction: 'umbra', alive: true, score: 500, kills: 1, deaths: 0 });
 });
 
@@ -401,8 +401,8 @@ test('the pilot watched comes through with where they are, their drive, docking,
         upgrades: { speed: 0, agility: 0, firepower: 0, range: 0, shields: 3, hull: 0 },
         jump: { cooldown: 0, to: 'veil', spool: 1.5, trapped: false, reach: 1 },
         dock: { left: 4.5, seconds: 15 },
-        equipment: { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 1 },
-        effects: { gravityShield: 0, emergencyShield: 6 },
+        equipment: { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 1, memoryMetal: 0, nanoCoating: 0 },
+        effects: { gravityShield: 0, emergencyShield: 6, nanoCoating: 0, memoryMetal: 0, memoryMetalMending: 0 },
     });
     // With the roster's name, ship and side: what the HUD shows in place of the player's own ship.
     const pilot = watchedPilot(clean);
@@ -439,8 +439,8 @@ test('odd values about the pilot watched are made safe', () => {
     assert.deepEqual([watched.upgrades.shields, watched.upgrades.evil], [0, undefined]);
     assert.deepEqual(watched.jump, { cooldown: 0, to: null, spool: null, trapped: true, reach: 1 });
     assert.equal(watched.dock, null, 'a docking with no time left to tell is none');
-    assert.deepEqual(watched.equipment, { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 0 });
-    assert.deepEqual(watched.effects, { gravityShield: 0, emergencyShield: 0 });
+    assert.deepEqual(watched.equipment, { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 0, memoryMetal: 0, nanoCoating: 0 });
+    assert.deepEqual(watched.effects, { gravityShield: 0, emergencyShield: 0, nanoCoating: 0, memoryMetal: 0, memoryMetalMending: 0 });
 });
 
 test('a jump drive and a ship\'s refits read as the HUD shows them', () => {
@@ -510,8 +510,8 @@ test('odd values are replaced by safe ones, never passed on', () => {
     assert.deepEqual(clean.out, ['pirate']);
     assert.deepEqual(clean.you.dock, { ready: true, left: 0, seconds: 1, busy: null }, 'a dock taken by nobody one can name is not taken');
     assert.equal(clean.you.picks, 0);
-    assert.deepEqual(clean.you.equipment, { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 2 });
-    assert.deepEqual(clean.you.effects, { gravityShield: 0, emergencyShield: 0 });
+    assert.deepEqual(clean.you.equipment, { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 2, memoryMetal: 0, nanoCoating: 0 });
+    assert.deepEqual(clean.you.effects, { gravityShield: 0, emergencyShield: 0, nanoCoating: 0, memoryMetal: 0, memoryMetalMending: 0 });
     assert.equal(clean.planets[0].status, 'safe');
     assert.equal(clean.planets[0].owner, null);
     assert.equal(clean.planets[0].docking, null);
@@ -593,8 +593,8 @@ test('a pilot\'s hold: a choice buys one piece, a piece is used once', () => {
     assert.deepEqual(Object.keys(hold.describe()), [...EQUIPMENT_ORDER]);
 });
 
-test('only the four pieces are equipment', () => {
-    assert.equal(EQUIPMENT_ORDER.length, 4);
+test('only the six pieces are equipment', () => {
+    assert.equal(EQUIPMENT_ORDER.length, 6);
     assert.ok(EQUIPMENT_ORDER.every(isEquipment));
     for (const junk of [null, undefined, '', 'toString', 'constructor', 3, {}, ['beacon']]) assert.equal(isEquipment(junk), false);
 });

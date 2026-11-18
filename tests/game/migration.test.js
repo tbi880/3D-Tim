@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BATTLE_ROYALE, NPC_FACTIONS, STAR_SYSTEM } from '../../src/game/config/battleRoyale.js';
 import { FACTION } from '../../src/game/config/gameConfig.js';
-import { destroyShip } from '../../src/game/core/systems/damage.js';
+import { applyDamage, destroyShip } from '../../src/game/core/systems/damage.js';
+import { applyPilotAction } from '../../src/game/core/systems/pilotActions.js';
 import { BR_REQUEST } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
 import { EQUIPMENT } from '../../src/game/modes/battleRoyale/equipment.js';
 import { STATION_TAG } from '../../src/game/modes/battleRoyale/station.js';
@@ -91,6 +92,37 @@ test('an ability still recharging, and a shield held down, go on from where they
 
     assert.equal(resumed.ability.def, ship.ability.def);
     assert.deepEqual([resumed.ability.cooldown, resumed.ability.active, resumed.shieldDown, resumed.cloaked], [17, 0, 6, false]);
+});
+
+test('a ship hidden under a nano coating is still hidden on the new host, and memory metal still waits out its ten seconds', () => {
+    const game = createTestServer(['ann', 'bo'], { start: { seed: 3, settings: { bots: 'none', pace: 'quick' } } });
+    game.run(1);
+    const { mode } = game;
+    const [ann, bo] = ['ann', 'bo'].map((id) => mode.contestants.get(id));
+    ann.inventory.counts[EQUIPMENT.NANO_COATING] = 1;
+    applyPilotAction(ann.pilot.zone.world, ann.pilot.ship, 'power:defense');
+    bo.inventory.counts[EQUIPMENT.MEMORY_METAL] = 1;
+    for (const ship of [...bo.pilot.zone.world.ships]) if (!ship.isPlayer && ship.faction !== FACTION.NEUTRAL) bo.pilot.zone.world.removeShip(ship);
+    bo.pilot.ship.shield = 0;
+    applyDamage(bo.pilot.zone.world, bo.pilot.ship, bo.pilot.ship.maxHull * 0.5, {});
+    game.run(4.5);
+    assert.equal(ann.pilot.ship.cloaked, true);
+    const hurtTo = bo.pilot.ship.hull;
+
+    const next = resumeFrom(game);
+    const [ann2, bo2] = ['ann', 'bo'].map((id) => next.mode.contestants.get(id));
+
+    assert.equal(ann2.pilot.ship.cloaked, true);
+    assert.ok(Math.abs(ann2.pilot.ship.stealth - ann.pilot.ship.stealth) < 0.01, 'for as long as it had left');
+    assert.equal(ann2.inventory.counts.nanoCoating, 0);
+    assert.equal(bo2.inventory.counts.memoryMetal, 1);
+    assert.equal(next.mode.describeState(bo2.pilot).you.effects.memoryMetal, 6, 'six of the ten seconds still to wait');
+    for (let step = 0; step < 30 * 5; step++) next.update(1 / 30);
+    assert.ok(Math.abs(bo2.pilot.ship.hull - hurtTo) < 1e-6, 'not a moment early');
+    assert.equal(ann2.pilot.ship.cloaked, true);
+    for (let step = 0; step < 30 * 2; step++) next.update(1 / 30);
+    assert.ok(bo2.pilot.ship.hull > hurtTo);
+    assert.equal(ann2.pilot.ship.cloaked, false, 'and no longer');
 });
 
 test('a checkpoint is plain data, small enough to send every few seconds', () => {

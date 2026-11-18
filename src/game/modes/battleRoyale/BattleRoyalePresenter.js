@@ -430,6 +430,9 @@ export class BattleRoyalePresenter {
                 session.showToast(`mp.equipment.${String(data?.item)}.used`);
                 session.playCue('power');
                 break;
+            case BR_EVENT.EQUIPMENT_LOST:
+                session.showToast(`mp.equipment.${String(data?.item)}.lost`);
+                break;
             case BR_EVENT.BEACON_SET:
                 session.showToast('mp.equipment.beaconSet', { planet: planetName(data?.planet) });
                 break;

@@ -91,6 +91,7 @@ export class Zone {
             if (position) this.share(WORLD_EVENT.ABILITY, ship?.id ?? 0, ability, phase, round(position.x), round(position.y), round(position.z), radius);
             else this.share(WORLD_EVENT.ABILITY, ship?.id ?? 0, ability, phase);
         });
+        on(GAME_EVENTS.MENDING, ({ ship, first }) => this.share(WORLD_EVENT.MEND, ship.id, first ? 1 : 0));
         on(GAME_EVENTS.PLAYER_COLLISION, ({ ship, speed }) => onPlayerCollision(this, ship, round(speed)));
     }
 

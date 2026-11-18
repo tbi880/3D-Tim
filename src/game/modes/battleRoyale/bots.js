@@ -30,8 +30,13 @@ import { TASK, stepToward } from './strategy.js';
  */
 
 const TUNING = BATTLE_ROYALE.bots;
-/** Equipment a bot chooses from: the pieces that work by themselves, and the overdrive chip it keeps for an urgent jump. */
-const BOT_EQUIPMENT = Object.freeze([EQUIPMENT.GRAVITY_SHIELD, EQUIPMENT.EMERGENCY_SHIELD, EQUIPMENT.OVERDRIVE]);
+/**
+ * Equipment a bot chooses from: the pieces that work by themselves, the overdrive chip it keeps
+ * for an urgent jump, and the nano coating it hides under when it runs (useCoating).
+ */
+const BOT_EQUIPMENT = Object.freeze([
+    EQUIPMENT.GRAVITY_SHIELD, EQUIPMENT.EMERGENCY_SHIELD, EQUIPMENT.OVERDRIVE, EQUIPMENT.MEMORY_METAL, EQUIPMENT.NANO_COATING,
+]);
 /** How hard the stick is pushed per unit of "off to the side" (1 = full deflection at 90 degrees). */
 const STICK_GAIN = 2.6;
 /** Metres from a point at which a bot flying to it eases off, and at which it has arrived. */
@@ -307,6 +312,7 @@ export class BotPilot {
         controls.boost = false;
         controls.roll = 0;
         this.useAbility(ship, world);
+        this.useCoating(ship, world);
         switch (this.goal.kind) {
             case 'attack': this.flyAttack(ship, world, controls, dt); break;
             case 'evade':
@@ -367,6 +373,26 @@ export class BotPilot {
             this.torpedoIn = between(rng, TUNING.torpedoPause);
         }
         this.steer(ship, world, scratchDesired, controls, distance > 900 ? 1 : 0.65, true);
+    }
+
+    // ---- The nano coating ---------------------------------------------------------------------
+
+    /**
+     * A bot that carries a nano coating brings it on the way a person does - by putting its
+     * power to defence - when it is running from a fight with its shield down to
+     * `coatingShield`, and puts its power back once it has stopped running. (Running, it does
+     * not fire: nothing it does gives it away before it turns to fight again.)
+     */
+    useCoating(ship, world) {
+        if (this.pilot.helmHeld || world.controlsLocked) return;
+        const running = this.goal.kind === 'evade';
+        const { nanoCoatingMode } = BATTLE_ROYALE.equipment;
+        if (!running) {
+            if (ship.powerMode === nanoCoatingMode) applyPilotAction(world, ship, 'power:balanced');
+        } else if (ship.powerMode !== nanoCoatingMode && ship.stealth <= 0 && ship.shieldFraction < TUNING.coatingShield
+            && this.contestant.inventory.has(EQUIPMENT.NANO_COATING)) {
+            applyPilotAction(world, ship, `power:${nanoCoatingMode}`);
+        }
     }
 
     // ---- The ability button -------------------------------------------------------------------

@@ -73,4 +73,6 @@ export const GAME_EVENTS = Object.freeze({
      * reaches). `ship` may no longer be alive.
      */
     ABILITY: 'ability',
+    /** { ship, first } - a ship's hull is mending by itself (a pilot's memory metal): sent as it starts (`first`), and again every little while it goes on */
+    MENDING: 'mending',
 });

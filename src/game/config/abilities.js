@@ -54,7 +54,11 @@ export const ABILITIES = Object.freeze({
         burst: Object.freeze({ shield: 0.3, hull: 0.3 }),
         pulse: Object.freeze({ interval: 1, hull: 0.05 }),
     },
-    /** No ship carries it now (it was the Peregrine's): an electronic coating - for a few seconds nothing can lock it or fire on it. */
+    /**
+     * No ship carries it now (it was the Peregrine's): an electronic coating - for a few seconds
+     * nothing can lock it or fire on it. A stealth coating a ship is given (core/systems/stealth.js:
+     * the battle royale's nano coating) is announced, drawn and heard as this ability's start and end.
+     */
     cloak: {
         id: 'cloak', kind: 'cloak', cooldown: ABILITY_COOLDOWN.long,
         duration: 5, immunity: 'weapons', brokenByFiring: true,
