@@ -126,7 +126,7 @@ export default {
     'ability.breachTorpedo.text': '发射一枚会追踪目标的重型鱼雷，射程是普通鱼雷的 3 倍，飞得也快一半，飞行途中再按一次可以提前引爆。爆炸让 1.5 公里内的所有敌舰失去护盾 10 秒。',
     'ability.repairWave.name': '纳米维修扩散波',
     'ability.repairWave.short': '维修',
-    'ability.repairWave.text': '向四周放出纳米机器人维修波：1.5 公里内的友方舰船（包括自己）立刻恢复 30% 护盾和 30% 船体装甲，之后 10 秒内每秒再恢复 5% 船体装甲。这 10 秒里能量全部供给扩散波，自己无法开火。',
+    'ability.repairWave.text': '向四周放出纳米机器人维修波：3 公里内的友方舰船（包括自己）立刻恢复 30% 护盾和 30% 船体装甲，之后 10 秒内每秒再恢复 5% 船体装甲。这 10 秒里能量全部供给扩散波，自己无法开火。',
     'ability.cloak.name': '隐身电子涂层',
     'ability.cloak.short': '隐身',
     'ability.cloak.text': '5 秒内无法被锁定，也不会被任何武器打中。自己一开火，隐身就解除。',

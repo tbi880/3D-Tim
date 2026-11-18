@@ -2218,7 +2218,7 @@ test('a bot uses its ship\'s ability as a pilot would: the Peregrine\'s repair w
 });
 
 test('a bot sends its repair wave out for a comrade in reach, not for one beyond it', () => {
-    for (const [distance, expected] of [[900, 1], [2600, 0]]) {
+    for (const [distance, expected] of [[2400, 1], [3600, 0]]) {
         const { game, ship, world, abilities } = botIn('peregrine', 'raider', { x: 0, y: 0, z: -9000 }, { aiMode: 'hold' });
         const comrade = world.spawnShip('kestrel', { faction: ship.faction, position: ship.position.clone().add({ x: distance, y: 0, z: 0 }), pilotId: 'comrade', local: false });
         comrade.hull = comrade.maxHull * 0.3;

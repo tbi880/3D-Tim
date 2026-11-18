@@ -41,7 +41,7 @@ const LOOKS = Object.freeze({
 /** A mended ship's shell is this many times the size of its hull. */
 const MEND_SCALE = 1.7;
 /** How wide one cell of a wave's honeycomb is (metres), and how many there are across one radian of a mended ship's shell at its full size. */
-const WAVE_CELL_METRES = 45;
+const WAVE_CELL_METRES = 80;
 const MEND_CELLS = 7;
 /** Cells across one radian of a shell, whatever its size: fewer would be a few giant hexagons, more a shimmer too fine to see. */
 const CELL_LIMITS = Object.freeze([2.5, 40]);

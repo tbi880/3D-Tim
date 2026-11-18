@@ -339,7 +339,7 @@ checkpoint('my-checkpoint'),                               // save point
 **Abilities** – every player ship but the Bulwark has one active ability, on a button of its
 own (Q, the fifth touch button, Y on a VR controller): the Kestrel's breach torpedo, the
 Swift's overdrive dash, the Shrike's focus lance, the Peregrine's repair wave (shield and hull
-back for every ship of its side within 1.5 km, its own guns silent while it lasts). A cloak is
+back for every ship of its side within 3 km, its own guns silent while it lasts). A cloak is
 there too (`cloak`), but no ship is built with it now. A class names its
 ability with `ability: '<id>'`; every number is in `config/abilities.js` (the three cooldown
 lengths, durations, what the effect keeps out) and, for the two that fire something, in

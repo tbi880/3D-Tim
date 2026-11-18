@@ -185,23 +185,23 @@ function hurt(ship, shield, hull) {
 }
 const share = (ship) => [ship.shieldFraction, ship.hullFraction].map((value) => Math.round(value * 1000) / 1000);
 
-test('Peregrine: the repair wave at once gives every ship of its side within 1.5 km, itself included, 30% of its shield and hull back', () => {
-    assert.deepEqual([REPAIR.radius, REPAIR.duration, REPAIR.burst.shield, REPAIR.burst.hull, REPAIR.pulse.hull, REPAIR.pulse.interval], [1500, 10, 0.3, 0.3, 0.05, 1]);
+test('Peregrine: the repair wave at once gives every ship of its side within 3 km, itself included, 30% of its shield and hull back', () => {
+    assert.deepEqual([REPAIR.radius, REPAIR.duration, REPAIR.burst.shield, REPAIR.burst.hull, REPAIR.pulse.hull, REPAIR.pulse.interval], [3000, 10, 0.3, 0.3, 0.05, 1]);
     const game = scene('peregrine');
     const { ship, world } = game;
     hurt(ship, 0.2, 0.4);
     const wingman = hurt(game.put('dart', [600, 0, 0]), 0.1, 0.5);
     const comrade = hurt(game.put('kestrel', [0, 900, 0], { local: false, pilotId: 'friend' }), 0, 0.25);
-    const frigate = hurt(game.put('harrier', [0, 0, 1200]), 0.5, 0.5);
-    const turret = hurt(game.put('stationTurret', [0, 0, 1150], { faction: DAWN }), 0, 0.5);
+    const frigate = hurt(game.put('harrier', [0, 0, 2700]), 0.5, 0.5);
+    const turret = hurt(game.put('stationTurret', [0, 0, 2650], { faction: DAWN }), 0, 0.5);
     turret.parent = frigate;
     const nearlyWhole = hurt(game.put('dart', [-300, 0, 0]), 0.9, 0.95);
     const breached = hurt(game.put('dart', [0, -400, 0]), 0, 0.5);
     breached.shieldDown = 8;
-    const tooFar = hurt(game.put('dart', [0, 0, -1700]), 0.1, 0.5);
+    const tooFar = hurt(game.put('dart', [0, 0, -3200]), 0.1, 0.5);
     const foe = hurt(game.put('raider', [0, 0, -500]), 0.1, 0.5);
     const foePilot = hurt(enemyPilot(game, [300, 0, -300]), 0.1, 0.5);
-    const station = game.put('forge', [0, 3000, 0], { faction: DAWN });
+    const station = game.put('forge', [0, 2000, 0], { faction: DAWN });
     station.invulnerable = false;
     hurt(station, 0, 0.5);
     const stationGun = hurt(game.put('stationTurret', [400, 0, 400], { faction: DAWN }), 0, 0.5);
@@ -229,7 +229,7 @@ test('Peregrine: for ten seconds a fainter wave every second gives those in reac
     ship.throttle = 0;
     hurt(ship, 0.2, 0.1);
     const wingman = hurt(game.put('dart', [600, 0, 0]), 0.1, 0.1);
-    const latecomer = hurt(game.put('dart', [0, 0, 4000]), 0.1, 0.1);
+    const latecomer = hurt(game.put('dart', [0, 0, 5000]), 0.1, 0.1);
     game.press();
     assert.deepEqual(share(ship), [0.5, 0.4]);
     const pulses = () => game.events.filter((event) => event.phase === ABILITY_PHASE.PULSE).length;

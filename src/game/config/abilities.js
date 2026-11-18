@@ -50,7 +50,7 @@ export const ABILITIES = Object.freeze({
     /** Peregrine: repair nanites sent out in waves - shield and armour back for its whole side around it, its own guns silent meanwhile. */
     repairWave: {
         id: 'repairWave', kind: 'repair', cooldown: ABILITY_COOLDOWN.long,
-        duration: 10, radius: 1500, disarms: true,
+        duration: 10, radius: 3000, disarms: true,
         burst: Object.freeze({ shield: 0.3, hull: 0.3 }),
         pulse: Object.freeze({ interval: 1, hull: 0.05 }),
     },
