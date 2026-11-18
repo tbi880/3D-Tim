@@ -217,6 +217,11 @@ export function applyDamage(world, target, amount, options = {}) {
  * Takes `amount` off a ship's shield and then its hull as it stands: nothing softens it - no
  * difficulty, no power mode, no shield multiplier - and nobody dealt it (a black hole's pull).
  * The hull's floor (`minHull`) still holds.
+ *
+ * It is not a hit: nothing struck the ship, so no hit is announced - no shield flaring where
+ * a shot landed, no sparks, no knock on the cockpit, no sound of being fired on. What a pilot
+ * sees and hears of it is the pull itself (World `tide`: the hull shudders and groans,
+ * audio/hullStrain.js) and their gauges going down.
  */
 export function drainShip(world, ship, amount) {
     if (!ship.alive || ship.arriving || ship.invulnerable || amount <= 0) return;
@@ -225,8 +230,6 @@ export function drainShip(world, ship, amount) {
     ship.hull = Math.max(ship.minHull, ship.hull - (amount - absorbed));
     ship.shieldCooldown = ship.cls.shieldDelay;
     ship.lastDamagedAt = world.time;
-    if (absorbed > 0) ship.lastShieldHitAt = world.time;
-    emitHit(world, ship, ship.position, absorbed > 0, amount, { continuous: true, source: null, weapon: null });
     if (ship.hull <= 0) destroyShip(world, ship, null);
 }
 
