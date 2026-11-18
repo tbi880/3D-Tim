@@ -214,12 +214,27 @@ const BODY_RENDER_ORDER = -8;
 /**
  * How often a body's picture is retaken. One that animates: this many times a second unless
  * its config says otherwise (`pictureRate`). A still one: only when the ship has travelled far
- * enough to see it from a different angle (radians). Never more than one picture a frame
- * (`pictures`).
+ * enough to see it from a different angle (radians). Never more than one picture a frame:
+ * the bodies whose pictures are due ask for it (`pictures.claims`), and the one whose picture
+ * is oldest - one that has none yet, first of all - is given the next frame's
+ * (`takeDuePicture`). So where several are due at once (a show that flies the eye past a row
+ * of planets) they take turns, and none waits behind another that is due every frame.
  */
 const ANIMATED_PICTURE_RATE = 8;
 const STILL_PICTURE_ANGLE = 5e-4;
-const pictures = { frame: 0, takenAt: -1 };
+const pictures = { frame: 0, claims: [] };
+
+/** Takes the picture of whichever body has waited longest for one, and forgets the other requests: they ask again. */
+function takeDuePicture(gl, scene) {
+    const { claims } = pictures;
+    if (claims.length === 0) return;
+    let next = claims[0];
+    for (const claim of claims) {
+        if (claim.takenAt < next.takenAt) next = claim;
+    }
+    claims.length = 0;
+    next.take(gl, scene);
+}
 
 /**
  * One of the site's GLB models as a distant body (planet, black hole...).
@@ -248,19 +263,35 @@ function BackdropObject({ config, layer, active, world }) {
         [config],
     );
     const impostor = useMemo(() => new Impostor(layer, config.pictureSize ?? null), [layer, config]);
-    const local = useRef({ bounds: null, nextPicture: 0, pictureEye: new THREE.Vector3() });
+    const local = useRef({ bounds: null, nextPicture: 0, pictureEye: new THREE.Vector3(), takenAt: -1, askedFrom: new THREE.Vector3(), askedAt: 0, take: null, active: false });
     useEffect(() => () => impostor.dispose(), [impostor]);
+    // How this body's picture is taken when its turn comes (`takeDuePicture`): as it was asked for, a frame ago.
+    useEffect(() => {
+        const state = local.current;
+        state.take = (gl, scene) => {
+            // (Asked for while this was the place, and it no longer is: nothing to take.)
+            if (!state.active) return;
+            state.takenAt = pictures.frame;
+            state.nextPicture = state.askedAt + 1 / (config.pictureRate ?? ANIMATED_PICTURE_RATE);
+            state.pictureEye.copy(state.askedFrom);
+            impostor.refresh(gl, scene);
+        };
+        return () => { state.take = () => {}; };
+    }, [impostor, config]);
     // Before the first frame is drawn, or the full model would flash up once.
     useLayoutEffect(() => {
         impostor.hideFromMainCameras(groupRef.current);
         impostor.mesh.renderOrder = BODY_RENDER_ORDER - config.distanceKm * 1e-8;
     }, [impostor, config]);
-    // Another sector's bodies keep no texture.
+    // Another sector's bodies keep no texture (and are first in line for a picture when their sector is the place again).
     useEffect(() => {
-        if (!active) impostor.release();
+        local.current.active = active;
+        if (active) return;
+        impostor.release();
+        local.current.takenAt = -1;
     }, [active, impostor]);
 
-    useFrame(({ gl, scene, clock }) => {
+    useFrame(({ clock }) => {
         if (!active) return;
         const group = groupRef.current;
         // Where the eye is among the distant bodies: where it is in this place, and as far on as a show has carried it.
@@ -279,17 +310,15 @@ function BackdropObject({ config, layer, active, world }) {
         impostor.aim(viewPose.position, sphere.center, sphere.radius, group.parent);
         if (world) impostor.tear(world.singularity.direction, world.tide.falling, world.tide.ripped, clock.elapsedTime);
 
-        // Retake the picture when it is due - straight away the first time, otherwise only
-        // while the sheet is in view, and never two bodies in one frame.
+        // Ask for the picture to be retaken when it is due - straight away the first time,
+        // otherwise only while the sheet is in view. Whose turn it is: `takeDuePicture`.
         const stale = config.animation
             ? clock.elapsedTime >= state.nextPicture
             : state.pictureEye.distanceTo(eye) > STILL_PICTURE_ANGLE * offset.length();
-        const due = !impostor.ready || (stale && impostor.seen);
-        if (due && pictures.takenAt !== pictures.frame) {
-            pictures.takenAt = pictures.frame;
-            state.nextPicture = clock.elapsedTime + 1 / (config.pictureRate ?? ANIMATED_PICTURE_RATE);
-            state.pictureEye.copy(eye);
-            impostor.refresh(gl, scene);
+        if (!impostor.ready || (stale && impostor.seen)) {
+            state.askedFrom.copy(eye);
+            state.askedAt = clock.elapsedTime;
+            pictures.claims.push(state);
         }
     });
 
@@ -377,8 +406,10 @@ export default function SectorBackdrop({ session = null }) {
     const sector = SECTORS[sectorId];
     const skyRef = useRef(null);
 
-    useFrame(() => {
+    useFrame(({ gl, scene }) => {
         pictures.frame += 1;
+        // The picture asked for in the last frame, before this frame's bodies ask for theirs.
+        takeDuePicture(gl, scene);
         const sky = skyRef.current;
         if (!sky) return;
         sky.position.copy(viewPose.position);
