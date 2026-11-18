@@ -330,7 +330,7 @@ const goodState = () => ({
     you: {
         faction: 'umbra', planet: 'rust', alive: true, points: 3, summons: 1, upgrades: { hull: 2 }, loyalty: 'warned',
         jump: { cooldown: 14, to: null, spool: null, trapped: false, reach: 2 }, respawn: { wait: 0, stations: ['rust', 'veil'], contested: ['ember'], falling: ['haven'], choose: 17, next: 30 },
-        dock: { ready: false, left: 6.5, seconds: 15 }, picks: 1, equipment: { beacon: 2, overdrive: 1 }, effects: { gravityShield: 12, emergencyShield: 0 },
+        dock: { ready: false, left: 6.5, seconds: 15 }, picks: 1, equipment: { beacon: 2, overdrive: 1 }, spent: { gravityShield: 1 }, effects: { gravityShield: 12, emergencyShield: 0 },
         out: false, watching: 'b',
         team: [
             { id: 'b', name: 'Bo', classId: 'swift', bot: true, planet: 'rust', alive: true, hull: 80, shield: 35, docking: true, wait: null },
@@ -360,6 +360,7 @@ test('a well-formed state comes through unchanged in substance', () => {
     assert.deepEqual(clean.you.dock, { ready: false, left: 6.5, seconds: 15, busy: null });
     assert.equal(clean.you.picks, 1);
     assert.deepEqual(clean.you.equipment, { beacon: 2, gravityShield: 0, emergencyShield: 0, overdrive: 1, memoryMetal: 0, nanoCoating: 0 }, 'every piece is present');
+    assert.deepEqual(clean.you.spent, { beacon: 0, gravityShield: 1, emergencyShield: 0, overdrive: 0, memoryMetal: 0, nanoCoating: 0 }, 'and what is used up');
     assert.deepEqual(clean.you.effects, { gravityShield: 12, emergencyShield: 0, nanoCoating: 0, memoryMetal: 0, memoryMetalMending: 0 });
     assert.deepEqual(clean.players[0], { id: 'a', name: 'Ann', classId: 'kestrel', bot: false, faction: 'umbra', alive: true, score: 500, kills: 1, deaths: 0 });
 });
@@ -370,7 +371,7 @@ const watchingState = () => {
     Object.assign(state.you, { alive: false, dock: null, watching: 'b' });
     state.you.watched = {
         id: 'b', planet: 'rust', upgrades: { shields: 3 }, jump: { cooldown: 0, to: 'veil', spool: 1.5, trapped: false, reach: 1 },
-        dock: { left: 4.5, seconds: 15 }, equipment: { overdrive: 1 }, effects: { gravityShield: 0, emergencyShield: 6 },
+        dock: { left: 4.5, seconds: 15 }, equipment: { overdrive: 1 }, spent: { emergencyShield: 1, nuke: 4 }, effects: { gravityShield: 0, emergencyShield: 6 },
     };
     state.players.push({ id: 'b', name: 'Bo', classId: 'swift', bot: true, faction: 'umbra', alive: true, score: 300, kills: 2, deaths: 1 });
     return state;
@@ -402,6 +403,7 @@ test('the pilot watched comes through with where they are, their drive, docking,
         jump: { cooldown: 0, to: 'veil', spool: 1.5, trapped: false, reach: 1 },
         dock: { left: 4.5, seconds: 15 },
         equipment: { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 1, memoryMetal: 0, nanoCoating: 0 },
+        spent: { beacon: 0, gravityShield: 0, emergencyShield: 1, overdrive: 0, memoryMetal: 0, nanoCoating: 0 },
         effects: { gravityShield: 0, emergencyShield: 6, nanoCoating: 0, memoryMetal: 0, memoryMetalMending: 0 },
     });
     // With the roster's name, ship and side: what the HUD shows in place of the player's own ship.
@@ -591,6 +593,8 @@ test('a pilot\'s hold: a choice buys one piece, a piece is used once', () => {
     assert.equal(hold.use(EQUIPMENT.BEACON), false);
     assert.equal(hold.use(EQUIPMENT.OVERDRIVE), false);
     assert.deepEqual(Object.keys(hold.describe()), [...EQUIPMENT_ORDER]);
+    // What is gone is remembered (a HUD shows a piece used up as spent): only what was really used.
+    assert.deepEqual(hold.describeSpent(), { beacon: 2, gravityShield: 0, emergencyShield: 0, overdrive: 0, memoryMetal: 0, nanoCoating: 0 });
 });
 
 test('only the six pieces are equipment', () => {

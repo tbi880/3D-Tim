@@ -55,6 +55,8 @@ export class Inventory {
         this.picks = picks;
         this.stack = stack;
         this.counts = Object.fromEntries(EQUIPMENT_ORDER.map((item) => [item, 0]));
+        /** How many of each piece the pilot has used up or lost so far (a HUD shows a piece that is gone as spent). */
+        this.spent = Object.fromEntries(EQUIPMENT_ORDER.map((item) => [item, 0]));
     }
 
     has(item) {
@@ -78,10 +80,16 @@ export class Inventory {
     use(item) {
         if (!this.has(item)) return false;
         this.counts[item] -= 1;
+        this.spent[item] += 1;
         return true;
     }
 
     describe() {
         return { ...this.counts };
+    }
+
+    /** How many of each piece are gone: used up, or lost with a ship. */
+    describeSpent() {
+        return { ...this.spent };
     }
 }

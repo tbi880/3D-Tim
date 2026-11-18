@@ -127,8 +127,18 @@ html.eod-in-game .site-settings-toggle { display: none; }
 .eod-dock { position: absolute; display: flex; flex-direction: column; gap: 10px; }
 .eod-dock > * { flex: none; }
 .eod-dock .eod-panel { box-sizing: border-box; }
-/* Above the status panel in the lower left corner (about 100 px tall): what does not fit is cut, the objective first. */
-.eod-dock--left { left: var(--eod-edge); top: var(--eod-edge); width: var(--eod-side); max-height: calc(100% - 2 * var(--eod-edge) - 120px); }
+/*
+ * Above the status panel in the lower left corner: about 100 px tall, and taller by the ship's ability
+ * (--eod-status-ability) and by what the pilot carries (--eod-status-kit) when it shows them (a desktop:
+ * see "The status panel's extras" below). What does not fit is cut, the objective first.
+ */
+.eod-hud { --eod-status-ability: 0px; --eod-status-kit: 0px; }
+.eod-hud--desktop:has(.eod-status > .eod-ability) { --eod-status-ability: 47px; }
+.eod-hud--desktop:has(.eod-status > .eod-kit) { --eod-status-kit: 37px; }
+.eod-dock--left {
+    left: var(--eod-edge); top: var(--eod-edge); width: var(--eod-side);
+    max-height: calc(100% - 2 * var(--eod-edge) - 120px - var(--eod-status-ability) - var(--eod-status-kit));
+}
 .eod-dock--left > .eod-panel { width: 100%; }
 .eod-dock--left > .eod-objective { flex: 0 1 auto; min-height: 0; overflow: hidden; }
 .eod-dock--right { right: var(--eod-edge); top: var(--eod-edge); align-items: flex-end; }
@@ -176,18 +186,33 @@ html.eod-in-game .site-settings-toggle { display: none; }
 .eod-torpedo--loaded { background: var(--eod-cyan); opacity: 1; box-shadow: 0 0 6px var(--eod-cyan); }
 
 .eod-speed { display: flex; align-items: baseline; gap: 6px; }
-/* The ship's active ability: name and key, a bar (time left while it runs, recharge after), and what it is doing. */
-.eod-ability { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--eod-border); }
-.eod-ability .eod-meter-label { display: inline-flex; align-items: center; gap: 5px; color: #dff4ff; }
-.eod-ability kbd { font: inherit; padding: 1px 4px; border: 1px solid currentColor; border-radius: 2px; }
+/*
+ * The ship's ability, at the top of the status panel: key and name, and in large what it is
+ * doing (ready / seconds left / seconds to wait) over a bar - time left while it runs, recharge after.
+ */
+.eod-ability { display: flex; flex-direction: column; gap: 5px; padding-bottom: 8px; border-bottom: 1px solid var(--eod-border); }
+.eod-ability-head { display: flex; align-items: baseline; gap: 8px; }
+.eod-ability-name { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; font-weight: 600; color: #dff4ff; }
+.eod-ability-name > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.eod-ability kbd { flex: none; font: inherit; font-size: 11px; font-weight: 700; padding: 1px 5px; border: 1px solid currentColor; border-radius: 3px; }
+.eod-ability-state { margin-left: auto; display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; color: rgba(215, 238, 255, 0.92); }
+.eod-ability-state small { font-size: 9px; text-transform: uppercase; color: rgba(190, 230, 255, 0.6); }
+.eod-ability-state strong { font-size: 17px; line-height: 1; font-weight: 700; font-variant-numeric: tabular-nums; }
+.eod-ability .eod-meter-track { height: 6px; }
 .eod-ability .eod-meter-fill { background: rgba(190, 230, 255, 0.45); }
-.eod-ability-state { font-size: 10px; min-width: 34px; text-align: right; color: rgba(190, 230, 255, 0.72); }
+/* Ready: green, the key lit - and a flash the moment it comes back. */
 .eod-ability--ready .eod-meter-fill { background: var(--eod-green); box-shadow: 0 0 6px var(--eod-green); }
-.eod-ability--ready .eod-ability-state { color: var(--eod-green); }
+.eod-ability--ready .eod-ability-state strong { color: var(--eod-green); text-shadow: 0 0 8px rgba(125, 255, 168, 0.6); }
+.eod-ability--ready kbd { color: #04160b; background: var(--eod-green); border-color: var(--eod-green); }
+.eod-ability--ready { animation: eod-ability-back 0.9s ease-out 1; }
 .eod-ability--active .eod-meter-fill, .eod-ability--armed .eod-meter-fill { background: var(--eod-amber); box-shadow: 0 0 6px var(--eod-amber); }
-.eod-ability--active .eod-ability-state, .eod-ability--armed .eod-ability-state { color: var(--eod-amber); }
-.eod-ability--armed .eod-ability-state { animation: eod-blink 0.5s steps(2) infinite; }
-.eod-ability--passive { grid-template-columns: 1fr auto; }
+.eod-ability--active .eod-ability-state strong, .eod-ability--armed .eod-ability-state strong { color: var(--eod-amber); }
+.eod-ability--armed .eod-ability-state strong { animation: eod-blink 0.5s steps(2) infinite; }
+.eod-ability--passive { flex-direction: row; align-items: baseline; gap: 8px; }
+@keyframes eod-ability-back {
+    0% { background: rgba(125, 255, 168, 0.4); box-shadow: 0 0 0 5px rgba(125, 255, 168, 0.4); }
+    100% { background: rgba(125, 255, 168, 0); box-shadow: 0 0 0 5px rgba(125, 255, 168, 0); }
+}
 .eod-speed-value { font-size: 22px; font-weight: 700; min-width: 48px; text-align: right; }
 .eod-speed-unit { font-size: 10px; margin-right: auto; }
 
@@ -890,6 +915,19 @@ html.eod-in-game .site-settings-toggle { display: none; }
     .eod-hud--desktop .eod-fleet-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .eod-hud--desktop .eod-score-feed { left: calc(50% + 56px); top: 50%; transform: translateY(-50%); align-items: flex-start; }
     .eod-hud--desktop .eod-score-pop:not(:nth-last-child(-n + 3)) { display: none; }
+    /*
+     * The status panel's extras: no room for all of it over the left column here. The ship's ability
+     * stands on the guns' panel instead (GameHud.jsx), the status panel is drawn tighter, and the
+     * row of what the pilot carries shows only once there is something in it.
+     */
+    .eod-hud--desktop .eod-status { gap: 5px; padding: 8px 14px; }
+    .eod-hud--desktop .eod-status .eod-kit { min-height: 20px; padding-top: 5px; }
+    .eod-hud--desktop .eod-status .eod-kit-chip { height: 20px; }
+    .eod-hud--desktop .eod-status .eod-kit:has(.eod-kit-none) { display: none; }
+    .eod-hud--desktop:has(.eod-status > .eod-kit) { --eod-status-kit: 14px; }
+    .eod-hud--desktop:has(.eod-status > .eod-kit:has(.eod-kit-none)) { --eod-status-kit: 0px; }
+    .eod-hud--desktop .eod-match-team { gap: 3px; padding: 6px 12px; }
+    .eod-hud--desktop .eod-match-mate { padding: 2px 6px; }
 }
 
 /* Smaller corner gauges, and the comms and radar between them (not lifted over them: that put the radar on the reticle). */

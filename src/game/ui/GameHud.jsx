@@ -9,7 +9,7 @@ import CommsPanel from './CommsPanel.jsx';
 import MessageFeed from './MessageFeed.jsx';
 import ChatPanel from './multiplayer/ChatPanel.jsx';
 import { VoiceStrip } from './multiplayer/VoicePanel.jsx';
-import { DockPrompt, MatchAlerts, MatchButtons, MatchStatus, RespawnPrompt, TeamPanel, WatchTag } from './multiplayer/MatchHud.jsx';
+import { DockPrompt, GearStrip, MatchAlerts, MatchButtons, MatchStatus, RespawnPrompt, TeamPanel, WatchTag } from './multiplayer/MatchHud.jsx';
 
 /**
  * The in-flight HUD. Each panel subscribes to one slice of the game store (refreshed about
@@ -33,6 +33,26 @@ import { DockPrompt, MatchAlerts, MatchButtons, MatchStatus, RespawnPrompt, Team
  */
 function useTouchLayout() {
     return useSyncExternalStore(watchTouchDevice, isTouchDevice, () => false);
+}
+
+/** A desktop window this short (a laptop's 720 px and less; hud.css uses the same line) has no room for a tall status panel. */
+const SHORT_WINDOW = '(max-height: 760px)';
+const shortWindow = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia(SHORT_WINDOW).matches;
+function watchShortWindow(onChange) {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {};
+    const query = window.matchMedia(SHORT_WINDOW);
+    if (query.addEventListener) {
+        query.addEventListener('change', onChange);
+        return () => query.removeEventListener('change', onChange);
+    }
+    // Safari before 14.
+    query.addListener(onChange);
+    return () => query.removeListener(onChange);
+}
+
+/** Whether the window is too short for the ship's ability to stand on the status panel (it then goes to the guns' panel). */
+function useShortWindow() {
+    return useSyncExternalStore(watchShortWindow, shortWindow, () => false);
 }
 
 const percent = (fraction) => `${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%`;
@@ -72,13 +92,60 @@ function TorpedoTubes({ loaded, capacity }) {
 /** How a hostile ship's hull bar is coloured: purple while nothing can hurt it yet. */
 const hostileHullTone = (ship) => (ship.invulnerable ? 'locked' : 'hostile');
 
-function StatusPanel() {
+/**
+ * The ship's active ability (config/abilities.js), the first thing on the status panel so that
+ * it can be read at a glance: its key (`keyed`: not on a ship being watched) and name, in large
+ * what it is doing - ready, the seconds its effect still runs, the seconds until it is back - and
+ * a bar that empties while it runs and refills as it recharges.
+ */
+function AbilityRow({ ability, keyed = true }) {
+    const t = useT();
+    const caption = ability.state === 'cooldown' ? t('hud.ability.cooling') : ability.state === 'active' ? t('hud.ability.running') : null;
+    return (
+        <div className={`eod-ability eod-ability--${ability.state}`}>
+            <div className="eod-ability-head">
+                <span className="eod-ability-name">{keyed && <kbd>Q</kbd>}<span>{t(`ability.${ability.id}.name`)}</span></span>
+                <span className="eod-ability-state">{caption && <small>{caption}</small>}<strong>{abilityStateText(t, ability)}</strong></span>
+            </div>
+            <div className="eod-meter-track"><div className="eod-meter-fill" style={{ width: percent(ability.charge) }} /></div>
+        </div>
+    );
+}
+
+/** The ship's passive ability: only its name - there is nothing to press and nothing to wait for. */
+function PassiveRow({ id }) {
+    const t = useT();
+    return (
+        <div className="eod-ability eod-ability--passive">
+            <span className="eod-ability-name"><span>{t(`ability.${id}.name`)}</span></span>
+            <span className="eod-ability-state"><small>{t('hud.ability.passive')}</small></span>
+        </div>
+    );
+}
+
+/** A ship's ability as a panel shows it: the active one, or the passive one's name. */
+function AbilityRows({ hud }) {
+    return (
+        <>
+            {hud.ability && <AbilityRow ability={hud.ability} keyed={!hud.watching} />}
+            {hud.passive && <PassiveRow id={hud.passive} />}
+        </>
+    );
+}
+
+/**
+ * The ship's own state in the lower left corner, all of it always on show: its ability
+ * (`ability`: unless the window is too short, when the guns' panel has it), shields, hull and
+ * power - and, in a match, what the pilot carries (GearStrip).
+ */
+function StatusPanel({ ability }) {
     const hud = useGameStore((state) => state.hud);
     const t = useT();
     if (!hud) return null;
     return (
         <div className={`eod-panel eod-status ${hud.watching ? 'eod-status--watched' : ''}`}>
             {hud.watching && <WatchTag pilotId={hud.watching} />}
+            {ability && <AbilityRows hud={hud} />}
             <Meter label={t('hud.shields')} value={hud.shield} tone="shield" warning={hud.shield <= 0.01} />
             <Meter label={t('hud.hull')} value={hud.hull} tone="hull" warning={hud.hull < 0.3} />
             <div className="eod-power">
@@ -89,6 +156,7 @@ function StatusPanel() {
                     </span>
                 ))}
             </div>
+            <GearStrip />
         </div>
     );
 }
@@ -118,38 +186,14 @@ function CompactShipPanel() {
     );
 }
 
-/**
- * The ship's active ability (config/abilities.js): its name, its key (`keyed`: not on a ship being
- * watched), and a bar that empties while it runs and refills as it recharges.
- */
-function AbilityRow({ ability, keyed = true }) {
-    const t = useT();
-    return (
-        <div className={`eod-ability eod-ability--${ability.state}`}>
-            <span className="eod-meter-label">{keyed && <kbd>Q</kbd>}{t(`ability.${ability.id}.name`)}</span>
-            <div className="eod-meter-track"><div className="eod-meter-fill" style={{ width: percent(ability.charge) }} /></div>
-            <span className="eod-ability-state">{abilityStateText(t, ability)}</span>
-        </div>
-    );
-}
-
-/** The ship's passive ability: only its name - there is nothing to press and nothing to wait for. */
-function PassiveRow({ id }) {
-    const t = useT();
-    return (
-        <div className="eod-ability eod-ability--passive">
-            <span className="eod-meter-label">{t(`ability.${id}.name`)}</span>
-            <span className="eod-ability-state">{t('hud.ability.passive')}</span>
-        </div>
-    );
-}
-
-function WeaponsPanel() {
+/** The guns and engines in the lower right corner - and (`ability`) the ship's ability on top, in a window too short for it to stand on the status panel. */
+function WeaponsPanel({ ability }) {
     const hud = useGameStore((state) => state.hud);
     const t = useT();
     if (!hud) return null;
     return (
         <div className="eod-panel eod-weapons">
+            {ability && <AbilityRows hud={hud} />}
             <Meter label={t('hud.energy')} value={hud.energy} tone="energy" warning={hud.beamDepleted} />
             <Meter label={t('hud.boost')} value={hud.boost} tone="boost" />
             <div className="eod-torpedoes">
@@ -162,8 +206,6 @@ function WeaponsPanel() {
                 <span className="eod-speed-unit">m/s</span>
                 <span className="eod-meter-label">{t('hud.throttle')} {percent(hud.throttle)}</span>
             </div>
-            {hud.ability && <AbilityRow ability={hud.ability} keyed={!hud.watching} />}
-            {hud.passive && <PassiveRow id={hud.passive} />}
         </div>
     );
 }
@@ -487,13 +529,15 @@ function TouchHud({ session, radarCanvasRef }) {
     );
 }
 
-/** Mouse and keyboard: the full HUD, with a gauge panel in each lower corner. */
+/** Mouse and keyboard: the full HUD, with a gauge panel in each lower corner: the ship's state (and ability, and equipment) left, its guns and engines right. */
 function DesktopHud({ session, radarCanvasRef }) {
+    const short = useShortWindow();
     return (
         <>
             <div className="eod-dock eod-dock--left">
                 <ObjectivePanel />
-                <MatchStatus session={session} />
+                {/* (What the pilot carries is with the ship's gauges, in the lower left corner: StatusPanel.) */}
+                <MatchStatus session={session} gear={false} />
                 <TeamPanel session={session} />
             </div>
             <div className="eod-dock eod-dock--centre">
@@ -510,8 +554,8 @@ function DesktopHud({ session, radarCanvasRef }) {
                 {/* What the players say shows on the feed; this is where the player answers (Enter). */}
                 <ChatPanel session={session} />
             </div>
-            <StatusPanel />
-            <WeaponsPanel />
+            <StatusPanel ability={!short} />
+            <WeaponsPanel ability={short} />
             <TitleCard />
             <ScoreFeed session={session} />
             <div className="eod-centre-stack">

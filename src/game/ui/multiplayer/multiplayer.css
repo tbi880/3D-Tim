@@ -104,6 +104,23 @@
 .eod-match-gear { flex-wrap: wrap; gap: 4px 10px; font-size: 14px; }
 .eod-match-gear b { margin-left: 2px; font-size: 10px; color: var(--eod-amber); }
 .eod-match-effect { font-size: 11px !important; color: var(--eod-green); }
+/*
+ * What the pilot carries, at the foot of the desktop's ship status panel (GearStrip): a chip a
+ * piece. Lit with its seconds while it is on, amber while memory metal counts down to mending,
+ * struck out when it is used up.
+ */
+.eod-kit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 5px; min-height: 22px; padding-top: 7px; border-top: 1px solid var(--eod-border); }
+.eod-kit > .eod-meter-label { margin-right: 3px; }
+.eod-kit-none { font-size: 10px; color: rgba(190, 230, 255, 0.4); }
+.eod-kit-chip { position: relative; display: inline-flex; align-items: center; gap: 3px; box-sizing: border-box; height: 22px; padding: 0 5px; border: 1px solid rgba(89, 208, 255, 0.45); border-radius: 3px; background: rgba(89, 208, 255, 0.08); font-size: 13px; line-height: 1; }
+.eod-kit-chip i { font-style: normal; }
+.eod-kit-chip b { font-size: 10px; color: var(--eod-amber); }
+.eod-kit-chip em { font-style: normal; font-size: 10px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.eod-kit-chip--active { border-color: var(--eod-green); background: rgba(125, 255, 168, 0.16); color: var(--eod-green); box-shadow: 0 0 7px rgba(125, 255, 168, 0.45); }
+.eod-kit-chip--waiting { border-color: rgba(255, 182, 72, 0.65); background: rgba(255, 182, 72, 0.08); color: var(--eod-amber); }
+.eod-kit-chip--spent { border-style: dashed; border-color: rgba(190, 230, 255, 0.3); background: none; }
+.eod-kit-chip--spent i { filter: grayscale(1) brightness(1.25); opacity: 0.6; }
+.eod-kit-chip--spent::after { content: ''; position: absolute; left: 1px; right: 1px; top: 50%; border-top: 1.5px solid rgba(255, 120, 130, 0.85); transform: rotate(-24deg); }
 .eod-match-button--calling { border-color: var(--eod-amber); animation: eod-blink 1s steps(2) infinite; }
 .eod-match-dock { display: flex; flex-direction: column; align-items: center; gap: 6px; width: min(420px, 100%); padding: 10px 14px; font-size: 12px; text-align: center; pointer-events: auto; border-color: var(--eod-amber); }
 .eod-match-dock strong { font-size: 14px; letter-spacing: 0.14em; text-transform: uppercase; color: var(--eod-amber); }

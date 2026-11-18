@@ -293,6 +293,7 @@ export class BattleRoyaleMode {
                 dock: contestant.dock && { place: contestant.dock.place.planet.id, left: contestant.dock.left, seconds: contestant.dock.seconds },
                 picks: contestant.inventory.picks,
                 equipment: contestant.inventory.describe(),
+                spent: contestant.inventory.describeSpent(),
                 gravityShieldLeft: contestant.gravityShieldUntil - time,
                 emergencyShieldLeft: contestant.emergencyShieldUntil - time,
                 unhurtFor: this.unhurtFor(contestant),
@@ -372,6 +373,7 @@ export class BattleRoyaleMode {
             }
             contestant.inventory.picks = count(saved.picks);
             for (const item of Object.keys(contestant.inventory.counts)) contestant.inventory.counts[item] = Math.min(contestant.inventory.stack, count(saved.equipment?.[item]));
+            for (const item of Object.keys(contestant.inventory.spent)) contestant.inventory.spent[item] = count(saved.spent?.[item]);
             contestant.gravityShieldUntil = time + seconds(saved.gravityShieldLeft, -1);
             contestant.emergencyShieldUntil = time + seconds(saved.emergencyShieldLeft, -1);
             contestant.respawns = count(saved.respawns);
@@ -1503,6 +1505,7 @@ export class BattleRoyaleMode {
                 dock: this.describeDock(you, here),
                 picks: you.inventory.picks,
                 equipment: you.inventory.describe(),
+                spent: you.inventory.describeSpent(),
                 effects: this.describeEffects(you),
                 shielded: this.shieldedAt(here),
                 respawn: this.describeRespawn(you),
@@ -1549,7 +1552,7 @@ export class BattleRoyaleMode {
      * The pilot a player who is down is watching, as the HUD shows them in place of the player's
      * own ship (the ship's own instruments come with the snapshots: MatchServer.watchedShipOf):
      * where they fly, their jump drive, a docking in progress, the refits on their ship and the
-     * equipment they carry. Null while the player flies or watches nobody.
+     * equipment they carry (and have used up). Null while the player flies or watches nobody.
      */
     describeWatched(you) {
         const target = !you.alive && you.watching !== null ? this.contestants.get(you.watching) : null;
@@ -1562,6 +1565,7 @@ export class BattleRoyaleMode {
             jump: this.describeJump(target, here),
             dock: target.dock ? { left: Math.max(0, target.dock.left), seconds: target.dock.seconds } : null,
             equipment: target.inventory.describe(),
+            spent: target.inventory.describeSpent(),
             effects: this.describeEffects(target),
         };
     }

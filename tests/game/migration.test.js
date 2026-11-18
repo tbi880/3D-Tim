@@ -38,7 +38,7 @@ const describe = (server) => ({
     places: [...server.mode.places.values()].map((place) => `${place.planet.id}:${place.owner}:${place.status}:${[...place.scouts]}`),
     contestants: [...server.mode.contestants.values()].map((who) => ({
         id: who.pilot.id, bot: who.pilot.bot, faction: who.faction, alive: who.alive, zone: who.pilot.zone?.id ?? null,
-        score: who.score, kills: who.kills, points: who.points, summons: who.summons, picks: who.inventory.picks, items: who.inventory.describe(),
+        score: who.score, kills: who.kills, points: who.points, summons: who.summons, picks: who.inventory.picks, items: who.inventory.describe(), spent: who.inventory.describeSpent(),
         hull: Math.round(who.pilot.ship?.hull ?? 0), shield: Math.round(who.pilot.ship?.shield ?? 0), upgrades: who.pilot.upgrades,
     })),
 });

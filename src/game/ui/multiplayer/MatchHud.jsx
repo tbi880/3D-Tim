@@ -1,6 +1,6 @@
 import { LOYALTY } from '../../modes/battleRoyale/allegiance.js';
 import { MATCH_ACTION } from '../../modes/battleRoyale/BattleRoyalePresenter.js';
-import { dockBusyText, jumpStatusText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { GEAR_STATE, describeLoadout, dockBusyText, gearStateText, jumpStatusText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT_ORDER } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -26,7 +26,7 @@ import { TalkButton } from './VoicePanel.jsx';
  * match's introduction or ending. Each one draws nothing outside a match.
  */
 
-/** What a pilot carries (the player, or the one they watch), and which of it is on right now. */
+/** What a pilot carries (the player, or the one they watch), and which of it is on right now: a row of the match status (phones). */
 function EquipmentRow({ pilot }) {
     const t = useT();
     const carried = EQUIPMENT_ORDER.filter((item) => pilot.equipment[item] > 0);
@@ -38,6 +38,37 @@ function EquipmentRow({ pilot }) {
                 <span key={item} title={t(`mp.equipment.${item}.name`)}>{EQUIPMENT_ICONS[item]}{pilot.equipment[item] > 1 && <b>×{pilot.equipment[item]}</b>}</span>
             ))}
             {effects.map(([item, seconds]) => <strong key={item} className="eod-match-effect">{t(`mp.equipment.effect.${item}`, { seconds })}</strong>)}
+        </div>
+    );
+}
+
+/**
+ * What the pilot carries (or the one they watch fly), on the desktop's ship status panel, where
+ * it is always on show: a chip for each piece - lit, with the seconds it has left, while it is
+ * on; counting down while memory metal waits to mend; struck out once it is used up or lost and
+ * none is left. Nothing outside a match.
+ */
+export function GearStrip() {
+    const match = useGameStore((state) => state.match);
+    const t = useT();
+    if (!match?.you) return null;
+    const loadout = describeLoadout(watchedPilot(match) ?? match.you);
+    return (
+        <div className="eod-kit">
+            <span className="eod-meter-label">{t('mp.hud.equipment')}</span>
+            {loadout.length === 0 && <span className="eod-kit-none">{t('mp.loadout.none')}</span>}
+            {loadout.map((entry) => {
+                const text = gearStateText(t, entry);
+                const name = t(`mp.equipment.${entry.item}.name`);
+                return (
+                    <span key={entry.item} className={`eod-kit-chip eod-kit-chip--${entry.state}`} title={text ? `${name} · ${text}` : name}>
+                        <i aria-hidden="true">{EQUIPMENT_ICONS[entry.item]}</i>
+                        {entry.count > 1 && <b>×{entry.count}</b>}
+                        {/* (A piece that is gone is struck out: it needs no word.) */}
+                        {text && entry.state !== GEAR_STATE.SPENT && <em>{text}</em>}
+                    </span>
+                );
+            })}
         </div>
     );
 }
@@ -61,10 +92,10 @@ export function WatchTag({ pilotId }) {
 }
 
 /**
- * Side, planet and jump drive, and what the pilot carries. While the player watches somebody
- * fly: whom (and their ship), and that pilot's planet, drive, refits and equipment.
+ * Side, planet and jump drive, and (`gear`) what the pilot carries. While the player watches
+ * somebody fly: whom (and their ship), and that pilot's planet, drive, refits and equipment.
  */
-function MatchRows({ match }) {
+function MatchRows({ match, gear }) {
     const t = useT();
     const watched = watchedPilot(match);
     const pilot = watched ?? match.you;
@@ -108,7 +139,7 @@ function MatchRows({ match }) {
                     <small>{refits}</small>
                 </div>
             )}
-            <EquipmentRow pilot={pilot} />
+            {gear && <EquipmentRow pilot={pilot} />}
         </>
     );
 }
@@ -143,13 +174,15 @@ export function MatchButtons({ session }) {
 /**
  * Side, planet, jump drive and rewards in one panel - with the mode's buttons under them, or
  * (`buttons={false}`, phones) without: there the buttons sit between the thumbs (MatchButtons).
+ * `gear={false}` (the desktop) leaves out what the pilot carries: there it is on the ship
+ * status panel (GearStrip).
  */
-export function MatchStatus({ session, buttons = true }) {
+export function MatchStatus({ session, buttons = true, gear = true }) {
     const match = useGameStore((state) => state.match);
     if (!match?.you) return null;
     return (
         <div className={`eod-panel eod-match-status ${buttons ? '' : 'eod-match-status--strip'}`}>
-            <MatchRows match={match} />
+            <MatchRows match={match} gear={gear} />
             {buttons && <MatchButtons session={session} />}
         </div>
     );

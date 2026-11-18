@@ -2016,6 +2016,7 @@ test('the nano coating comes on the next time the pilot switches to defence, and
     game.run(0.1);
     assert.equal(ship.cloaked, true);
     assert.equal(game.who('ann').inventory.counts.nanoCoating, 0, 'used up');
+    assert.deepEqual([game.state('ann').you.equipment.nanoCoating, game.state('ann').you.spent.nanoCoating], [0, 1], 'and the HUD is told it is gone, not that it never was');
     assert.deepEqual(game.told('ann', BR_EVENT.EQUIPMENT_USED), [{ item: EQUIPMENT.NANO_COATING }]);
     assert.deepEqual(shown, [[ship, 'cloak', ABILITY_PHASE.START]], 'told the way the cloak ability is: every device draws and plays it');
     assert.equal(GEAR.nanoCoatingSeconds, 10);

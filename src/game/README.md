@@ -355,6 +355,15 @@ its rule where the effect bites, its texts, and its look in `scene/ExplosionsLay
 repair wave has a layer of its own, `scene/RepairWavesLayer.jsx`) and sound in
 `audio/SoundEngine.js`.
 
+What an ability is doing is always on show, with no window to open: at the top of the desktop's
+ship status panel (lower left; in a window under 760 px tall, on the guns' panel lower right), on
+the touch button, and in a box under the gauges of the headset's instrument panel
+(`xr/vrLoadout.js`). In a match the same places list what the pilot carries from the
+quartermaster's stores (`describeLoadout` in `modes/battleRoyale/battleRoyaleState.js`): a chip
+a piece - lit with its seconds while it is on, counting down while memory metal waits to mend,
+struck out once it is used up (the host counts what is gone: `Inventory.spent`, `you.spent`).
+A phone keeps its row in the match strip.
+
 The Bulwark has a passive one instead (`passive: 'reactorBlast'`, `PASSIVES` in the same
 file): when it is destroyed, every ship within 1 km loses a share of its full shield and hull
 as true damage - computer-flown fighters all of it, pilots' ships 70%, capital ships, turrets

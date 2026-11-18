@@ -127,6 +127,7 @@ function cleanWatched(raw) {
         jump: cleanJump(raw.jump),
         dock,
         equipment: cleanEquipment(raw.equipment),
+        spent: cleanEquipment(raw.spent),
         effects: cleanEffects(raw.effects),
     };
 }
@@ -158,6 +159,7 @@ function cleanYou(raw) {
             : null,
         picks: count(raw.picks),
         equipment: cleanEquipment(raw.equipment),
+        spent: cleanEquipment(raw.spent),
         effects: cleanEffects(raw.effects),
         shielded: Array.isArray(raw.shielded) ? raw.shielded.slice(0, 16).filter((id) => typeof id === 'string').map((id) => id.slice(0, 64)) : [],
         respawn,
@@ -281,6 +283,61 @@ export function jumpStatusText(t, jump, equipment) {
     if (jump.cooldown > 0) return t(equipment[EQUIPMENT.OVERDRIVE] > 0 ? 'mp.hud.jumpChargingChip' : 'mp.hud.jumpCharging', { seconds: jump.cooldown });
     return t('mp.hud.jumpReady');
 }
+
+/** How a piece of equipment stands on a pilot's ship, as a HUD shows it. */
+export const GEAR_STATE = Object.freeze({
+    /** Carried, and not doing anything right now. */
+    READY: 'ready',
+    /** Memory metal on a hurt hull: counting down to the moment it starts mending. */
+    WAITING: 'waiting',
+    /** On: the seconds it still has, or (memory metal at work) no number at all. */
+    ACTIVE: 'active',
+    /** Used up or lost, and none left. */
+    SPENT: 'spent',
+});
+
+/** The pieces that switch themselves on for a while: the effect's name is the piece's own. */
+const TIMED_GEAR = Object.freeze([EQUIPMENT.GRAVITY_SHIELD, EQUIPMENT.EMERGENCY_SHIELD, EQUIPMENT.NANO_COATING]);
+
+/**
+ * What a pilot (`you` of the match state, or the pilot they watch) carries, for a HUD's
+ * always-on list, in the usual order: `{ item, count, state, seconds }` for every piece they
+ * hold, that is on, or that they have used up - a piece they never had is not listed.
+ * `count` is what is left in the bag (a piece that is on has already left it); `seconds` is
+ * what an ACTIVE piece has left or a WAITING one has to wait, else null.
+ */
+export function describeLoadout(pilot) {
+    const { equipment, effects } = pilot;
+    const spent = pilot.spent ?? {};
+    const list = [];
+    for (const item of EQUIPMENT_ORDER) {
+        const count = equipment[item] ?? 0;
+        const entry = (state, seconds = null) => list.push({ item, count, state, seconds });
+        if (TIMED_GEAR.includes(item) && effects[item] > 0) entry(GEAR_STATE.ACTIVE, effects[item]);
+        else if (item === EQUIPMENT.MEMORY_METAL && count > 0 && effects.memoryMetalMending > 0) entry(GEAR_STATE.ACTIVE);
+        else if (item === EQUIPMENT.MEMORY_METAL && count > 0 && effects.memoryMetal > 0) entry(GEAR_STATE.WAITING, effects.memoryMetal);
+        else if (count > 0) entry(GEAR_STATE.READY);
+        else if (spent[item] > 0) entry(GEAR_STATE.SPENT);
+    }
+    return list;
+}
+
+/** What a line of `describeLoadout` is doing, in a word or a number in the words of `t` ('' for a piece that just sits there). */
+export function gearStateText(t, { state, seconds }) {
+    switch (state) {
+        case GEAR_STATE.ACTIVE: return seconds === null ? t('mp.loadout.mending') : t('mp.loadout.seconds', { seconds });
+        case GEAR_STATE.WAITING: return t('mp.loadout.waiting', { seconds });
+        case GEAR_STATE.SPENT: return t('mp.loadout.spent');
+        default: return '';
+    }
+}
+
+/**
+ * The effects worth a line in the middle of the pilot's view (the headset's head-up pane):
+ * the ones that run out and change what the pilot dares meanwhile. Memory metal is not one -
+ * it is at work most of the time, and the gear list says so.
+ */
+export const HEAD_UP_EFFECTS = TIMED_GEAR;
 
 /**
  * A dock that is taken (`busy`: whose ship is clamped on), in the words of `t`, for a pilot of

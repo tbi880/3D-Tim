@@ -5,19 +5,19 @@ import { BATTLE_ROYALE } from '../config/battleRoyale.js';
 import { CHARACTERS } from '../config/characters.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { translate } from '../i18n/index.js';
-import { jumpStatusText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
+import { HEAD_UP_EFFECTS, describeLoadout, jumpStatusText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
 import { CABIN_SCALE } from '../scene/CockpitCabin.jsx';
 import layout from '../scene/cockpitLayout.json';
 import { isHullHitOnPlayer, playerFeedback } from '../scene/effects/playerFeedback.js';
 import { PHASE, SESSION_EVENTS } from '../state/GameSession.js';
 import { useGameStore } from '../state/gameStore.js';
 import { TUTORIAL_STATE } from '../state/Tutorial.js';
-import { abilityStateText } from '../ui/abilityText.js';
 import { drawMarkers, drawRadar } from '../ui/markerRenderer.js';
 import { tutorialKeys, tutorialParams, tutorialText } from '../ui/tutorialText.js';
 import { createCanvasPanel, drawMeter, roundRect, wrapText } from './canvasPanel.js';
 import { isStoryShown } from './menuPlacement.js';
 import { drawStoryCaption, storyCaption } from './vrCaption.js';
+import { ABILITY_BLOCK_HEIGHT, drawAbilityBlock, drawGearRows } from './vrLoadout.js';
 import { FEED_TOP, drawMessageFeed, drawVoiceStrip } from './vrMessageFeed.js';
 
 /**
@@ -37,8 +37,10 @@ import { FEED_TOP, drawMessageFeed, drawVoiceStrip } from './vrMessageFeed.js';
  *        texture first, so this pane has the headset's own angular resolution; it only changes
  *        slowly, so it is redrawn TEXT_RATE times a second, and uploaded to the GPU (1.8
  *        million pixels) only when the redrawn picture differs from the last one.
- *  - Instrument panel below the line of sight: shields, hull, beam energy, afterburner,
- *    radar, speed, torpedoes, power mode and the current target. Redrawn ten times a second.
+ *  - Instrument panel below the line of sight: shields, hull, beam energy, afterburner, under
+ *    them the ship's ability (large: ready, or the seconds it runs or recharges) and, in a
+ *    match, what the pilot carries (xr/vrLoadout.js) - then the radar, speed, torpedoes, power
+ *    mode and the current target. Redrawn ten times a second.
  *    In a match, a pilot who is down and watches a comrade fly sees that ship's instruments
  *    here (named on the panel's top edge), and the head-up lines under the reticle are about
  *    that comrade: where they are, their jump drive or docking, what is on.
@@ -330,8 +332,10 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         ctx.globalAlpha = blink;
         lines.slice(0, 2).forEach((line, index) => drawShadowedText(ctx, line.toUpperCase(), centre, height / 2 - 70 - index * 17, '#ff6b6b'));
         ctx.globalAlpha = 1;
-        // Not a warning: the cloak is on (steady, under the warnings' place).
-        if (hud.cloaked) drawShadowedText(ctx, t('hud.cloaked').toUpperCase(), centre, height / 2 - 53, '#59d0ff');
+        // Not a warning: the cloak is on (steady, under the warnings' place) - unless it is a nano
+        // coating's, which the line under the reticle says with its seconds (below).
+        const coated = (watchedPilot(state.match) ?? state.match?.you)?.effects.nanoCoating > 0;
+        if (hud.cloaked && !coated) drawShadowedText(ctx, t('hud.cloaked').toUpperCase(), centre, height / 2 - 53, '#59d0ff');
         // Nor is this: the repair wave has the guns' power (the same place: no ship has both).
         if (hud.disarmed) drawShadowedText(ctx, t('hud.disarmed').toUpperCase(), centre, height / 2 - 53, '#7dffa8');
     }
@@ -364,10 +368,11 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
             const gear = you.picks > 0 ? ` · ${t('mp.vr.gear')} ${you.picks}` : '';
             drawShadowedText(ctx, `${t('mp.vr.spend', { points: you.points, summons: you.summons })}${gear} · ${t('mp.vr.mapHint')}`, centre, height / 2 + 40, '#ffb648');
         }
-        // What is on: under the reticle - or, watching a comrade (whose name has that place), under the line about them.
-        const effects = Object.entries(pilot.effects).filter(([, seconds]) => seconds > 0);
+        // What is on and will run out: under the reticle - or, watching a comrade (whose name has that place), under the
+        // line about them. (Everything else about the equipment is on the instrument panel, always: drawPanel.)
+        const effects = HEAD_UP_EFFECTS.filter((item) => pilot.effects[item] > 0);
         if (effects.length > 0) {
-            drawShadowedText(ctx, effects.map(([item, seconds]) => t(`mp.equipment.effect.${item}`, { seconds })).join(' · '), centre, height / 2 + (watched ? 71 : 26), '#7dffa8');
+            drawShadowedText(ctx, effects.map((item) => t(`mp.equipment.effect.${item}`, { seconds: pilot.effects[item] })).join(' · '), centre, height / 2 + (watched ? 71 : 26), '#7dffa8');
             if (watched) toastY += 16;
         }
         const warnings = [];
@@ -559,8 +564,18 @@ function drawWatchTag(ctx, state, t, x, y) {
     ctx.textAlign = 'left';
 }
 
-/** The colour of an ability's state on the panel: ready, running (or a warhead waiting for the button), recharging. */
-const ABILITY_TONES = Object.freeze({ ready: '#7dffa8', active: '#ffb648', armed: '#ffb648', cooldown: 'rgba(200, 215, 230, 0.6)' });
+/**
+ * The instrument panel's left column (px of its texture): the four gauges, the ability's box
+ * under them, and at the foot two rows for what the pilot carries. The rows may run on to the
+ * right past the column: the first as far as the radar's rim, the second - under the radar -
+ * as far as the target's column.
+ */
+const GAUGES_LEFT = 36;
+const GAUGES_WIDTH = 290;
+const GAUGE_ROWS = [46, 98, 150, 202];
+const ABILITY_TOP = 232;
+const GEAR_ROWS_TOP = ABILITY_TOP + ABILITY_BLOCK_HEIGHT + 10;
+const GEAR_ROW_WIDTHS = [382, 640];
 
 function drawPanel(panel, session, state, t, glitch = 0) {
     const { ctx, canvas } = panel;
@@ -582,10 +597,10 @@ function drawPanel(panel, session, state, t, glitch = 0) {
     // Left: the ship's own gauges.
     ctx.font = `600 22px ${FONT}`;
     ctx.textBaseline = 'alphabetic';
-    drawMeter(ctx, 36, 62, 290, t('hud.shields'), hud.shield, '#59d0ff', hud.shield <= 0.01);
-    drawMeter(ctx, 36, 138, 290, t('hud.hull'), hud.hull, '#ff9a5c', hud.hull < 0.3);
-    drawMeter(ctx, 36, 214, 290, t('hud.energy'), hud.energy, '#ffd36b', hud.beamDepleted);
-    drawMeter(ctx, 36, 290, 290, t('hud.boost'), hud.boost, hud.boosting ? '#ffffff' : '#b28cff');
+    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[0], GAUGES_WIDTH, t('hud.shields'), hud.shield, '#59d0ff', hud.shield <= 0.01);
+    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[1], GAUGES_WIDTH, t('hud.hull'), hud.hull, '#ff9a5c', hud.hull < 0.3);
+    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[2], GAUGES_WIDTH, t('hud.energy'), hud.energy, '#ffd36b', hud.beamDepleted);
+    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[3], GAUGES_WIDTH, t('hud.boost'), hud.boost, hud.boosting ? '#ffffff' : '#b28cff');
 
     // Watching a comrade fly: whose instruments these are, along the top edge over the radar.
     if (hud.watching) drawWatchTag(ctx, state, t, width / 2, 33);
@@ -594,6 +609,11 @@ function drawPanel(panel, session, state, t, glitch = 0) {
     const radar = radarCanvas();
     drawRadar(radar.getContext('2d'), session, RADAR_SIZE);
     ctx.drawImage(radar, (width - RADAR_SIZE) / 2, (height - RADAR_SIZE) / 2);
+
+    // Under the gauges: the ship's ability (Y), large - and, in a match, what the pilot carries (or the one they watch).
+    drawAbilityBlock(ctx, hud, t, { x: GAUGES_LEFT - 8, y: ABILITY_TOP, width: GAUGES_WIDTH + 16, font: FONT });
+    const carrier = state.match?.you ? watchedPilot(state.match) ?? state.match.you : null;
+    if (carrier) drawGearRows(ctx, describeLoadout(carrier), t, { x: GAUGES_LEFT - 8, y: GEAR_ROWS_TOP, widths: GEAR_ROW_WIDTHS, font: FONT });
 
     // Right: speed, torpedoes, power mode, target.
     const right = 700;
@@ -611,41 +631,26 @@ function drawPanel(panel, session, state, t, glitch = 0) {
     ctx.fillText(`${t('hud.power')}  `, right, 150);
     ctx.fillStyle = '#ffd36b';
     ctx.fillText(t(`hud.power.${hud.powerMode}`), right + ctx.measureText(`${t('hud.power')}  `).width, 150);
-    // The ship's ability (Y): its name, then ready / seconds of effect left / seconds to wait.
-    if (hud.ability) {
-        const name = `${t(`ability.${hud.ability.id}.name`)}  `;
-        ctx.fillStyle = 'rgba(190, 225, 255, 0.85)';
-        ctx.fillText(name, right, 182);
-        ctx.fillStyle = ABILITY_TONES[hud.ability.state];
-        ctx.fillText(abilityStateText(t, hud.ability), right + ctx.measureText(name).width, 182);
-    } else if (hud.passive) {
-        // A passive one has nothing to wait for: its name, and that it is one.
-        const name = `${t(`ability.${hud.passive}.name`)}  `;
-        ctx.fillStyle = 'rgba(190, 225, 255, 0.85)';
-        ctx.fillText(name, right, 182);
-        ctx.fillStyle = ABILITY_TONES.cooldown;
-        ctx.fillText(t('hud.ability.passive'), right + ctx.measureText(name).width, 182);
-    }
 
     const target = state.target;
     ctx.fillStyle = 'rgba(160, 215, 255, 0.7)';
     ctx.font = `600 16px ${FONT}`;
-    ctx.fillText(t('hud.target').toUpperCase(), right, 214);
+    ctx.fillText(t('hud.target').toUpperCase(), right, 192);
     if (target) {
         const tone = target.faction === 'umbra' ? '#ff4b6e' : '#59d0ff';
         ctx.font = `700 24px ${FONT}`;
         ctx.fillStyle = tone;
-        ctx.fillText(wrapText(ctx, shipTitle(t, target), 290)[0], right, 246);
+        ctx.fillText(wrapText(ctx, shipTitle(t, target), 290)[0], right, 224);
         ctx.font = `600 18px ${FONT}`;
         ctx.fillStyle = 'rgba(220, 235, 250, 0.9)';
-        ctx.fillText(`${target.distance} m`, right, 274);
-        if (target.hasShield) drawMeter(ctx, right, 300, 280, t('hud.shields'), target.shield, '#59d0ff');
+        ctx.fillText(`${target.distance} m`, right, 252);
+        if (target.hasShield) drawMeter(ctx, right, 282, 280, t('hud.shields'), target.shield, '#59d0ff');
         ctx.font = `600 18px ${FONT}`;
-        drawMeter(ctx, right, target.hasShield ? 344 : 300, 280, t('hud.hull'), target.hull, target.invulnerable ? '#c04dff' : '#ff4b6e');
+        drawMeter(ctx, right, target.hasShield ? 330 : 282, 280, t('hud.hull'), target.hull, target.invulnerable ? '#c04dff' : '#ff4b6e');
     } else {
         ctx.font = `600 22px ${FONT}`;
         ctx.fillStyle = 'rgba(200, 215, 230, 0.6)';
-        ctx.fillText(t('hud.noTarget'), right, 246);
+        ctx.fillText(t('hud.noTarget'), right, 224);
     }
     if (glitch > 0.02) scramblePanel(panel, glitch);
     panel.commit();
