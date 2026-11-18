@@ -332,6 +332,8 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         ctx.globalAlpha = 1;
         // Not a warning: the cloak is on (steady, under the warnings' place).
         if (hud.cloaked) drawShadowedText(ctx, t('hud.cloaked').toUpperCase(), centre, height / 2 - 53, '#59d0ff');
+        // Nor is this: the repair wave has the guns' power (the same place: no ship has both).
+        if (hud.disarmed) drawShadowedText(ctx, t('hud.disarmed').toUpperCase(), centre, height / 2 - 53, '#7dffa8');
     }
 
     // Multiplayer: side, planet and jump drive on one line under the alerts' place, and the collapse as an alert.

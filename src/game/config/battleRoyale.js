@@ -499,8 +499,11 @@ export const BATTLE_ROYALE = Object.freeze({
         fighterFirstRange: 2000,
         /**
          * When a bot presses its ship's ability button (config/abilities.js), if it is charged:
-         *   dashShield      the Swift's dash and the Peregrine's cloak, when breaking away or running
+         *   dashShield      the Swift's dash (and a cloak), when breaking away or running
          *                   with its shield down to this share
+         *   repairHull      the Peregrine's repair wave, once its own hull - or that of a comrade
+         *                   pilot within the wave's reach - is down to this share: what the first
+         *                   wave gives back is then not wasted
          *   torpedoShield   the Kestrel's breach torpedo, at a locked target with at least this
          *                   share of its shield still up, within `torpedoRange` of the warhead's
          *                   reach and `torpedoOffAxis` radians off the nose
@@ -511,6 +514,7 @@ export const BATTLE_ROYALE = Object.freeze({
          */
         ability: Object.freeze({
             dashShield: 0.6,
+            repairHull: 0.65,
             torpedoShield: 0.3,
             torpedoRange: 0.8,
             torpedoOffAxis: 0.35,

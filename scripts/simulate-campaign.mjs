@@ -109,7 +109,8 @@ function lanceDodgePoint(world, player) {
 
 /**
  * The ability button, pressed when a pilot plainly would: the dash and the cloak with the
- * shield going, the breach torpedo at a shielded target in reach, the lance with a target ahead.
+ * shield going, the repair wave with over half the hull gone, the breach torpedo at a shielded
+ * target in reach, the lance with a target ahead.
  */
 function pressAbility(session, player, target, distance, onTheNose) {
     const ability = player.ability;
@@ -117,6 +118,7 @@ function pressAbility(session, player, target, distance, onTheNose) {
     const { kind } = ability.def;
     let wanted = false;
     if (kind === 'overdrive' || kind === 'cloak') wanted = player.shieldFraction < 0.4 && Boolean(target);
+    else if (kind === 'repair') wanted = player.hullFraction < 0.45;
     else if (!target || !onTheNose) return;
     else if (kind === 'torpedo') wanted = target.shieldFraction > 0.3 && distance < playerTorpedoRange(player, WEAPONS[ability.def.weapon]) * 0.8;
     else if (kind === 'lance') wanted = distance < 6000;
@@ -156,8 +158,9 @@ function autopilot(session, focused = true) {
 
     const surfaceDistance = target ? target.distanceToPoint(player.position) : distance;
     const tooClose = target && surfaceDistance < keepDistance;
-    // Too close: turn away from the target instead of ramming it (unless holding a lock).
-    const direction = tooClose && !mustHoldLock ? -1 : 1;
+    // Too close: turn away from the target instead of ramming it (unless holding a lock). And
+    // with its guns silent (its repair wave is going out) a ship has no business closing in.
+    const direction = (tooClose || (target && player.disarmed)) && !mustHoldLock ? -1 : 1;
     controls.yaw = clamp(scratchLocal.x * 3 * direction + (scratchLocal.z > 0 ? direction : 0), -1, 1);
     controls.pitch = clamp(scratchLocal.y * 3 * direction, -1, 1);
     // Holding a lock, brake; too close to a gun battery (a carrier can drift up on you), turn

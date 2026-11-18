@@ -338,7 +338,9 @@ checkpoint('my-checkpoint'),                               // save point
 
 **Abilities** – every player ship but the Bulwark has one active ability, on a button of its
 own (Q, the fifth touch button, Y on a VR controller): the Kestrel's breach torpedo, the
-Swift's overdrive dash, the Shrike's focus lance, the Peregrine's cloak. A class names its
+Swift's overdrive dash, the Shrike's focus lance, the Peregrine's repair wave (shield and hull
+back for every ship of its side within 1.5 km, its own guns silent while it lasts). A cloak is
+there too (`cloak`), but no ship is built with it now. A class names its
 ability with `ability: '<id>'`; every number is in `config/abilities.js` (the three cooldown
 lengths, durations, what the effect keeps out) and, for the two that fire something, in
 `config/weapons.js` (`breachTorpedo`, `focusLance`). The rules are `core/systems/abilities.js`;
@@ -346,10 +348,11 @@ what an effect does is read where it matters through `ship.effect(kind)` (flight
 damage, targeting). Names and descriptions are `ability.<id>.name`, `.short` (the touch
 button) and `.text` (the hangar card, the tutorial). In a match the host runs them like any
 pilot action; a ship's cloak and a shield held down by a breach blast travel as ship flags,
-the pilot's own cooldown in their part of the snapshot, starts / ends / blasts as a world
-event (`GAME_EVENTS.ABILITY`) for effects and sound. Bots press the button too
-(`BATTLE_ROYALE.bots.ability`). To add one: a new `kind` in `config/abilities.js`, its rule
-where the effect bites, its texts, and its look in `scene/ExplosionsLayer.jsx` and sound in
+the pilot's own cooldown in their part of the snapshot, starts / ends / blasts / the repair
+wave's pulses as a world event (`GAME_EVENTS.ABILITY`) for effects and sound. Bots press the
+button too (`BATTLE_ROYALE.bots.ability`). To add one: a new `kind` in `config/abilities.js`,
+its rule where the effect bites, its texts, and its look in `scene/ExplosionsLayer.jsx` (the
+repair wave has a layer of its own, `scene/RepairWavesLayer.jsx`) and sound in
 `audio/SoundEngine.js`.
 
 The Bulwark has a passive one instead (`passive: 'reactorBlast'`, `PASSIVES` in the same

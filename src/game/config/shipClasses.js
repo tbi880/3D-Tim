@@ -150,7 +150,7 @@ export const SHIP_CLASSES = Object.freeze({
         weaponDamage: 0.92,
         weaponRange: 1.1,
         weapons: ['playerBeam', 'playerTorpedo'],
-        ability: 'cloak',
+        ability: 'repairWave',
     },
     dawnbreaker: {
         nameKey: 'ship.dawnbreaker', faction: FACTION.DAWN, behavior: 'capital', kind: 'capital',

@@ -12,6 +12,7 @@ import { CockpitPreloader } from './Cockpit.jsx';
 import PlayerCamera from './PlayerCamera.jsx';
 import PostEffects from './PostEffects.jsx';
 import ProjectilesLayer from './ProjectilesLayer.jsx';
+import RepairWavesLayer from './RepairWavesLayer.jsx';
 import SectorBackdrop from './SectorBackdrop.jsx';
 import Singularity from './Singularity.jsx';
 import ShipsLayer from './ShipsLayer.jsx';
@@ -69,6 +70,7 @@ export default function GameScene({ game, markerCanvasRef, radarCanvasRef }) {
                 <ProjectilesLayer session={session} />
                 <BeamsLayer session={session} />
                 <ExplosionsLayer session={session} />
+                <RepairWavesLayer session={session} />
                 <WarpArrivalsLayer session={session} />
                 <SpaceDust session={session} />
                 <HudCanvasBridge game={game} markerCanvasRef={markerCanvasRef} radarCanvasRef={radarCanvasRef} />

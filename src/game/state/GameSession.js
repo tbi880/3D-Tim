@@ -712,6 +712,8 @@ export class GameSession {
                 /** Seconds the shield is still held down by a breach blast (0: it is its own again). */
                 shieldDown: Math.ceil(player.shieldDown),
                 cloaked: player.cloaked,
+                /** True while the ship's own ability keeps its weapons from firing (the repair wave). */
+                disarmed: player.disarmed,
             },
             target: target ? { ...shipStatus(target), distance: Math.round(Math.max(0, target.distanceToPoint(player.position))) } : null,
             escort: mission.escort ? shipStatus(mission.escort) : null,

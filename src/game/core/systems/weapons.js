@@ -380,11 +380,13 @@ function updatePlayerWeapons(world, ship, dt) {
     // A cloak does not survive its own ship opening fire.
     if (helmFree && (controls.firePrimary || controls.fireSecondary) && ship.effect('cloak')?.brokenByFiring) endAbility(world, ship);
     const lance = ship.effect('lance');
+    // An ability that takes the guns' power (the repair wave): the triggers do nothing while it lasts.
+    const armed = helmFree && !ship.disarmed;
     for (const weapon of ship.weapons) {
         weapon.cooldown = Math.max(0, weapon.cooldown - dt);
-        if (weapon.def.type === 'beam' && lance) updatePlayerLance(world, ship, weapon, dt, helmFree && controls.firePrimary, lance);
-        else if (weapon.def.type === 'beam') updatePlayerBeam(world, ship, weapon, dt, helmFree && controls.firePrimary);
-        else if (weapon.def.type === 'torpedo') updatePlayerTorpedo(world, ship, weapon, dt, helmFree && controls.fireSecondary);
+        if (weapon.def.type === 'beam' && lance) updatePlayerLance(world, ship, weapon, dt, armed && controls.firePrimary, lance);
+        else if (weapon.def.type === 'beam') updatePlayerBeam(world, ship, weapon, dt, armed && controls.firePrimary);
+        else if (weapon.def.type === 'torpedo') updatePlayerTorpedo(world, ship, weapon, dt, armed && controls.fireSecondary);
     }
 }
 

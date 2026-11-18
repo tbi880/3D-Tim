@@ -28,6 +28,14 @@
  *                 Small craft (fighters, players' ships) lose their whole shield in
  *                 `shieldedKillSeconds - bareKillSeconds` and their whole hull in `bareKillSeconds`;
  *                 anything bigger (ships of the line, their modules) loses a flat `capitalDps`.
+ *   'repair'    - a wave of repair nanites. The moment it is pressed every ship of the pilot's
+ *                 own side within `radius` metres (hull to ship; its own included) gets `burst`
+ *                 back: that share of its full shield and of its full hull. Then, every
+ *                 `pulse.interval` seconds for as long as it lasts, a fainter wave gives those in
+ *                 reach by then `pulse.hull` of their full hull. Ships only: fighters, ships of
+ *                 the line and what is mounted on them - not stations. A shield held down by a
+ *                 breach blast stays down. `disarms`: its own guns and tubes do not fire while it
+ *                 lasts (the power is in the wave).
  */
 
 /** The three lengths of cooldown, in seconds. */
@@ -39,7 +47,14 @@ export const ABILITIES = Object.freeze({
         id: 'breachTorpedo', kind: 'torpedo', cooldown: ABILITY_COOLDOWN.medium,
         weapon: 'breachTorpedo',
     },
-    /** Peregrine: an electronic coating - for a few seconds nothing can lock it or fire on it. */
+    /** Peregrine: repair nanites sent out in waves - shield and armour back for its whole side around it, its own guns silent meanwhile. */
+    repairWave: {
+        id: 'repairWave', kind: 'repair', cooldown: ABILITY_COOLDOWN.long,
+        duration: 10, radius: 1500, disarms: true,
+        burst: Object.freeze({ shield: 0.3, hull: 0.3 }),
+        pulse: Object.freeze({ interval: 1, hull: 0.05 }),
+    },
+    /** No ship carries it now (it was the Peregrine's): an electronic coating - for a few seconds nothing can lock it or fire on it. */
     cloak: {
         id: 'cloak', kind: 'cloak', cooldown: ABILITY_COOLDOWN.long,
         duration: 5, immunity: 'weapons', brokenByFiring: true,
@@ -91,6 +106,8 @@ export const ABILITY_PHASE = Object.freeze({
     END: 'end',
     /** A blast: the torpedo's warhead went off, or a ship with a 'deathBlast' passive died. The event carries `position` and `radius`. */
     BLAST: 'blast',
+    /** One of the waves a running effect sends out after its first (the 'repair' kind: `pulse`). */
+    PULSE: 'pulse',
 });
 
 export const ABILITY_PHASES = Object.freeze(Object.values(ABILITY_PHASE));

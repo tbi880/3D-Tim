@@ -114,6 +114,7 @@ export default {
     'hud.ability.passive': 'PASSIVE',
     'hud.shieldsBreached': 'SHIELDS BREACHED — BACK IN {seconds} S',
     'hud.cloaked': 'CLOAKED',
+    'hud.disarmed': 'WEAPONS OFFLINE — POWER TO THE WAVE',
 
     // ---- Ship abilities (config/abilities.js) -------------------------------------------
     'ui.ability': 'Ability',
@@ -123,6 +124,9 @@ export default {
     'ability.breachTorpedo.name': 'Breach torpedo',
     'ability.breachTorpedo.short': 'BREACH',
     'ability.breachTorpedo.text': 'A heavy homing torpedo with three times the range of a standard one, and half as fast again; press again while it flies to set it off early. Its blast takes down the shields of every enemy within 1.5 km for 10 seconds.',
+    'ability.repairWave.name': 'Nanite repair wave',
+    'ability.repairWave.short': 'REPAIR',
+    'ability.repairWave.text': 'Sends out waves of repair nanites: every friendly ship within 1.5 km, yours included, at once gets back 30% of its shield and 30% of its hull, then 5% of its hull every second for 10 seconds. For those 10 seconds all power goes to the wave, and your own weapons cannot fire.',
     'ability.cloak.name': 'Stealth coating',
     'ability.cloak.short': 'CLOAK',
     'ability.cloak.text': 'For 5 seconds nothing can lock you and no weapon can hit you. Opening fire yourself ends it.',

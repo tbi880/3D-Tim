@@ -1,5 +1,6 @@
 import { ABILITY_DENIED_CUE, ABILITY_PHASE } from '../../config/abilities.js';
 import { GAME_EVENTS } from '../EventBus.js';
+import { repairShip } from './damage.js';
 import { detonateBreach } from './projectiles.js';
 import { launchAbilityTorpedo } from './weapons.js';
 
@@ -10,7 +11,7 @@ import { launchAbilityTorpedo } from './weapons.js';
  * again, `active` seconds its effect still lasts. What an effect does while it lasts is read
  * where it matters, through `ship.effect(kind)`: the dash in systems/playerFlight.js, the lance
  * and the cloak's end in systems/weapons.js, what cannot be hurt in systems/damage.js, what
- * cannot be locked in systems/targeting.js.
+ * cannot be locked in systems/targeting.js. The repair wave is worked out here, as it goes out.
  *
  * Like everything else in core/ this runs wherever the ship is simulated: on this device in
  * single player, on the host in a match (other devices are told the result: the own ship's
@@ -19,6 +20,46 @@ import { launchAbilityTorpedo } from './weapons.js';
 
 function announce(world, ship, phase) {
     world.events.emit(GAME_EVENTS.ABILITY, { ship, ability: ship.ability.def.id, phase });
+}
+
+/** The kinds of ship a repair wave mends (a class's `kind`): ships, not stations or scenery. */
+const FLEET_KINDS = Object.freeze(['fighter', 'capital']);
+
+/** Whether `other` is one of `ship`'s own fleet: a ship of its side, or something mounted on one. */
+function inFleetOf(ship, other) {
+    return other.faction === ship.faction && FLEET_KINDS.includes((other.parent ?? other).cls.kind);
+}
+
+/**
+ * The ships a wave of `ship`'s 'repair' ability (`def`) reaches where they all are now: its
+ * own fleet within the wave's radius, hull to ship, and `ship` itself.
+ */
+export function shipsInRepairReach(world, ship, def) {
+    return world.ships.filter((other) => other.alive && !other.arriving && inFleetOf(ship, other)
+        && (other === ship || other.distanceToPoint(ship.position, def.radius) <= def.radius));
+}
+
+/**
+ * One wave of the 'repair' ability goes out from `ship`: every ship it reaches gets back
+ * `shares.shield` of its full shield and `shares.hull` of its full hull.
+ */
+function repairWave(world, ship, def, shares) {
+    for (const other of shipsInRepairReach(world, ship, def)) {
+        repairShip(other, other.maxShield * (shares.shield ?? 0), other.maxHull * (shares.hull ?? 0));
+    }
+}
+
+/**
+ * The fainter waves of a running 'repair' effect, one every `pulse.interval` seconds: those
+ * that came due while the effect's time left went from `before` to `after`.
+ */
+function repairPulses(world, ship, def, before, after) {
+    const { interval } = def.pulse;
+    const due = Math.floor((def.duration - after) / interval) - Math.floor((def.duration - before) / interval);
+    for (let i = 0; i < due; i++) {
+        repairWave(world, ship, def, def.pulse);
+        announce(world, ship, ABILITY_PHASE.PULSE);
+    }
 }
 
 /**
@@ -46,6 +87,7 @@ export function triggerAbility(world, ship) {
     } else {
         ability.active = def.duration;
         if (def.kind === 'cloak') ship.cloaked = true;
+        if (def.kind === 'repair') repairWave(world, ship, def, def.burst);
     }
     announce(world, ship, ABILITY_PHASE.START);
     return null;
@@ -72,7 +114,9 @@ export function updateAbility(world, ship, dt) {
     if (ability.projectile && !ability.projectile.alive) ability.projectile = null;
     ability.armed = Boolean(ability.projectile);
     if (ability.active > 0) {
+        const before = ability.active;
         ability.active -= dt;
+        if (ability.def.kind === 'repair') repairPulses(world, ship, ability.def, before, Math.max(0, ability.active));
         if (ability.active <= 0) finish(world, ship);
     } else if (ability.cooldown > 0) {
         ability.cooldown = Math.max(0, ability.cooldown - dt);

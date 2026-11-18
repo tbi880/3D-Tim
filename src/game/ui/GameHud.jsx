@@ -244,13 +244,15 @@ function ShipAlerts() {
     if (escort && escort.hull < 0.3) alerts.push('hud.escortCritical');
     if (hud.hull < 0.3) alerts.push('hud.hullCritical');
     else if (hud.shield <= 0.01 && hud.shieldDown <= 0) alerts.push('hud.shieldsDown');
-    if (alerts.length === 0 && hud.shieldDown <= 0 && !hud.cloaked) return null;
+    if (alerts.length === 0 && hud.shieldDown <= 0 && !hud.cloaked && !hud.disarmed) return null;
     return (
         <>
             {/* A breach blast has the shield down: how long until it can come back. */}
             {hud.shieldDown > 0 && <span className="eod-alert">{t('hud.shieldsBreached', { seconds: hud.shieldDown })}</span>}
             {alerts.map((key) => <span key={key} className="eod-alert">{t(key)}</span>)}
             {hud.cloaked && <span className="eod-alert eod-alert--cloak">{t('hud.cloaked')}</span>}
+            {/* Not a warning either: the repair wave has the guns' power. */}
+            {hud.disarmed && <span className="eod-alert eod-alert--repair">{t('hud.disarmed')}</span>}
         </>
     );
 }

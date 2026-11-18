@@ -218,7 +218,8 @@ export class BotPilot {
         // not stay to fight at all: it is all that keeps the side in.)
         const running = this.goal.kind === 'evade';
         const lyingLow = this.order?.task === TASK.HIDE;
-        if (enemy && (lyingLow || ship.shieldFraction < (running ? TUNING.recoverShield : TUNING.retreatShield))) {
+        // (And a ship whose guns are silent - its repair wave is going out - has nothing to stay for.)
+        if (enemy && (lyingLow || ship.disarmed || ship.shieldFraction < (running ? TUNING.recoverShield : TUNING.retreatShield))) {
             this.goal = { kind: 'evade', from: enemy };
         } else if (dockable && dockIsClear) {
             this.goal = { kind: 'dock' };
@@ -372,7 +373,8 @@ export class BotPilot {
 
     /**
      * Presses the ship's ability button when a person would: the dash and the cloak to get out
-     * of trouble, the breach torpedo at a target whose shield is worth taking down (and again to
+     * of trouble, the repair wave when its own hull or a comrade's in reach has lost enough to be
+     * worth it, the breach torpedo at a target whose shield is worth taking down (and again to
      * set it off beside a target it is about to miss), the lance with a target in front of it.
      */
     useAbility(ship, world) {
@@ -398,6 +400,14 @@ export class BotPilot {
         if (kind === 'overdrive' || kind === 'cloak') {
             const running = goal.kind === 'evade' || (goal.kind === 'attack' && this.breakLeft > 0);
             if (running && ship.shieldFraction < tuning.dashShield) press();
+            return;
+        }
+        if (kind === 'repair') {
+            const { radius } = ability.def;
+            const worthIt = (other) => other.alive && other.hullFraction <= tuning.repairHull;
+            const comradeInReach = (other) => other !== ship && other.isPlayer && other.faction === ship.faction
+                && other.distanceToPoint(ship.position, radius) <= radius;
+            if (worthIt(ship) || world.ships.some((other) => comradeInReach(other) && worthIt(other))) press();
             return;
         }
         const target = goal.kind === 'attack' ? goal.target : null;

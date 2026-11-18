@@ -219,6 +219,12 @@ export class Ship {
         return ability && ability.active > 0 && ability.def.kind === kind ? ability.def : null;
     }
 
+    /** True while the ship's own ability keeps its weapons from firing (`disarms` in config/abilities.js). */
+    get disarmed() {
+        const ability = this.ability;
+        return Boolean(ability && ability.active > 0 && ability.def.disarms);
+    }
+
     hasTag(tag) {
         return this.tags.has(tag);
     }

@@ -21,6 +21,8 @@ const HEARING_RANGE = 2600;
 /** How loud the groan of a hull in a black hole's pull is at its worst, and the pitch it climbs from and to (Hz). */
 const GROAN_GAIN = 0.22;
 const GROAN_PITCH = Object.freeze([46, 64]);
+/** The notes of the repair wave (Hz): a major chord, low to high. */
+const REPAIR_CHORD = Object.freeze([392, 494, 587]);
 /** A bar of metal rings at these multiples of its lowest note, each quieter and shorter than the last. */
 const BAR_PARTIALS = Object.freeze([1, 2.76, 5.4, 8.93]);
 
@@ -384,6 +386,10 @@ export class SoundEngine {
         }
         const kind = ABILITIES[ability]?.kind;
         const own = this.isOwnShip(ship);
+        if (kind === 'repair') {
+            this.onRepairWave(ship, ABILITIES[ability], phase, own);
+            return;
+        }
         const loudness = own ? 1 : ship ? this.attenuation(ship.position) * 0.6 : 0;
         if (loudness <= 0) return;
         const starting = phase === ABILITY_PHASE.START;
@@ -416,6 +422,35 @@ export class SoundEngine {
                 if (starting) this.tone({ from: 150, to: 48, duration: 0.6, gain: 0.3 * loudness });
                 break;
             default: break;
+        }
+    }
+
+    /**
+     * The repair wave (the 'repair' ability). The first wave: a soft surge with a bright rising
+     * chord over it. Each wave after it: one quiet swell of the same chord. Its end: the chord
+     * let go. Heard by distance - and by every ship of the pilot's side the wave reaches,
+     * however far off: that is the sound of its own hull being mended.
+     */
+    onRepairWave(ship, def, phase, own) {
+        if (!ship) return;
+        const player = this.session?.world.player;
+        const mended = !own && player?.alive && player.faction === ship.faction && player.position.distanceTo(ship.position) <= def.radius;
+        const loudness = own ? 1 : Math.max(this.attenuation(ship.position) * 0.6, mended ? 0.5 : 0);
+        if (loudness <= 0) return;
+        if (phase === ABILITY_PHASE.START) {
+            this.noise({ duration: 1.2, frequency: 1100, gain: 0.3 * loudness });
+            this.tone({ from: 90, to: 46, duration: 1.1, gain: 0.3 * loudness });
+            REPAIR_CHORD.forEach((note, index) => {
+                this.tone({ from: note * 0.5, to: note, duration: 0.9, gain: 0.11 * loudness, type: 'triangle', delay: index * 0.07 });
+            });
+            this.tone({ from: REPAIR_CHORD[2] * 2, to: REPAIR_CHORD[2] * 2, duration: 1.4, gain: 0.05 * loudness, delay: 0.3 });
+        } else if (phase === ABILITY_PHASE.PULSE) {
+            this.noise({ duration: 0.6, frequency: 700, gain: 0.1 * loudness });
+            this.tone({ from: REPAIR_CHORD[0], to: REPAIR_CHORD[1], duration: 0.5, gain: 0.07 * loudness, type: 'triangle' });
+            this.tone({ from: REPAIR_CHORD[2], to: REPAIR_CHORD[2], duration: 0.45, gain: 0.04 * loudness, delay: 0.08 });
+        } else if (phase === ABILITY_PHASE.END && own) {
+            // The guns have their power back.
+            this.tone({ from: REPAIR_CHORD[2], to: REPAIR_CHORD[0] * 0.5, duration: 0.4, gain: 0.1, type: 'triangle' });
         }
     }
 

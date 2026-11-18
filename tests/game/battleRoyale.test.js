@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
+import { ABILITIES } from '../../src/game/config/abilities.js';
 import { BATTLE_ROYALE, NPC_FACTIONS, STAR_SYSTEM } from '../../src/game/config/battleRoyale.js';
 import { FACTION, PLAYER } from '../../src/game/config/gameConfig.js';
 import { PLAYER_SHIPS } from '../../src/game/config/playerShips.js';
@@ -2169,8 +2170,10 @@ test('a bot uses its ship\'s ability as a pilot would: the Shrike\'s lance with 
 });
 
 test('a bot uses its ship\'s ability as a pilot would: the dash and the cloak to get away, never while docked', () => {
+    // (No ship is built with the cloak now: the second bot's is fitted with it.)
     for (const [classId, abilityId] of [['swift', 'overdrive'], ['peregrine', 'cloak']]) {
         const { game, bot, ship, abilities } = botIn(classId, 'raider', { x: 0, y: 0, z: -600 });
+        if (ship.ability.def.id !== abilityId) ship.ability = { def: ABILITIES[abilityId], cooldown: 0, active: 0, armed: false, projectile: null };
         game.run(1);
         assert.equal(abilities.length, 0, `${classId}: not with its shield whole`);
         ship.shield = ship.maxShield * 0.1;
@@ -2187,6 +2190,42 @@ test('a bot uses its ship\'s ability as a pilot would: the dash and the cloak to
         const count = abilities.filter((event) => event.phase === 'start').length;
         game.run(2);
         assert.equal(abilities.filter((event) => event.phase === 'start').length, count, `${classId}: docked`);
+    }
+});
+
+test('a bot uses its ship\'s ability as a pilot would: the Peregrine\'s repair wave once its hull has lost enough, and it runs while its guns are silent', () => {
+    const { game, bot, ship, abilities } = botIn('peregrine', 'raider', { x: 0, y: 0, z: -600 }, { aiMode: 'hold' });
+    assert.equal(ship.ability.def.id, 'repairWave');
+    const { repairHull } = BATTLE_ROYALE.bots.ability;
+    ship.hull = ship.maxHull * (repairHull + 0.1);
+    game.run(1);
+    assert.equal(abilities.length, 0, 'not for a scratch: most of the first wave would be wasted');
+
+    ship.hull = ship.maxHull * (repairHull - 0.1);
+    for (let tick = 0; tick < 20 && abilities.length === 0; tick++) game.run(0.1);
+    assert.deepEqual(abilities.slice(0, 1).map((event) => [event.ship, event.ability, event.phase]), [[ship, 'repairWave', 'start']]);
+    assert.ok(ship.hullFraction > repairHull + 0.15, 'the first wave mended it');
+    assert.equal(ship.disarmed, true);
+
+    // Its guns are silent for as long as the wave lasts: it does not stay to be shot at.
+    let fired = false;
+    for (let tick = 0; tick < 40; tick++) {
+        game.run(0.1);
+        fired ||= ship.beamFiring;
+    }
+    assert.equal(game.mode.bots.find((brain) => brain.contestant === bot).goal.kind, 'evade');
+    assert.equal(fired, false);
+});
+
+test('a bot sends its repair wave out for a comrade in reach, not for one beyond it', () => {
+    for (const [distance, expected] of [[900, 1], [2600, 0]]) {
+        const { game, ship, world, abilities } = botIn('peregrine', 'raider', { x: 0, y: 0, z: -9000 }, { aiMode: 'hold' });
+        const comrade = world.spawnShip('kestrel', { faction: ship.faction, position: ship.position.clone().add({ x: distance, y: 0, z: 0 }), pilotId: 'comrade', local: false });
+        comrade.hull = comrade.maxHull * 0.3;
+        const before = comrade.hull;
+        game.run(1);
+        assert.equal(abilities.filter((event) => event.phase === 'start').length, expected, `a comrade ${distance} m off`);
+        assert.equal(comrade.hull > before, expected === 1);
     }
 });
 

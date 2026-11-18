@@ -68,8 +68,9 @@ export const GAME_EVENTS = Object.freeze({
     WEAPON_EMPTY: 'weaponEmpty',
     /**
      * { ship, ability, phase, position?, radius? } - a ship's active ability (config/abilities.js):
-     * `ability` is its id, `phase` one of ABILITY_PHASE ('start', 'end', or 'blast' with where the
-     * warhead went off and how far its blast reaches). `ship` may no longer be alive.
+     * `ability` is its id, `phase` one of ABILITY_PHASE ('start', 'end', 'pulse' for each later
+     * wave of a repair wave, or 'blast' with where the warhead went off and how far its blast
+     * reaches). `ship` may no longer be alive.
      */
     ABILITY: 'ability',
 });

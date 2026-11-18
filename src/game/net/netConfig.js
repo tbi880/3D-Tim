@@ -16,7 +16,9 @@ export const NET = Object.freeze({
      *    the own ship's place: an older client would take that ship for its own.
      * 9: players talk to each other, in writing and aloud (MSG.CHAT, MSG.VOICE; match/chat.js,
      *    match/voice.js): an older host would count what a device says as a malformed packet, a
-     *    strike each. Every link carries a line for sound (transport/PeerLink.js).
+     *    strike each. Every link carries a line for sound (transport/PeerLink.js). The Peregrine's
+     *    ability is the repair wave (config/abilities.js `repairWave`, ABILITY_PHASE.PULSE): an
+     *    older device would drop its events and show a cloak that never comes.
      */
     protocolVersion: 9,
 

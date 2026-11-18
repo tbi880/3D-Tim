@@ -298,6 +298,17 @@ export function stripShield(world, ship, seconds, options = {}) {
     return true;
 }
 
+/**
+ * Gives a ship back some of what it has lost (a repair wave, config/abilities.js): `shield`
+ * and `hull` are how much, never past full. A shield held down by a breach blast stays down,
+ * and nothing is done for a ship that is gone.
+ */
+export function repairShip(ship, shield, hull) {
+    if (!ship.alive) return;
+    if (shield > 0 && ship.shieldDown <= 0) ship.shield = Math.min(ship.maxShield, ship.shield + shield);
+    if (hull > 0) ship.hull = Math.min(ship.maxHull, ship.hull + hull);
+}
+
 export function regenerateShield(world, ship, dt) {
     if (!ship.alive || ship.maxShield <= 0) return;
     // Held down by a breach blast: nothing comes back until the time is up.

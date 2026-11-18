@@ -274,6 +274,7 @@ html.eod-in-game .site-settings-toggle { display: none; }
 .eod-alerts:empty { display: none; }
 .eod-alert { padding: 4px 14px; font-size: 12px; font-weight: 700; line-height: 1.35; color: var(--eod-red); border: 1px solid var(--eod-red); background: rgba(40, 0, 10, 0.55); animation: eod-blink 0.8s steps(2) infinite; }
 .eod-alert--cloak { color: var(--eod-cyan); border-color: var(--eod-cyan); background: rgba(0, 24, 40, 0.55); animation: none; }
+.eod-alert--repair { color: #7dffa8; border-color: #7dffa8; background: rgba(0, 36, 18, 0.55); animation: none; }
 
 .eod-hint {
     padding: 8px 16px;

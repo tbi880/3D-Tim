@@ -46,6 +46,12 @@ function scene(classId) {
     return { world, ship, controls, events, run, until, press, put };
 }
 
+/** Fits `ship` with another ability than its class's (the cloak: no ship is built with it now). */
+function fit(ship, abilityId) {
+    ship.ability = { def: ABILITIES[abilityId], cooldown: 0, active: 0, armed: false, projectile: null };
+    return ship;
+}
+
 /** Another player's ship (flown from elsewhere: here, by nobody) on the other side. */
 const enemyPilot = (game, position, classId = 'kestrel') => game.put(classId, position, { faction: UMBRA, local: false, pilotId: 'foe' });
 
@@ -117,9 +123,10 @@ test('Swift: the overdrive is a three-second dash that nothing can hurt, on a sh
     assert.ok(ship.effect('overdrive'));
 });
 
-test('Peregrine: cloaked, it cannot be locked or fired on for five seconds', () => {
+test('the cloak (no ship is built with it now): cloaked, a ship cannot be locked or fired on for five seconds', () => {
     const game = scene('peregrine');
     const { ship, world } = game;
+    fit(ship, 'cloak');
     const raider = world.spawnShip('raider', { position: [0, 0, -700], facing: [0, 0, 1] });
     const foe = enemyPilot(game, [300, 0, -900]);
     world.setPlayerTarget(ship, foe);
@@ -150,9 +157,10 @@ test('Peregrine: cloaked, it cannot be locked or fired on for five seconds', () 
     assert.ok(Math.abs(ship.ability.cooldown - ABILITY_COOLDOWN.long) < 0.2, 'the long cooldown starts when the cloak ends');
 });
 
-test('Peregrine: opening fire ends the cloak', () => {
+test('the cloak: opening fire ends it', () => {
     for (const trigger of ['firePrimary', 'fireSecondary']) {
         const game = scene('peregrine');
+        fit(game.ship, 'cloak');
         game.put('drone', [0, 0, -800]);
         game.press();
         game.run(1);
@@ -163,6 +171,140 @@ test('Peregrine: opening fire ends the cloak', () => {
         assert.equal(game.events.at(-1).phase, ABILITY_PHASE.END);
         assert.ok(game.ship.ability.cooldown > ABILITY_COOLDOWN.long - 0.5, 'and the cooldown starts there');
     }
+});
+
+// ---- The Peregrine's repair wave ---------------------------------------------------------------
+
+const REPAIR = ABILITIES.repairWave;
+/** Leaves `ship` with these shares of its shield and hull, and keeps the shield from mending by itself. */
+function hurt(ship, shield, hull) {
+    ship.shield = ship.maxShield * shield;
+    ship.hull = ship.maxHull * hull;
+    ship.shieldCooldown = 600;
+    return ship;
+}
+const share = (ship) => [ship.shieldFraction, ship.hullFraction].map((value) => Math.round(value * 1000) / 1000);
+
+test('Peregrine: the repair wave at once gives every ship of its side within 1.5 km, itself included, 30% of its shield and hull back', () => {
+    assert.deepEqual([REPAIR.radius, REPAIR.duration, REPAIR.burst.shield, REPAIR.burst.hull, REPAIR.pulse.hull, REPAIR.pulse.interval], [1500, 10, 0.3, 0.3, 0.05, 1]);
+    const game = scene('peregrine');
+    const { ship, world } = game;
+    hurt(ship, 0.2, 0.4);
+    const wingman = hurt(game.put('dart', [600, 0, 0]), 0.1, 0.5);
+    const comrade = hurt(game.put('kestrel', [0, 900, 0], { local: false, pilotId: 'friend' }), 0, 0.25);
+    const frigate = hurt(game.put('harrier', [0, 0, 1200]), 0.5, 0.5);
+    const turret = hurt(game.put('stationTurret', [0, 0, 1150], { faction: DAWN }), 0, 0.5);
+    turret.parent = frigate;
+    const nearlyWhole = hurt(game.put('dart', [-300, 0, 0]), 0.9, 0.95);
+    const breached = hurt(game.put('dart', [0, -400, 0]), 0, 0.5);
+    breached.shieldDown = 8;
+    const tooFar = hurt(game.put('dart', [0, 0, -1700]), 0.1, 0.5);
+    const foe = hurt(game.put('raider', [0, 0, -500]), 0.1, 0.5);
+    const foePilot = hurt(enemyPilot(game, [300, 0, -300]), 0.1, 0.5);
+    const station = game.put('forge', [0, 3000, 0], { faction: DAWN });
+    station.invulnerable = false;
+    hurt(station, 0, 0.5);
+    const stationGun = hurt(game.put('stationTurret', [400, 0, 400], { faction: DAWN }), 0, 0.5);
+    stationGun.parent = station;
+    const buoy = hurt(game.put('dart', [200, 200, 0], { faction: FACTION.NEUTRAL }), 0.1, 0.5);
+
+    assert.equal(game.press(), null);
+    assert.deepEqual(game.events.map((event) => [event.ship, event.ability, event.phase]), [[ship, 'repairWave', ABILITY_PHASE.START]]);
+    assert.deepEqual(share(ship), [0.5, 0.7], 'its own');
+    assert.deepEqual(share(wingman), [0.4, 0.8], 'a fighter of its side');
+    assert.deepEqual(share(comrade), [0.3, 0.55], 'a comrade pilot');
+    assert.deepEqual(share(frigate), [0.8, 0.8], 'a ship of the line');
+    assert.deepEqual(share(turret), [0, 0.8], 'and what is mounted on it (a turret has no shield to mend)');
+    assert.deepEqual(share(nearlyWhole), [1, 1], 'never past full');
+    assert.deepEqual(share(breached), [0, 0.8], 'a shield a breach blast holds down stays down');
+    for (const [name, other] of Object.entries({ tooFar, foe, foePilot, buoy })) assert.deepEqual(share(other), [0.1, 0.5], `${name}: untouched`);
+    assert.deepEqual(share(station), [0, 0.5], 'a station is not a ship');
+    assert.deepEqual(share(stationGun), [0, 0.5], 'nor are its guns');
+});
+
+test('Peregrine: for ten seconds a fainter wave every second gives those in reach 5% of their hull, and nothing of their shield', () => {
+    const game = scene('peregrine');
+    const { ship } = game;
+    // Lying still, so that who is in reach is plain.
+    ship.throttle = 0;
+    hurt(ship, 0.2, 0.1);
+    const wingman = hurt(game.put('dart', [600, 0, 0]), 0.1, 0.1);
+    const latecomer = hurt(game.put('dart', [0, 0, 4000]), 0.1, 0.1);
+    game.press();
+    assert.deepEqual(share(ship), [0.5, 0.4]);
+    const pulses = () => game.events.filter((event) => event.phase === ABILITY_PHASE.PULSE).length;
+
+    game.run(0.9);
+    assert.equal(pulses(), 0, 'the first of them a second after the first wave');
+    game.run(0.2);
+    assert.equal(pulses(), 1);
+    assert.deepEqual([share(ship), share(wingman)], [[0.5, 0.45], [0.4, 0.45]]);
+
+    game.run(3);
+    assert.equal(pulses(), 4);
+    // A ship that only comes into reach now gets what is still to come, not what has gone.
+    latecomer.position.set(0, 0, 800);
+    game.run(6.2);
+    assert.equal(ship.effect('repair'), null, 'ten seconds');
+    assert.equal(pulses(), 10, 'ten of them, the last as the effect ends');
+    assert.deepEqual(game.events.map((event) => event.phase), [ABILITY_PHASE.START, ...Array(10).fill(ABILITY_PHASE.PULSE), ABILITY_PHASE.END]);
+    assert.deepEqual([share(ship), share(wingman)], [[0.5, 0.9], [0.4, 0.9]], '30% and ten times 5%');
+    assert.deepEqual(share(latecomer), [0.1, 0.4], 'six waves of the ten');
+
+    // The long cooldown counts from the end.
+    assert.ok(Math.abs(ship.ability.cooldown - ABILITY_COOLDOWN.long) < 0.5);
+    assert.equal(abilityStatus(ship).state, 'cooldown');
+    assert.equal(game.press(), ABILITY_DENIED_CUE);
+    game.run(2);
+    assert.equal(pulses(), 10, 'and no wave goes out after it');
+});
+
+test('Peregrine: while the repair wave lasts its own guns and tubes do not fire', () => {
+    const game = scene('peregrine');
+    const { ship, world } = game;
+    const drone = game.put('drone', [0, 0, -800]);
+    world.setPlayerTarget(drone);
+    const tubes = ship.weapons.find((weapon) => weapon.def.type === 'torpedo');
+    game.controls.firePrimary = true;
+    game.run(0.3);
+    assert.equal(ship.beamFiring, true, 'the beams work before it');
+    assert.equal(ship.disarmed, false);
+
+    game.press();
+    assert.equal(ship.disarmed, true);
+    game.controls.fireSecondary = true;
+    const fired = () => world.projectiles.filter((projectile) => projectile.owner === ship).length;
+    const [loaded, shots, held] = [tubes.ammo, fired(), drone.hull + drone.shield];
+    drone.shieldCooldown = 600;
+    game.run(9.8);
+    assert.equal(ship.beamFiring, false);
+    assert.equal(tubes.ammo, loaded, 'no torpedo left its tube');
+    assert.equal(fired(), shots);
+    assert.equal(drone.hull + drone.shield, held, 'and nothing was hit');
+    assert.equal(game.press(), null, 'pressed again while it runs: nothing, and it is not ended');
+    assert.ok(ship.effect('repair'));
+
+    game.run(0.5);
+    assert.equal(ship.disarmed, false, 'the guns have their power back when it ends');
+    assert.equal(ship.beamFiring, true);
+    assert.ok(tubes.ammo < loaded);
+});
+
+test('Peregrine: the repair wave does not keep fire off it, and stops with the ship', () => {
+    const game = scene('peregrine');
+    const { ship, world } = game;
+    const raider = game.put('raider', [0, 0, -900]);
+    game.press();
+    const before = ship.hull + ship.shield;
+    applyDamage(world, ship, 40, { source: raider });
+    assert.ok(ship.hull + ship.shield < before, 'it can be hit like any ship');
+
+    game.run(2.5);
+    applyDamage(world, ship, 1e6, { source: raider });
+    assert.equal(ship.alive, false);
+    const count = game.events.length;
+    game.run(3);
+    assert.equal(game.events.length, count, 'no more waves from a ship that is gone');
 });
 
 test('Kestrel: the breach torpedo homes, flies three times as far and half as fast again, and its blast takes every shield within 1.5 km down for 10 s', () => {
@@ -334,7 +476,7 @@ test('Bulwark: destroyed, its reactor takes every fighter within a kilometre wit
     const buoy = game.put('raider', [-200, 200, 0], { faction: FACTION.NEUTRAL });
     const dashing = enemyPilot(game, [0, 200, -200], 'swift');
     applyPilotAction(world, dashing, 'ability');
-    const cloaked = enemyPilot(game, [0, -200, -200], 'peregrine');
+    const cloaked = fit(enemyPilot(game, [0, -200, -200], 'peregrine'), 'cloak');
     applyPilotAction(world, cloaked, 'ability');
     assert.ok(dashing.effect('overdrive') && cloaked.cloaked);
 
@@ -463,6 +605,8 @@ test('in a match a cloaked ship is shown as cloaked on every device, and a breac
     const match = createTestMatch(['host', 'ann', 'bo'], { rules: arenaRules({ spacing: 300 }), start: flying({ host: 'kestrel', ann: 'peregrine', bo: 'kestrel' }) });
     match.run(0.5);
     const [ann, bo] = match.clients;
+    // No ship is built with the cloak now: the host fits Ann's with it.
+    fit(serverShipOf(match.server, 'ann'), 'cloak');
     ann.session.handleAction('ability');
     match.run(0.4);
     assert.equal(serverShipOf(match.server, 'ann').cloaked, true);
@@ -489,6 +633,40 @@ test('in a match a cloaked ship is shown as cloaked on every device, and a breac
     assert.ok(bo.ui.hud.shieldDown >= 9, `Bo is told how long: ${bo.ui.hud.shieldDown}`);
     assert.equal(serverShipOf(match.server, 'ann').shield, serverShipOf(match.server, 'ann').maxShield, 'the host\'s own side is spared');
     assert.equal(match.host.ui.hud.ability.state, 'cooldown');
+});
+
+test('in a match the repair wave is worked out by the host: every device sees each wave, and the pilot is shown that the guns are off', () => {
+    const match = createTestMatch(['host', 'ann', 'bo'], { rules: arenaRules({ spacing: 300 }), start: flying({ host: 'kestrel', ann: 'peregrine', bo: 'kestrel' }) });
+    match.run(0.5);
+    const [ann, bo] = match.clients;
+    const seen = { host: [], ann: [], bo: [] };
+    for (const [name, seat] of [['host', match.host], ['ann', ann], ['bo', bo]]) {
+        seat.world.events.on(GAME_EVENTS.ABILITY, (event) => seen[name].push([event.ship === shipOf(seat.world, 'ann'), event.ability, event.phase]));
+    }
+    const annOnServer = serverShipOf(match.server, 'ann');
+    const boOnServer = serverShipOf(match.server, 'bo');
+    hurt(annOnServer, 0.2, 0.3);
+    hurt(boOnServer, 0.2, 0.3);
+    // The arena puts everybody on one side: turn the host's coat, so the wave has somebody to pass over.
+    const hostOnServer = hurt(serverShipOf(match.server, 'host'), 0.2, 0.3);
+    hostOnServer.faction = UMBRA;
+    assert.equal(ann.ui.hud.disarmed, false);
+
+    ann.session.handleAction('ability');
+    match.run(0.4);
+    assert.ok(annOnServer.effect('repair'), 'running on the host');
+    assert.deepEqual([share(annOnServer), share(boOnServer), share(hostOnServer)], [[0.5, 0.6], [0.5, 0.6], [0.2, 0.3]]);
+    assert.equal(ann.ui.hud.ability.state, 'active');
+    assert.equal(ann.ui.hud.disarmed, true);
+    assert.equal(bo.ui.hud.disarmed, false);
+    assert.ok(Math.abs(bo.ui.hud.hull - 0.6) < 0.02, `Bo's own HUD shows the mending: ${bo.ui.hud.hull}`);
+
+    match.run(10.2);
+    const waves = ['start', ...Array(10).fill('pulse'), 'end'].map((phase) => [true, 'repairWave', phase]);
+    for (const [name, events] of Object.entries(seen)) assert.deepEqual(events, waves, `${name}: one first wave, ten fainter ones, the end`);
+    assert.deepEqual([share(annOnServer)[1], share(boOnServer)[1], share(hostOnServer)[1]], [1, 1, 0.3]);
+    assert.equal(ann.ui.hud.disarmed, false);
+    assert.equal(ann.ui.hud.ability.state, 'cooldown');
 });
 
 test('in a match a Bulwark\'s death blast is worked out by the host, and every device sees it once', () => {
