@@ -72,8 +72,13 @@ station. When the match is decided every device cuts to it for the ending, in tw
 through and everybody else watches it close. Then the black hole takes the system
 (`modes/battleRoyale/systemFall.js`, drawn by `scene/Singularity.jsx` from
 `world.singularity`): the fleets of every side that lost - players' ships and computer-flown
-ones - are dragged in, drawn out (`ship.tidal`) and torn apart with the game's ordinary
-explosions, the station breaks up, and the dark fills the sky. The winners see it from
+ones - are dragged in, drawn out (`ship.tidal`) and torn apart, the station breaks up, and the
+dark fills the sky. A ship destroyed while the tide has it drawn out is never shown whole again
+(`scene/effects/tidalRip.js`; the story before the match ends its straggler the same way): the
+hull goes on from the shape it died in, longer and thinner to a thread, the end the hole has
+drawn away from the other, while blasts walk along it from that end and the fire and wreckage
+stay strung out along the line - not the slow burning and the round blast of a ship shot down.
+The winners see it from
 outside, everybody else from their cockpit until their own ship goes. Only then the result. In a
 headset nothing is put over the show - no panel, no head-up text (`xr/menuPlacement.js`) - and
 the result comes up in front once it is over.

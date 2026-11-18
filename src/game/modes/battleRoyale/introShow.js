@@ -25,6 +25,13 @@ const smooth = (value) => {
 };
 
 /**
+ * 0..1 how far the tide has drawn a hull out, `share` of the way through the time it takes:
+ * slowly at first and faster and faster, so that it is still gathering speed when the hull
+ * gives - and the tearing apart (scene/effects/tidalRip.js) goes on from there without a pause.
+ */
+const drawnOut = (share) => Math.min(1, Math.max(0, share)) ** 2;
+
+/**
  * Where the story stands `elapsed` seconds in.
  * @param {number} elapsed
  * @param {object} timing BATTLE_ROYALE.intro
@@ -140,7 +147,8 @@ export class Exodus {
         const { pull, stretch } = this.timing.straggler;
         position.copy(this.straggler).addScaledVector(this.hole, 0.5 * pull * elapsed * elapsed);
         quaternion.copy(this.fleeing);
-        return { tidal: smooth((elapsed - (this.tornAt - stretch)) / stretch), torn: elapsed >= this.tornAt };
+        const torn = elapsed >= this.tornAt;
+        return { tidal: torn ? 1 : drawnOut((elapsed - (this.tornAt - stretch)) / stretch), torn };
     }
 
     /** Metres per second the straggler is falling at: what its wreck keeps. */

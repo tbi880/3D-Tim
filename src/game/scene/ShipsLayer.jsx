@@ -9,6 +9,7 @@ import { breakupPose, breakupSeconds } from './effects/breakup.js';
 import { ExhaustPlume } from './effects/ExhaustPlume.js';
 import { seenFromInside } from './effects/impactPoint.js';
 import { INSIDE_SCALE, ShieldShell, shieldShells } from './effects/ShieldShell.js';
+import { isRipped, ripPose, ripSeconds, tidalShape } from './effects/tidalRip.js';
 import { WARP_IN_DISTANCE, WARP_STRETCH, warpDisplacement } from './effects/warpPath.js';
 import { useGameStore } from '../state/gameStore.js';
 import GatePortal from './models/GatePortal.jsx';
@@ -25,10 +26,8 @@ const FACTION_COLORS = Object.freeze({
 });
 
 const scratchForward = new THREE.Vector3();
-
-/** A ship in a black hole's tide (`ship.tidal` = 1): this many times longer, and this much of its width gone. */
-const TIDAL_STRETCH = 3.2;
-const TIDAL_THINNING = 0.6;
+const scratchShape = { along: 1, across: 1 };
+const scratchQuaternion = new THREE.Quaternion();
 
 /**
  * A black hole bearing down on the place (World `tide`, multiplayer): every hull there is
@@ -51,8 +50,9 @@ const scratchOffset = new THREE.Vector3();
  * back so the ship still faces as it does. A part bolted to another ship (a turret) is moved
  * with that ship's stretched skin, so it stays on it.
  * @param {number} time the world's clock: what the shudder is timed by (a paused world's hulls hold still)
+ * @param {THREE.Quaternion} [facing] how the hull is turned, when that is not the ship's own heading (a wreck that has started to tumble)
  */
-function applyTide(group, hull, ship, world, time) {
+function applyTide(group, hull, ship, world, time, facing = ship.quaternion) {
     const { tide } = world;
     const root = ship.parent ?? ship;
     const strain = root.tideProof ? 0 : tide.strain;
@@ -62,7 +62,7 @@ function applyTide(group, hull, ship, world, time) {
         const along = 1 + stretch;
         const across = 1 - (TIDE_THINNING / TIDE_STRETCH) * stretch;
         group.quaternion.setFromUnitVectors(Z_AXIS, toHole);
-        hull.quaternion.copy(group.quaternion).invert().multiply(ship.quaternion);
+        hull.quaternion.copy(group.quaternion).invert().multiply(facing);
         group.scale.set(across, across, along);
         hull.userData.drawnOut = true;
         if (ship.parent) {
@@ -201,8 +201,10 @@ function applyWarpTransform(group, streak, ship) {
     group.position.copy(ship.position);
     if (displacement === 0) {
         // A black hole's tide draws the hull out along its length, and thin.
-        if (ship.tidal > 0) group.scale.set(1 - TIDAL_THINNING * ship.tidal, 1 - TIDAL_THINNING * ship.tidal, 1 + TIDAL_STRETCH * ship.tidal);
-        else group.scale.setScalar(1);
+        if (ship.tidal > 0) {
+            const { along, across } = tidalShape(ship.tidal, scratchShape);
+            group.scale.set(across, across, along);
+        } else group.scale.setScalar(1);
         streak.visible = false;
         return;
     }
@@ -304,14 +306,28 @@ function PlayerShipView({ session }) {
 }
 
 /**
- * The hull of a capital ship that has just been destroyed. The simulation has already
- * removed it; the picture lingers - powerless, drifting, starting to tumble - while
- * ExplosionsLayer sets it on fire, and disappears in the main explosion (effects/breakup.js).
+ * The hull of a ship that has just been destroyed and is not gone in one blast. The simulation
+ * has already removed it; the picture lingers while ExplosionsLayer sets it on fire.
+ *
+ * A capital ship shot down drifts, powerless, and starts to tumble, and disappears in the main
+ * explosion (effects/breakup.js); where a black hole is bearing down on the place it is still
+ * drawn out towards it, as it was alive (`applyTide`). A ship of any size that a black hole's
+ * tide was drawing out when it died (`ship.tidal`) is torn apart instead: it goes on from the
+ * shape it died in, longer and thinner to a thread, and is never whole again (effects/tidalRip.js).
  */
 function DyingHull({ ship, session, onGone }) {
     const groupRef = useRef(null);
+    const hullRef = useRef(null);
     const elapsed = useRef(0);
-    const seconds = breakupSeconds(ship);
+    const ripped = isRipped(ship);
+    const seconds = ripped ? ripSeconds(ship) : breakupSeconds(ship);
+    // As it died, from the first frame it is drawn in: a torn hull must not be seen whole for one.
+    const first = useMemo(() => {
+        const pose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) };
+        if (ripped) ripPose(ship, 0, pose.position, pose.quaternion, pose.scale);
+        else breakupPose(ship, 0, pose.position, pose.quaternion);
+        return pose;
+    }, [ship, ripped]);
 
     useFrame(() => {
         const group = groupRef.current;
@@ -323,12 +339,21 @@ function DyingHull({ ship, session, onGone }) {
             onGone(ship);
             return;
         }
-        breakupPose(ship, elapsed.current, group.position, group.quaternion);
+        if (ripped) {
+            ripPose(ship, elapsed.current, group.position, group.quaternion, group.scale);
+            return;
+        }
+        breakupPose(ship, elapsed.current, group.position, scratchQuaternion);
+        group.quaternion.copy(scratchQuaternion);
+        group.scale.setScalar(1);
+        applyTide(group, hullRef.current, ship, session.world, session.world.time, scratchQuaternion);
     });
 
     return (
-        <group ref={groupRef} position={ship.position} quaternion={ship.quaternion}>
+        <group ref={groupRef} position={first.position} quaternion={first.quaternion} scale={first.scale}>
+          <group ref={hullRef}>
             <ShipModel modelId={ship.cls.model} faction={ship.faction} />
+          </group>
         </group>
     );
 }
@@ -343,7 +368,8 @@ export default function ShipsLayer({ session }) {
         const unsubscribe = [
             events.on(GAME_EVENTS.SHIP_DESTROYED, ({ ship }) => {
                 const kind = ship.cls.kind;
-                if (!ship.cls.model || (kind !== 'capital' && kind !== 'station')) return;
+                // Gone in one blast, unless it is big - or was being torn apart, whatever its size.
+                if (!ship.cls.model || (kind !== 'capital' && kind !== 'station' && !isRipped(ship))) return;
                 setDying((list) => [...list, ship]);
             }),
             // Shields light up where they are struck.

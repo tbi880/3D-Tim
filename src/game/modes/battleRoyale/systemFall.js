@@ -19,6 +19,13 @@ const smooth = (value) => {
     return t * t * (3 - 2 * t);
 };
 
+/**
+ * 0..1 how far the tide has drawn a hull out, `share` of the way through the time it takes:
+ * slowly at first and faster and faster, so that it is still gathering speed when the hull
+ * gives - and the tearing apart (scene/effects/tidalRip.js) goes on from there without a pause.
+ */
+const drawnOut = (share) => Math.min(1, Math.max(0, share)) ** 2;
+
 /** The view looks mostly at the hole and a little towards the station under it. */
 const LOOK_AT_STATION = 0.55;
 /** The view itself is dragged in too, this much as hard as the ships are. */
@@ -89,7 +96,8 @@ export class SystemFall {
         const ship = this.ships[index];
         position.copy(ship.start).addScaledVector(this.pull, 0.5 * this.timing.pull * elapsed * elapsed);
         quaternion.copy(this.fleeing);
-        return { tidal: smooth((elapsed - (ship.tornAt - this.timing.stretch)) / this.timing.stretch), torn: elapsed >= ship.tornAt };
+        const torn = elapsed >= ship.tornAt;
+        return { tidal: torn ? 1 : drawnOut((elapsed - (ship.tornAt - this.timing.stretch)) / this.timing.stretch), torn };
     }
 
     /** Metres per second a ship is falling at, `elapsed` seconds in: what its wreck keeps. */

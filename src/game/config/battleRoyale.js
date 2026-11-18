@@ -108,7 +108,7 @@ export const BATTLE_ROYALE = Object.freeze({
              * the line of sight), how hard it is dragged in (m/s2), the seconds it is drawn out before
              * it bursts, and the share of `seconds` at which it does.
              */
-            straggler: Object.freeze({ classId: 'harrier', faction: FACTION.DAWN, from: Object.freeze([-360, 150, 800]), pull: 40, stretch: 1.8, torn: 0.68 }),
+            straggler: Object.freeze({ classId: 'harrier', faction: FACTION.DAWN, from: Object.freeze([-360, 150, 800]), pull: 40, stretch: 1.8, torn: 0.62 }),
             /** Seconds the picture takes to come up, and to go dark before the next act. */
             cut: 0.7,
             dark: 0.5,

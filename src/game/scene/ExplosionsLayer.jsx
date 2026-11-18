@@ -10,6 +10,7 @@ import { DebrisSystem } from './effects/DebrisSystem.js';
 import { FireballSystem } from './effects/FireballSystem.js';
 import { shownImpact } from './effects/impactPoint.js';
 import { ParticleSystem, randomDirection } from './effects/ParticleSystem.js';
+import { RIP_SHEAR, halfLength, isRipped, leadingEnd, ripPose, ripSeconds } from './effects/tidalRip.js';
 import { HULL_WRECKAGE, ROCK_WRECKAGE, SHIP_WRECKAGE } from './effects/wreckageShapes.js';
 import { ModelErrorBoundary, useHullTextures } from './models/ShipModel.jsx';
 import { viewPose } from './viewPose.js';
@@ -28,6 +29,11 @@ import { viewPose } from './viewPose.js';
  * A fighter dies in one blast. A capital ship breaks up first: its hull stays on screen for
  * a few seconds (ShipsLayer keeps it) while blasts walk along it, then the main explosion
  * replaces it with wreckage.
+ *
+ * A ship a black hole's tide had drawn out when it died is torn apart instead
+ * (effects/tidalRip.js): its hull goes on getting longer and thinner (ShipsLayer) while blasts
+ * walk along it from the end the hole has, and the fire and the wreckage are strung out along
+ * the same line - no round fireball where a whole ship was.
  */
 
 const MAX_SPARKS = 2400;
@@ -129,6 +135,9 @@ const scratchVelocity = new THREE.Vector3();
 const scratchColor = new THREE.Color();
 const scratchHullPosition = new THREE.Vector3();
 const scratchHullQuaternion = new THREE.Quaternion();
+const scratchHullScale = new THREE.Vector3();
+const scratchAxis = new THREE.Vector3();
+const scratchDrift = new THREE.Vector3();
 const ZERO = new THREE.Vector3();
 
 /** A random point inside a ship's hull (its hit boxes), in the ship's own axes. */
@@ -138,6 +147,9 @@ function randomHullPoint(ship, out) {
     return out.set((Math.random() * 2 - 1) * box.half.x, (Math.random() * 2 - 1) * box.half.y, (Math.random() * 2 - 1) * box.half.z)
         .multiplyScalar(0.85).add(box.centre);
 }
+
+/** True for a hull big enough to die slowly (a capital ship, a station). */
+const capitalSized = (ship) => ship.cls.kind === 'capital' || ship.cls.kind === 'station';
 
 function Effects({ session, textures }) {
     const sparks = useMemo(() => new ParticleSystem(MAX_SPARKS), []);
@@ -157,6 +169,9 @@ function Effects({ session, textures }) {
     /** Capital ships in the middle of breaking up, and the function (made in the effect below) that advances one. */
     const breakups = useRef([]);
     const advanceBreakUpRef = useRef(null);
+    /** Ships a black hole is tearing apart, and the function that advances one. */
+    const rips = useRef([]);
+    const advanceRipRef = useRef(null);
     /** Things that happen a moment later: { delay, run() }. */
     const pending = useRef([]);
     const lastSparkAt = useRef(0);
@@ -305,8 +320,88 @@ function Effects({ session, textures }) {
 
         advanceBreakUpRef.current = advanceBreakUp;
 
+        /**
+         * A ship that a black hole's tide had drawn out is torn apart (effects/tidalRip.js). The
+         * blasts start at the end the hole has and walk to the other while the hull is drawn to
+         * a thread; then the thread goes, in a row of blasts along it. All
+         * the fire and wreckage keeps the motion of the piece of hull it came from - the nearer
+         * the hole, the faster towards it - so it stays a line, and goes the way the ship went.
+         */
+        const rip = (ship, size) => {
+            const big = capitalSized(ship);
+            const seconds = ripSeconds(ship);
+            const half = ship.halfExtents ?? scratchVector.setScalar(ship.radius);
+            const leading = leadingEnd(ship);
+            const count = big ? 8 : 3;
+            const blasts = Array.from({ length: count }, (_, index) => ({
+                // The first at once: the hull gives where the pull is hardest.
+                at: (index / count) ** 0.85 * seconds * 0.92,
+                local: new THREE.Vector3(
+                    (Math.random() * 2 - 1) * half.x * 0.5, (Math.random() * 2 - 1) * half.y * 0.5,
+                    leading * half.z * 0.9 * (1 - 2 * (index + Math.random() * 0.6) / count),
+                ),
+                size: size * (big ? 0.1 + Math.random() * 0.08 : 0.3 + Math.random() * 0.15),
+            }));
+            rips.current.push({ ship, size, big, seconds, leading, half: halfLength(ship), elapsed: 0, blasts, nextSparks: 0, colors: wreckageColors(ship) });
+        };
+
+        /** Runs one hull that is being torn apart for a frame; returns false once nothing of it is left. */
+        const advanceRip = (state, dt) => {
+            const { ship, size, big, colors } = state;
+            state.elapsed += dt;
+            ripPose(ship, Math.min(state.elapsed, state.seconds), scratchHullPosition, scratchHullQuaternion, scratchHullScale);
+            // Towards the hole, along the hull.
+            const axis = scratchAxis.set(0, 0, state.leading).applyQuaternion(scratchHullQuaternion);
+            const length = scratchHullScale.z;
+            /** A place on the stretched hull (given in the whole hull's own axes), and into `scratchDrift` how the stuff there is moving. */
+            const place = (local, out) => {
+                const fromFarEnd = (local.z * state.leading + state.half) * length;
+                scratchDrift.copy(ship.velocity).addScaledVector(axis, fromFarEnd * RIP_SHEAR);
+                return out.copy(local).multiply(scratchHullScale).applyQuaternion(scratchHullQuaternion).add(scratchHullPosition);
+            };
+
+            if (state.elapsed < state.seconds) {
+                while (state.blasts.length > 0 && state.blasts[0].at <= state.elapsed) {
+                    const next = state.blasts.shift();
+                    const at = place(next.local, new THREE.Vector3());
+                    blast(at, next.size, {
+                        drift: scratchDrift.clone(), lit: state.blasts.length % 3 === 0,
+                        chunks: { count: big ? 5 : 4, size: Math.min(30, size * (big ? 0.028 : 0.09)), speed: size * 0.1, life: 9, shapes: SHIP_WRECKAGE, colors, heat: 1, spread: next.size * 0.3 },
+                    });
+                }
+                // Sparks stream off the whole length of it, towards the hole.
+                state.nextSparks -= dt;
+                if (state.nextSparks <= 0) {
+                    state.nextSparks = 0.07;
+                    scratchVector.set(0, 0, (Math.random() * 2 - 1) * state.half);
+                    sparks.emit(place(scratchVector, scratchVector), { count: big ? 10 : 5, speed: size * 0.5, life: 0.8, size: THREE.MathUtils.clamp(size * 0.012, 0.8, 9), colors: SPARK_COLORS });
+                }
+                return true;
+            }
+
+            // The end: the thread parts all along its length at once.
+            const pieces = big ? 5 : 2;
+            for (let i = 0; i < pieces; i++) {
+                const local = new THREE.Vector3(0, 0, state.half * 0.85 * (pieces > 1 ? (2 * i) / (pieces - 1) - 1 : 0));
+                const at = place(local, new THREE.Vector3());
+                const drift = scratchDrift.clone();
+                blast(at, size * (big ? 0.26 : 0.4), { drift, lit: i === Math.floor(pieces / 2) });
+                if (big) debris.emit(at, { count: 6, size: Math.min(120, size * 0.07), speed: size * 0.05, life: 20, shapes: HULL_WRECKAGE, colors, heat: 0.8, spread: size * 0.05, drift });
+                debris.emit(at, { count: big ? 12 : 7, size: Math.min(22, size * (big ? 0.018 : 0.09)), speed: size * 0.22, life: 11, shapes: SHIP_WRECKAGE, colors, heat: 1, spread: size * 0.1, drift });
+            }
+            // A big hull's end sends a shock ring out across the line it was drawn along.
+            if (big) startRing(scratchHullPosition, size * 2.4, 1.6, FIRE, scratchHullQuaternion);
+            return false;
+        };
+
+        advanceRipRef.current = advanceRip;
+
         const unsubscribe = [
             world.events.on(GAME_EVENTS.EXPLOSION, ({ position, size, capital, color, ship }) => {
+                if (ship && isRipped(ship)) {
+                    rip(ship, size);
+                    return;
+                }
                 if (capital && ship) {
                     breakUp(ship, size);
                     return;
@@ -386,6 +481,7 @@ function Effects({ session, textures }) {
                 for (const light of lights.current) light.life = 0;
                 pending.current = [];
                 breakups.current = [];
+                rips.current = [];
                 sparks.clear();
                 fire.clear();
                 debris.clear();
@@ -438,6 +534,7 @@ function Effects({ session, textures }) {
         }
 
         if (breakups.current.length > 0) breakups.current = breakups.current.filter((state) => advanceBreakUpRef.current(state, dt));
+        if (rips.current.length > 0) rips.current = rips.current.filter((state) => advanceRipRef.current(state, dt));
 
         sparks.update(dt);
         fire.update(dt);
