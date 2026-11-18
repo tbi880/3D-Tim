@@ -105,6 +105,11 @@ export class World {
          * near stays where ordinary numbers can hold it. Nothing in play moves it.
          */
         this.skyTravel = new Vector3();
+        /**
+         * Stations a show marks as being taken or held (scene/CaptureMarksLayer.jsx): each
+         * `{ position, radius, progress, taken, color, label }`. Nothing in play uses it.
+         */
+        this.captureMarks = [];
     }
 
     // ---- Lifecycle ----------------------------------------------------------------------
@@ -130,6 +135,7 @@ export class World {
         this.singularity.size = 0;
         Object.assign(this.tide, { strain: 0, falling: 0, ripped: 0, flash: 0 });
         this.skyTravel.set(0, 0, 0);
+        this.captureMarks.length = 0;
     }
 
     /**

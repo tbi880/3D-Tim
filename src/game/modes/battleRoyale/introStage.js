@@ -1,9 +1,9 @@
-import { Vector3 } from 'three';
 import { BATTLE_ROYALE, PLAYER_FACTIONS, SIDE_COLORS, STAR_SYSTEM } from '../../config/battleRoyale.js';
 import { FACTION } from '../../config/gameConfig.js';
 import { SECTORS } from '../../config/sectors.js';
 import { SHIP_CLASSES } from '../../config/shipClasses.js';
 import { destroyShip } from '../../core/systems/damage.js';
+import { t } from '../../i18n/index.js';
 import { BR_REQUEST } from './battleRoyaleProtocol.js';
 import { Crossing, Exodus, GateVigil, INTRO_ACT, IntroClock, LastStand, introMoment } from './introShow.js';
 import { GATE_TAG, STATION_TAG, buildGate, gatePose, stationPose } from './station.js';
@@ -19,8 +19,6 @@ const SKIP_GUARD_SECONDS = 0.7;
 /** The side whose part the last acts show the player in when the host never said which is theirs. */
 const FALLBACK_SIDE = PLAYER_FACTIONS[0];
 
-const scratchStart = new Vector3();
-const scratchEnd = new Vector3();
 
 /**
  * The story before a battle royale on one device's stage (the choreography is introShow.js).
@@ -206,8 +204,9 @@ export class IntroStage {
     }
 
     /**
-     * Act three's stage: the whole system in one sky, a few stations down the road (the same
-     * hulls again and again: introShow.js `Crossing`) and the stargate off the last of them.
+     * Act three's stage: the whole system in one sky, a few stations to hang by the planets as
+     * they go by (the same hulls again and again: introShow.js `Crossing`) and the stargate by
+     * the last of them.
      */
     stageRoad() {
         const { client, session, timing } = this;
@@ -217,34 +216,40 @@ export class IntroStage {
         const show = new Crossing({
             timing: timing.road,
             planets: SECTORS[sectorId].backdrop.slice(0, STAR_SYSTEM.planets.length),
-            gateOffset: BATTLE_ROYALE.gate.offset,
-            claim: timing.claim,
+            stationSize: SHIP_CLASSES[BATTLE_ROYALE.station.classId].radius * 2,
+            gateSize: SHIP_CLASSES[BATTLE_ROYALE.gate.classId].radius * 2,
             charge: BATTLE_ROYALE.gate.charge,
         });
         const scenery = (classId, tag) => world.spawnShip(classId, { faction: FACTION.NEUTRAL, tags: [tag], invulnerable: true, targetable: false });
         const hulls = Array.from({ length: show.hulls }, () => scenery(BATTLE_ROYALE.station.classId, STATION_TAG));
         const gate = scenery(BATTLE_ROYALE.gate.classId, GATE_TAG);
-        gate.position.copy(show.gate);
-        gate.quaternion.copy(show.turned);
-        world.singularity.direction.copy(show.hole);
-        world.singularity.size = timing.road.holeSize;
-        return { show, eye: this.spawnEye(), hulls, color: SIDE_COLORS[this.ownSide()] };
+        // One mark for each hull: the ring round the station that hull is at the moment.
+        const marks = hulls.map((hull) => this.markAt(hull.position, timing.mark.radius));
+        return { show, eye: this.spawnEye(), hulls, gate, marks };
     }
 
     playRoad(elapsed) {
         const { world } = this.session;
-        const { show, eye, hulls, color } = this.stage;
+        const { show, eye, hulls, gate, marks } = this.stage;
         show.placeViewer(elapsed, eye.position, eye.quaternion);
         show.skyTravel(elapsed, world.skyTravel);
-        hulls.forEach((hull, index) => show.placeHull(index, elapsed, hull.position, hull.quaternion));
-        // (Nothing is simulated on a stage: the beams of a frame are whatever is put here.)
-        world.beams.length = 0;
-        show.stations.forEach((station, index) => {
-            const width = show.light(index, elapsed, scratchStart, scratchEnd);
-            if (width > 0) world.addBeam(scratchStart, scratchEnd, color, width, 'lance');
+        world.captureMarks.length = 0;
+        hulls.forEach((hull, slot) => {
+            const index = show.placeHull(slot, elapsed, hull.position, hull.quaternion);
+            const { progress, taken } = show.taking(index, elapsed);
+            // (The mark's place is the hull's own: it follows it.)
+            if (progress > 0) world.captureMarks.push(Object.assign(marks[slot], { progress, taken }));
         });
+        show.placeGate(elapsed, gate.position, gate.quaternion);
         show.field(elapsed, world.gateField);
+        show.holeDirection(elapsed, world.singularity.direction);
+        world.singularity.size = show.holeSize(elapsed);
         world.screenFade = show.fade(elapsed);
+    }
+
+    /** A ring at a station (`position`, `radius` metres), in the colour of the player's own side, with the word for a station that is taken. */
+    markAt(position, radius) {
+        return { position, radius, progress: 0, taken: 0, color: SIDE_COLORS[this.ownSide()], label: t('mp.intro.taken') };
     }
 
     /** Act four's stage: the stargate and its station again, the player's side on guard at the gate and the others coming at it. */
@@ -268,11 +273,12 @@ export class IntroStage {
             warp: timing.warp,
             holder: this.ownSide(),
             sides: PLAYER_FACTIONS,
-            claim: timing.claim,
             charge: BATTLE_ROYALE.gate.charge,
         });
         const ships = show.ships.map(({ classId, faction }) => world.spawnShip(classId, { faction, local: false }));
         world.singularity.direction.copy(show.hole);
+        // The station is the side's: its ring is whole round it for the whole act.
+        world.captureMarks.push(Object.assign(this.markAt(show.mark.position, show.mark.radius), { progress: 1, taken: 1 }));
         return { show, eye: this.spawnEye(), ships };
     }
 
@@ -290,8 +296,8 @@ export class IntroStage {
             // Past the eye and away.
             else if (gone) world.removeShip(ship);
         });
+        // (Nothing is simulated on a stage: the beams of a frame are whatever is put here.)
         world.beams.length = 0;
-        world.addBeam(show.light.start, show.light.end, SIDE_COLORS[show.holder], show.light.width, 'lance');
         show.shots(elapsed, (from, to) => {
             if (ships[from].alive && ships[to].alive) world.addBeam(ships[from].position, ships[to].position, SIDE_COLORS[ships[from].faction], this.timing.stand.fire.width, 'beam', ships[from], ships[to]);
         });

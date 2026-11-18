@@ -267,104 +267,181 @@ export class GateVigil {
 /** Metres per second the waiting fleets creep forward. */
 GateVigil.CREEP = 6;
 
+/** A point on the smooth curve from `from` to `to` (0..1 along it), leaving at slope `out` and arriving at slope `into`. */
+const hermite = (from, to, out, into, share) => {
+    const t2 = share * share;
+    const t3 = t2 * share;
+    return (2 * t3 - 3 * t2 + 1) * from + (t3 - 2 * t2 + share) * out + (-2 * t3 + 3 * t2) * to + (t3 - t2) * into;
+};
+
 /**
- * Act three: the road out. The eye crosses the whole system, from the innermost planet to the
- * last, in a straight line at a steady pace, looking the way it goes. The planets are sky
- * (`World.skyTravel` carries the eye past them); the station at each is a hull, level with the
- * eye at the moment its planet is, on the planet's side of the line. As the eye comes up to a
- * station the light of the player's side goes up on it: taken.
+ * Act three: the road out. The eye leaves the black hole and crosses the whole system, from the
+ * innermost planet to the last, in a straight line, looking half ahead and half at the planets
+ * that lie beside that line: each comes into the picture small, crosses it and falls behind.
+ * The eye hurries from planet to planet and slows right down by each - speeding up and slowing
+ * down gently, never turning.
  *
- * Only a few stations stand at any moment (`hulls`): one that has fallen well behind the eye
- * becomes one further down the road. The stargate stands off the last one.
+ * Only the sky moves (`World.skyTravel` carries the eye past the planets); the eye itself
+ * stays where it is. By each planet hangs its station - a hull placed on the line of sight to a
+ * point beside the planet, as near as makes it a good part of the planet's width, so it grows
+ * and passes with its planet - and round the station a ring fills in the colour of the
+ * player's side as the eye comes up to it, whole as the planet reaches the middle: taken.
+ *
+ * Only a few stations stand at any moment (`hulls`): one whose planet is behind the eye becomes
+ * one further down the road, far off and small still. The stargate hangs by the last one.
  */
 export class Crossing {
     /**
      * @param {object} options
      * @param {object} options.timing BATTLE_ROYALE.intro.road
-     * @param {{ direction: number[], distanceKm: number }[]} options.planets the planets in the sector's sky, innermost first
-     * @param {number[]} options.gateOffset where the stargate stands off its station, in the station's axes (BATTLE_ROYALE.gate.offset)
-     * @param {{ from: number[], to: number[], width: number }} options.claim the light on a held station (BATTLE_ROYALE.intro.claim)
+     * @param {{ direction: number[], distanceKm: number, radiusKm: number }[]} options.planets the planets in the sector's sky, innermost first
+     * @param {number} options.stationSize metres across a station (its model's width)
+     * @param {number} options.gateSize metres across the stargate
      * @param {{ asleep: number, lastStand: number }} options.charge BATTLE_ROYALE.gate.charge
      */
-    constructor({ timing, planets, gateOffset, claim, charge }) {
+    constructor({ timing, planets, stationSize, gateSize, charge }) {
         this.seconds = timing.seconds;
         this.timing = timing;
-        this.claim = claim;
         this.charge = charge;
         this.heading = new Vector3().fromArray(timing.heading).normalize();
-        this.view = lookRotation(this.heading, new Quaternion());
-        /** Unit direction of the black hole: behind. */
-        this.hole = new Vector3().fromArray(timing.hole).normalize();
+        this.look = new Vector3().fromArray(timing.look).normalize();
+        this.view = lookRotation(this.look, new Quaternion());
         const right = new Vector3(1, 0, 0).applyQuaternion(this.view);
         const up = new Vector3(0, 1, 0).applyQuaternion(this.view);
-        /** How a station is turned: its approach lane along the road, so the stargate at the last one is beyond it. */
-        this.turned = lookRotation(this.heading.clone().negate(), new Quaternion());
+        /** How a station is turned: the plane of its ring tipped towards the eye, so it is seen as a ring. */
+        const axis = up.clone().multiplyScalar(Math.cos(timing.station.tilt)).addScaledVector(this.look, -Math.sin(timing.station.tilt)).normalize();
+        this.turned = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), axis);
+        /** The stargate faces the eye: its ring is seen whole. */
+        this.gateTurned = lookRotation(this.look.clone().negate(), new Quaternion(), up);
+        /** Where the black hole is, in kilometres. */
+        this.holeAt = new Vector3().fromArray(timing.hole.at);
 
-        const [aside, above] = timing.station;
-        /** Each planet's station: the second the eye is level with it (and with the planet), and where it stands. */
-        this.stations = planets.map((planet) => {
+        const beside = ([x, y, z], radiusKm) => new Vector3(x, y, z).multiplyScalar(radiusKm);
+        /**
+         * Each planet: where it is (kilometres), how far along the road the eye is when it is in the
+         * middle of the picture, where its station hangs, and how many metres off the station's
+         * hull is put for every kilometre the station's place is from the eye.
+         */
+        this.planets = planets.map((planet, index) => {
             const place = new Vector3().fromArray(planet.direction).normalize().multiplyScalar(planet.distanceKm);
-            const passesAt = place.dot(this.heading) / timing.skySpeed;
-            const side = Math.sign(place.dot(right)) || 1;
-            const position = new Vector3().addScaledVector(this.heading, timing.speed * passesAt).addScaledVector(right, side * aside).addScaledVector(up, above);
-            return { passesAt, side, position };
+            // In the middle of the picture: neither left nor right of the line of sight.
+            const middle = place.dot(right) / this.heading.dot(right);
+            const off = place.clone().addScaledVector(this.heading, -middle).length();
+            return {
+                place, middle, off,
+                passesAt: timing.passes[index],
+                station: place.clone().add(beside(timing.station.offset, planet.radiusKm)),
+                reach: stationSize / (2 * timing.station.shown * planet.radiusKm),
+            };
         });
-        this.gate = new Vector3().fromArray(gateOffset).applyQuaternion(this.turned).add(this.stations.at(-1).position);
+        const last = this.planets.at(-1);
+        this.gateAt = last.place.clone().add(beside(timing.gate.offset, planets.at(-1).radiusKm));
+        /** The gate is put as near as shows it as wide as the station. */
+        this.gateReach = last.reach * gateSize / stationSize;
+
+        // The road as a run of legs: a gentle curve from the start to the first planet, a slow
+        // steady stretch past it (`linger` seconds, the planet in the middle of the picture half way
+        // through), a gentle curve to the next, and so on.
+        this.legs = [];
+        let from = { at: 0, along: 0, speed: timing.start };
+        const leg = (to) => {
+            this.legs.push({ from, to });
+            from = to;
+        };
+        for (const planet of this.planets) {
+            const speed = timing.slow * planet.off;
+            const half = timing.linger / 2;
+            leg({ at: planet.passesAt - half, along: planet.middle - speed * half, speed });
+            leg({ at: planet.passesAt + half, along: planet.middle + speed * half, speed });
+        }
     }
 
     /** How many station hulls the stage needs. */
     get hulls() {
-        return Math.min(this.timing.hulls, this.stations.length);
+        return Math.min(this.timing.hulls, this.planets.length);
     }
 
-    /** Where the eye is: on its way out, at a steady pace. */
+    /** Kilometres the eye has come along the road `elapsed` seconds in. */
+    travelled(elapsed) {
+        const time = Math.max(0, elapsed);
+        const leg = this.legs.find(({ to }) => time <= to.at);
+        if (!leg) {
+            // Past the last planet: on at the pace it was passed at.
+            const { to } = this.legs.at(-1);
+            return to.along + to.speed * (time - to.at);
+        }
+        const { from, to } = leg;
+        const span = to.at - from.at;
+        return hermite(from.along, to.along, from.speed * span, to.speed * span, (time - from.at) / span);
+    }
+
+    /** Where the eye is: it stays put, looking half ahead and half aside. */
     placeViewer(elapsed, position, quaternion) {
-        position.copy(this.heading).multiplyScalar(this.timing.speed * elapsed);
+        position.set(0, 0, 0);
         quaternion.copy(this.view);
     }
 
-    /** How far the eye has come across the system for the sky, beyond what it has flown here (metres; World `skyTravel`). */
+    /** How far the eye has come across the system, for the sky (metres; World `skyTravel`). */
     skyTravel(elapsed, out) {
-        return out.copy(this.heading).multiplyScalar((this.timing.skySpeed * 1000 - this.timing.speed) * elapsed);
+        return out.copy(this.heading).multiplyScalar(this.travelled(elapsed) * 1000);
     }
 
-    /** Metres a station is ahead of the eye along the road (below zero: behind). */
-    ahead(index, elapsed) {
-        return this.timing.speed * (this.stations[index].passesAt - elapsed);
+    /** From the eye to a place in the system (kilometres), written into `out`. */
+    toward(place, elapsed, out) {
+        return out.copy(place).addScaledVector(this.heading, -this.travelled(elapsed));
+    }
+
+    /** True once a planet is behind the eye's shoulder: out of the picture for good. */
+    passed(index, elapsed) {
+        return this.toward(this.planets[index].place, elapsed, scratch).dot(this.look) < 0;
     }
 
     /**
-     * Where one of the stage's station hulls stands: at the first planet of its turn that is not
-     * yet well behind the eye.
+     * Where one of the stage's station hulls stands: by the first planet of its turn that is not
+     * yet behind the eye.
      * @returns {number} which planet's station it is now (0 the innermost)
      */
     placeHull(hull, elapsed, position, quaternion) {
         const count = this.hulls;
         let index = hull;
-        while (index + count < this.stations.length && this.ahead(index, elapsed) < -this.timing.behind) index += count;
-        position.copy(this.stations[index].position);
+        while (index + count < this.planets.length && this.passed(index, elapsed)) index += count;
+        this.placeStation(index, elapsed, position);
         quaternion.copy(this.turned);
         return index;
     }
 
-    /** 0..1 how far the side's light has gone up on a planet's station. */
-    claimed(index, elapsed) {
-        const { before, seconds } = this.timing.claimed;
-        return smooth((elapsed - (this.stations[index].passesAt - before)) / seconds);
+    /** Where a planet's station hangs: on the line of sight to its place by the planet, near enough to be seen. */
+    placeStation(index, elapsed, position) {
+        const planet = this.planets[index];
+        this.toward(planet.station, elapsed, position);
+        return position.multiplyScalar(planet.reach);
+    }
+
+    /** Where the stargate hangs, by the last planet's station. */
+    placeGate(elapsed, position, quaternion) {
+        this.toward(this.gateAt, elapsed, position).multiplyScalar(this.gateReach);
+        quaternion.copy(this.gateTurned);
     }
 
     /**
-     * The light on a planet's station, if it is up and the station still stands on the stage:
-     * writes its two ends and returns how thick it is (metres; 0: nothing to draw).
+     * How the taking of a planet's station stands.
+     * @returns {{ progress: number, taken: number }} how far round its ring has filled (0..1), and how far
+     *   the word that it is taken has come up (0..1)
      */
-    light(index, elapsed, start, end) {
-        const lit = this.claimed(index, elapsed);
-        if (lit <= 0 || this.ahead(index, elapsed) < -this.timing.behind) return 0;
-        const { position } = this.stations[index];
-        start.fromArray(this.claim.from).applyQuaternion(this.turned).add(position);
-        // It grows out of the tower as it comes on.
-        end.fromArray(this.claim.to).applyQuaternion(this.turned).add(position).lerp(start, 1 - lit);
-        return this.claim.width * lit;
+    taking(index, elapsed) {
+        const { passesAt } = this.planets[index];
+        const lead = this.timing.taking;
+        return { progress: Math.min(1, Math.max(0, 1 - (passesAt - elapsed) / lead)), taken: smooth((elapsed - passesAt) / 0.25) };
+    }
+
+    /** Unit direction of the black hole from the eye, written into `out`: beside the eye as it sets out, then behind. */
+    holeDirection(elapsed, out) {
+        return this.toward(this.holeAt, elapsed, out).normalize();
+    }
+
+    /** 0..1 how much of the sky the black hole has: less and less as the eye leaves it behind. */
+    holeSize(elapsed) {
+        return this.timing.hole.size * this.holeAt.length() / this.toward(this.holeAt, elapsed, scratch).length();
     }
 
     /** How the stargate at the end of the road shows, written into `field` (World `gateField`): waking as the eye comes to it. */
@@ -392,8 +469,8 @@ const TURN_SECONDS = 0.5;
 
 /**
  * Act four: the last stand, and how a match is won. The eye is beyond the stargate, looking
- * back through it at the last station - held by the player's own side, whose light stands on
- * it - with the black hole in the sky behind. The side's ships guard the gate; the other sides
+ * back through it at the last station - held by the player's own side, whose ring is whole
+ * round it - with the black hole in the sky behind. The side's ships guard the gate; the other sides
  * come up at it from the station and are shot down, one after another. Then the countdown is
  * out: the gate opens in the holder's colour and its ships come through it, past the eye and
  * away, while the hole takes the sky. It ends in the streaks of a jump.
@@ -407,10 +484,9 @@ export class LastStand {
      * @param {number} options.warp seconds of jump streaks it ends in (BATTLE_ROYALE.intro.warp)
      * @param {string} options.holder the side that holds the station: the player's own
      * @param {string[]} options.sides every side of a match (PLAYER_FACTIONS); those that are not the holder come to take the gate
-     * @param {{ from: number[], to: number[], width: number }} options.claim the light on a held station (BATTLE_ROYALE.intro.claim)
      * @param {{ asleep: number }} options.charge BATTLE_ROYALE.gate.charge
      */
-    constructor({ gate, station, timing, warp, holder, sides, claim, charge }) {
+    constructor({ gate, station, timing, warp, holder, sides, charge }) {
         this.seconds = timing.seconds;
         this.timing = timing;
         this.streaks = warp;
@@ -428,12 +504,8 @@ export class LastStand {
         this.view = lookRotation(this.look, new Quaternion());
         /** Unit direction of the black hole: beyond the station, the way everybody came. */
         this.hole = inGateAxes(timing.hole).normalize();
-        /** The light on the station: its two ends, and how thick it is. */
-        this.light = {
-            start: new Vector3().fromArray(claim.from).applyQuaternion(station.quaternion).add(station.position),
-            end: new Vector3().fromArray(claim.to).applyQuaternion(station.quaternion).add(station.position),
-            width: claim.width,
-        };
+        /** Where the holder's ring hangs: over the station's tower. */
+        this.mark = { position: new Vector3().fromArray(timing.mark.at).applyQuaternion(station.quaternion).add(station.position), radius: timing.mark.radius };
 
         const viewRight = new Vector3(1, 0, 0).applyQuaternion(this.view);
         const viewUp = new Vector3(0, 1, 0).applyQuaternion(this.view);

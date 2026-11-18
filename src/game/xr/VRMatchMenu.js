@@ -241,7 +241,7 @@ function introduction(presenter, state, t) {
     if (isStoryShown(state)) {
         return { key: 'match:intro:show', title: '', lines: [], items: [{ label: t('mp.intro.skipVR'), select: () => presenter?.skipIntro() }], footer: '', place };
     }
-    const lines = [t('mp.intro.line4'), t('mp.intro.goal')];
+    const lines = [t('mp.intro.line3'), t('mp.intro.goal')];
     for (const side of rosterBySide(match)) {
         const count = side.players.length === 0 ? t('mp.intro.noPilots')
             : side.players.length === 1 ? t('mp.intro.onePilot') : t('mp.intro.pilots', { count: side.players.length });

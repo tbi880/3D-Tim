@@ -98,7 +98,7 @@ function MatchIntro({ match, intro, session }) {
         return (
             <div className="eod-cinematic eod-intro">
                 <h2 className="eod-cinematic-title">{t('mp.intro.title')}</h2>
-                <p className="eod-intro-line">{t('mp.intro.line4')}</p>
+                <p className="eod-intro-line">{t('mp.intro.line3')}</p>
                 <p className="eod-intro-line eod-intro-line--last">{t('mp.intro.goal')}</p>
                 <ol className="eod-intro-sides">
                     {rosterBySide(match).map((side) => (

@@ -68,8 +68,8 @@ test('the story is four acts that fill the introduction, with a line of words fo
 
     // What to do is said while it is shown: the stations on the road, the gate's at the last stand.
     assert.equal(INTRO.lines[INTRO.goalFrom], startOf(INTRO_ACT.ROAD), 'the first line of what to do comes up with the road');
-    assert.equal(INTRO.lines.length - INTRO.goalFrom, 3);
-    assert.equal(INTRO.lines[INTRO.goalFrom + 1], startOf(INTRO_ACT.STAND));
+    assert.equal(INTRO.lines.length - INTRO.goalFrom, 4, 'two lines on the road, two at the last stand');
+    assert.equal(INTRO.lines[INTRO.goalFrom + 2], startOf(INTRO_ACT.STAND));
     for (const locale of ['zh', 'en']) {
         const goal = translate(locale, 'mp.intro.goal');
         assert.ok(goal && !goal.startsWith('mp.'), 'and it is all in one line for whoever skipped the show');
@@ -247,114 +247,166 @@ test('act two: the gate sleeps and stirs once', () => {
 const ROAD_SKY = SECTORS[INTRO.road.sectorId];
 const PLANETS = STAR_SYSTEM.planets.length;
 
+const STATION_SIZE = SHIP_CLASSES[BATTLE_ROYALE.station.classId].radius * 2;
+
 function crossing() {
-    return new Crossing({
-        timing: INTRO.road, planets: ROAD_SKY.backdrop.slice(0, PLANETS), gateOffset: BATTLE_ROYALE.gate.offset,
-        claim: INTRO.claim, charge: BATTLE_ROYALE.gate.charge,
-    });
+    return new Crossing({ timing: INTRO.road, planets: ROAD_SKY.backdrop.slice(0, PLANETS), stationSize: STATION_SIZE, gateSize: SHIP_CLASSES.stargate.radius * 2, charge: BATTLE_ROYALE.gate.charge });
 }
 
-test('act three: the eye crosses the whole system in a straight line at a steady pace, past every planet in turn', () => {
+/** Degrees between the line of sight and a place `toward` the eye (a vector from the eye). */
+const offAxis = (show, toward) => (show.look.angleTo(toward) * 180) / Math.PI;
+
+test('act three: the eye leaves the black hole and crosses the whole system in a straight line, never turning, never going back', () => {
     const show = crossing();
     assert.ok(ROAD_SKY.backdrop.length >= PLANETS, 'the road\'s sky has every planet of the system in it');
-    assert.equal(show.stations.length, PLANETS);
+    assert.equal(show.planets.length, PLANETS);
+    assert.equal(INTRO.road.passes.length, PLANETS);
 
     const eye = new Vector3();
     const facing = new Quaternion();
     const first = new Quaternion();
     show.placeViewer(0, eye, first);
-    assert.ok(forwardOf(first).distanceTo(show.heading) < 1e-6, 'looking the way it goes');
+    assert.ok(forwardOf(first).distanceTo(show.look) < 1e-6);
+    const turned = (show.look.angleTo(show.heading) * 180) / Math.PI;
+    assert.ok(turned > 35 && turned < 75, `looking half ahead and half at the planets (${turned.toFixed(0)} degrees off the road)`);
+
     const travel = new Vector3();
-    let last = null;
-    for (let time = 0; time <= show.seconds + 1e-9; time += 0.25) {
+    let last = -1;
+    let lastSpeed = null;
+    let fastest = 0;
+    const step = 1 / 60;
+    for (let time = 0; time <= show.seconds + 1e-9; time += step) {
         show.placeViewer(time, eye, facing);
         assert.ok(facing.angleTo(first) < 1e-6, 'a view that turned by itself would sicken a pilot in a headset');
-        const sky = eye.clone().add(show.skyTravel(time, travel));
-        if (last) {
-            assert.ok(Math.abs(eye.distanceTo(last.eye) - INTRO.road.speed * 0.25) < 1e-3, 'never faster, never slower: no lurch');
-            assert.ok(Math.abs(sky.distanceTo(last.sky) / 1000 - INTRO.road.skySpeed * 0.25) < 1e-3);
-            assert.ok(sky.clone().sub(last.sky).normalize().distanceTo(show.heading) < 1e-9);
-        }
-        last = { eye: eye.clone(), sky };
+        assert.equal(eye.length(), 0, 'the eye itself stays where it is: only the sky goes by');
+        const along = show.travelled(time);
+        assert.ok(along > last, `always outwards (${time.toFixed(2)} s)`);
+        assert.ok(show.skyTravel(time, travel).distanceTo(show.heading.clone().multiplyScalar(along * 1000)) < 1e-3);
+        const speed = (along - Math.max(0, last)) / step;
+        // No lurch: the pace never changes by more than a part of itself from one frame to the next.
+        if (lastSpeed !== null && time > 2 * step) assert.ok(Math.abs(speed - lastSpeed) < 30_000, `a gentle change of pace at ${time.toFixed(2)} s (${Math.round(speed - lastSpeed)})`);
+        fastest = Math.max(fastest, speed);
+        lastSpeed = speed;
+        last = along;
     }
-    assert.ok(eye.length() < 200_000, 'what is near stays where ordinary numbers hold it');
 
-    // Each planet is level with the eye in its turn, off to one side, and big in the sky as it goes by.
-    const right = new Vector3(1, 0, 0).applyQuaternion(first);
-    const passes = show.stations.map((station) => station.passesAt);
-    assert.deepEqual(passes, [...passes].sort((a, b) => a - b), 'innermost first');
-    passes.slice(0, -1).forEach((at, index) => {
-        assert.ok(at > 0.4 && at < show.seconds, `planet ${index} goes by during the act (${at.toFixed(2)} s)`);
-        assert.ok(passes[index + 1] - at >= 0.4, 'one at a time');
-    });
-    assert.ok(passes.at(-1) > show.seconds && passes.at(-1) < show.seconds + 1, 'the act ends as the eye comes up to the last planet: the stargate\'s');
-    ROAD_SKY.backdrop.slice(0, PLANETS).forEach((body, index) => {
-        const place = new Vector3().fromArray(body.direction).normalize().multiplyScalar(body.distanceKm);
-        const aside = place.clone().addScaledVector(show.heading, -place.dot(show.heading)).length();
-        assert.ok(aside > body.radiusKm * 1.8, `planet ${index}: the eye does not graze it`);
-        assert.ok(aside < body.radiusKm * 3.2, 'and it fills a good part of the sky going by');
-        assert.equal(Math.sign(place.dot(right)), show.stations[index].side, 'its station is on its side of the road');
-        assert.ok(body.pictureSize > 0, 'its picture keeps one texture however fast it grows');
-    });
-    assert.notEqual(show.stations[0].side, show.stations[1].side, 'to left and right in turn');
+    // It sets out from beside the black hole, which is in the picture at first and then left behind.
+    const hole = new Vector3();
+    assert.ok(offAxis(show, show.holeDirection(0, hole)) < 15, 'the black hole is what the picture opens on');
+    assert.ok(Math.abs(show.holeSize(0) - INTRO.road.hole.size) < 1e-9);
+    assert.ok(offAxis(show, show.holeDirection(1.5, hole)) > 70, 'and it is soon behind the eye\'s shoulder');
+    assert.ok(show.holeSize(show.seconds) < show.holeSize(0) * 0.2, 'small with distance');
 
     assert.equal(show.fade(0), 1);
     assert.equal(show.fade(INTRO.road.cut + 0.05), 0);
     assert.equal(show.fade(show.seconds), 1);
-    assert.ok(forwardOf(first).dot(show.hole) < -0.9, 'the black hole is behind');
+    assert.ok(fastest > 100_000, 'and between planets it hurries');
 });
 
-test('act three: each planet\'s station goes by as its planet does, and the side\'s light goes up on it as the eye comes to it', () => {
+test('act three: every planet comes into the picture small, crosses it slowly in its turn, and is left behind', () => {
     const show = crossing();
-    const eye = new Vector3();
-    const facing = new Quaternion();
+    const toward = new Vector3();
+    const { linger, slow, passes } = INTRO.road;
+    assert.deepEqual([...passes], [...passes].sort((a, b) => a - b), 'innermost first');
+    passes.forEach((at, index) => {
+        if (index > 0) assert.ok(at - passes[index - 1] >= linger + 0.4, 'time to hurry on between two planets');
+    });
+    assert.ok(passes[0] >= 0.6 && passes.at(-1) + linger / 2 <= show.seconds, 'all of them within the act');
+
+    ROAD_SKY.backdrop.slice(0, PLANETS).forEach((body, index) => {
+        const planet = show.planets[index];
+        const at = passes[index];
+        const width = (time) => (2 * Math.asin(body.radiusKm / show.toward(planet.place, time, toward).length()) * 180) / Math.PI;
+
+        // In the middle of the picture at its moment, filling a good part of it - not all of it.
+        assert.ok(offAxis(show, show.toward(planet.place, at, toward)) < 6, `planet ${index} is in the middle of the picture at ${at} s`);
+        assert.ok(width(at) > 20 && width(at) < 50, `planet ${index} is ${width(at).toFixed(0)} degrees wide there`);
+        assert.ok(planet.off > body.radiusKm * 2.5, 'the eye does not graze it');
+        assert.ok(body.pictureSize > 0, 'its picture keeps one texture as it grows');
+
+        // Slowly, and steadily, while it is there.
+        const before = show.travelled(at - linger / 2);
+        const after = show.travelled(at + linger / 2);
+        assert.ok(Math.abs((after - before) / linger - slow * planet.off) < 1, 'at a crawl past it');
+        const drift = offAxis(show, show.toward(planet.place, at - linger / 2, toward)) + offAxis(show, show.toward(planet.place, at + linger / 2, toward));
+        assert.ok(drift > 3 && drift < 20, `it drifts ${drift.toFixed(1)} degrees across the middle meanwhile`);
+
+        // It did not spring up: before that it was in the picture already, smaller, and it grows as it comes.
+        const early = Math.max(0, at - 0.8);
+        assert.ok(offAxis(show, show.toward(planet.place, early, toward)) < 46, `planet ${index} is in the picture well before its moment`);
+        assert.ok(width(early) < width(at) * 0.75, 'smaller then');
+        for (let time = early; time < at; time += 0.05) assert.ok(width(time + 0.05) > width(time), 'growing all the way in');
+        assert.equal(show.passed(index, at), false);
+        if (index < PLANETS - 1) assert.equal(show.passed(index, passes[index + 1]), true, 'and behind the eye by the time the next one is in the middle');
+    });
+    // Never two planets in the middle together: each has its moment.
+    passes.forEach((at, index) => {
+        show.planets.forEach((other, otherIndex) => {
+            if (otherIndex !== index) assert.ok(offAxis(show, show.toward(other.place, at, toward)) > 25, `planet ${otherIndex} is out of planet ${index}'s way`);
+        });
+    });
+});
+
+test('act three: by each planet hangs its station, and a ring fills round it as the eye comes up - taken as the planet reaches the middle', () => {
+    const show = crossing();
     const position = new Vector3();
     const turned = new Quaternion();
-    const start = new Vector3();
-    const end = new Vector3();
+    const toward = new Vector3();
     assert.ok(show.hulls >= 2 && show.hulls < PLANETS, 'a few hulls serve every planet: six stations at once would be a lot to draw');
 
     const seen = new Set();
+    let widest = 0;
     for (let time = 0; time <= show.seconds; time += 1 / 60) {
-        show.placeViewer(time, eye, facing);
         const standing = new Set();
         for (let hull = 0; hull < show.hulls; hull++) {
             const index = show.placeHull(hull, time, position, turned);
             assert.equal(index % show.hulls, hull);
-            assert.ok(!standing.has(index), 'no two hulls are the same station');
             standing.add(index);
             seen.add(index);
-            assert.ok(position.distanceTo(show.stations[index].position) < 1e-9);
-            assert.ok(position.distanceTo(eye) > SHIP_CLASSES[BATTLE_ROYALE.station.classId].radius * 0.9 + 150, 'the eye flies past the station, not through it');
-            assert.ok(show.ahead(index, time) > -INTRO.road.behind - INTRO.road.speed / 60 - 1 || index + show.hulls >= PLANETS, 'one that is well behind has moved on down the road');
+            // It hangs by its planet: on the line of sight to a place just off the planet.
+            const planet = show.planets[index];
+            assert.ok(position.angleTo(show.toward(planet.station, time, toward)) < 1e-6);
+            const fromPlanet = (position.angleTo(show.toward(planet.place, time, toward)) * 180) / Math.PI;
+            const planetWidth = (2 * Math.asin(ROAD_SKY.backdrop[index].radiusKm / toward.length()) * 180) / Math.PI;
+            assert.ok(fromPlanet > planetWidth * 0.4 && fromPlanet < planetWidth * 1.2, 'beside it, not across its face and not adrift of it');
+            // And is a good part of the planet's width across - so it comes up out of the distance with its planet.
+            const width = (2 * Math.atan(STATION_SIZE / 2 / position.length()) * 180) / Math.PI;
+            assert.ok(Math.abs(width / planetWidth - INTRO.road.station.shown) < 0.08, `${(width / planetWidth).toFixed(2)} of the planet's width`);
+            assert.ok(position.length() > STATION_SIZE * 1.5, 'never on top of the eye');
+            if (!show.passed(index, time)) widest = Math.max(widest, width);
         }
-        // Whatever is coming up next always has its hull.
-        const next = show.stations.findIndex((station, index) => show.ahead(index, time) > 0);
-        if (next >= 0) assert.ok(standing.has(next), `the next station (${next}) is standing at ${time.toFixed(2)} s`);
-        // The light: only on a station that is standing.
-        show.stations.forEach((station, index) => {
-            const width = show.light(index, time, start, end);
-            if (width > 0) assert.ok(standing.has(index), 'a light without its station would hang in nothing');
+        // Every planet that is in the picture, or about to be taken, has its station.
+        show.planets.forEach((planet, index) => {
+            const { progress } = show.taking(index, time);
+            if (progress > 0 && !show.passed(index, time)) assert.ok(standing.has(index), `planet ${index}'s station stands while it is being taken (${time.toFixed(2)} s)`);
         });
     }
     assert.equal(seen.size, PLANETS, 'every planet\'s station is shown');
+    assert.ok(widest > 5 && widest < 25, `a station is ${widest.toFixed(0)} degrees wide at its nearest`);
+    // A hull that moves on down the road arrives there small: nothing springs up.
+    for (let hull = 0; hull + show.hulls < PLANETS; hull++) {
+        let time = 0;
+        while (show.placeHull(hull, time, position, turned) === hull) time += 1 / 60;
+        const width = (2 * Math.atan(STATION_SIZE / 2 / position.length()) * 180) / Math.PI;
+        assert.ok(width < 2.5, `the station of planet ${hull + show.hulls} is ${width.toFixed(1)} degrees wide when it first stands`);
+    }
 
-    show.stations.forEach((station, index) => {
-        const { before, seconds } = INTRO.road.claimed;
-        assert.equal(show.claimed(index, station.passesAt - before - 0.01), 0, 'dark while it is still ahead');
-        assert.equal(show.claimed(index, station.passesAt - before + seconds), 1, 'and taken as the eye reaches it');
-        if (station.passesAt - before + seconds > show.seconds) return;
-        const width = show.light(index, station.passesAt - before + seconds, start, end);
-        assert.equal(width, INTRO.claim.width);
-        assert.ok(start.distanceTo(end) > 8000, 'a pillar of light through its tower');
-        assert.ok(Math.abs(start.clone().sub(end).normalize().y) > 0.99, 'straight up');
+    show.planets.forEach((planet, index) => {
+        const at = INTRO.road.passes[index];
+        assert.deepEqual(show.taking(index, at - INTRO.road.taking - 0.01), { progress: 0, taken: 0 }, 'nothing while it is still far ahead');
+        const half = show.taking(index, at - INTRO.road.taking / 2);
+        assert.ok(Math.abs(half.progress - 0.5) < 1e-9 && half.taken === 0, 'the ring fills as the eye comes up');
+        assert.equal(show.taking(index, at).progress, 1, 'whole as the planet reaches the middle');
+        assert.equal(show.taking(index, at + 0.3).taken, 1, 'and then the word: taken');
     });
-    assert.ok(show.claimed(PLANETS - 2, show.seconds) === 1, 'every station on the road has been taken by the end');
 
-    // The stargate stands off the last station, further down the road, waking as the eye comes to it.
-    const fromStation = show.gate.clone().sub(show.stations.at(-1).position);
-    assert.ok(fromStation.dot(show.heading) > 0, 'beyond it');
-    assert.ok(Math.abs(fromStation.length() - new Vector3().fromArray(BATTLE_ROYALE.gate.offset).length()) < 1e-6, 'as far off it as in a match');
+    // The stargate hangs by the last planet's station, waking as the eye comes to it.
+    const gate = new Vector3();
+    show.placeGate(INTRO.road.passes.at(-1), gate, turned);
+    show.placeStation(PLANETS - 1, INTRO.road.passes.at(-1), position);
+    const apart = (gate.angleTo(position) * 180) / Math.PI;
+    assert.ok(apart > 4 && apart < 35, `the gate is ${apart.toFixed(0)} degrees from the station`);
+    assert.ok(forwardOf(turned).dot(show.look) < -0.99, 'its ring faces the eye');
     const field = { charge: 9, open: 9, shut: 9, pulse: 9, faction: DAWN };
     show.field(0, field);
     assert.deepEqual(field, { charge: BATTLE_ROYALE.gate.charge.asleep, open: 0, shut: 0, pulse: 0, faction: null });
@@ -367,7 +419,7 @@ function lastStand(holder = UMBRA) {
     const gate = gatePose(start, BATTLE_ROYALE.station, BATTLE_ROYALE.gate);
     const station = stationPose(start, BATTLE_ROYALE.station);
     const show = new LastStand({
-        gate, station, timing: INTRO.stand, warp: INTRO.warp, holder, sides: PLAYER_FACTIONS, claim: INTRO.claim, charge: BATTLE_ROYALE.gate.charge,
+        gate, station, timing: INTRO.stand, warp: INTRO.warp, holder, sides: PLAYER_FACTIONS, charge: BATTLE_ROYALE.gate.charge,
     });
     return { gate, station, show };
 }
@@ -390,9 +442,9 @@ test('act four: seen from beyond the stargate, without turning - the station the
         assert.ok(facing.angleTo(first) < 1e-6);
         assert.ok(eye.distanceTo(start) / show.seconds <= 60, 'it only creeps');
 
-        // The light on the station is the holder's: this is what "holding it" looks like.
-        assert.ok(show.light.start.distanceTo(station.position) < SHIP_CLASSES[BATTLE_ROYALE.station.classId].radius * 2);
-        assert.ok(show.light.start.distanceTo(show.light.end) > 8000);
+        // The holder's ring is round the station: this is what "holding it" looks like.
+        assert.ok(show.mark.position.distanceTo(station.position) < SHIP_CLASSES[BATTLE_ROYALE.station.classId].radius * 1.25, 'over the station');
+        assert.ok(look.angleTo(show.mark.position.clone().sub(eye)) < 0.45, 'and in the picture');
 
         const guards = show.ships.filter((ship) => ship.guard);
         const raiders = show.ships.filter((ship) => !ship.guard);
@@ -675,7 +727,7 @@ test('each device stages the first act for itself: the dying sun, the ships that
     match.run(INTRO.fall.straggler.torn * INTRO.fall.seconds - 1.5 + 0.2);
     for (const device of match.devices) {
         assert.equal(device.world.ships.some((ship) => ship.classId === INTRO.fall.straggler.classId), false, 'the straggler has been torn apart');
-        assert.equal(device.ui.matchIntro.line, 1);
+        assert.equal(device.ui.matchIntro.line, 0);
     }
     assert.equal(match.server.pilots.get('ann').guard.strikes, 0, 'none of this is the host\'s business');
 });
@@ -702,11 +754,12 @@ test('the second act cuts to the stargate: the station, the sleeping gate and th
     }
 });
 
-test('the third act is the road out: the whole system in one sky, stations going by, the side\'s light going up on them', () => {
+test('the third act is the road out: the whole system in one sky going by, stations by their planets, rings filling in the side\'s colour', () => {
     const match = createTestMatch(['host', 'ann'], { start: withIntro });
     const from = startOf(INTRO_ACT.ROAD);
-    match.run(from + 0.5);
+    match.run(from + INTRO.road.passes[0] - INTRO.road.taking / 2);
 
+    const sideOf = (device) => match.server.mode.contestants.get(device.id).faction;
     const before = new Map();
     for (const device of match.devices) {
         const { world, ui } = device;
@@ -717,20 +770,33 @@ test('the third act is the road out: the whole system in one sky, stations going
         assert.ok(world.findByTag(GATE_TAG), 'the stargate is at the end of the road');
         assert.equal(world.ships.length, INTRO.road.hulls + 1, 'nothing of the second act is left');
         assert.equal(world.player.alive, false);
-        assert.ok(world.skyTravel.length() > INTRO.road.skySpeed * 1000 * 0.2, 'the sky is going by');
-        assert.ok(world.player.position.length() < INTRO.road.speed * 1.5);
+        assert.equal(world.player.position.length(), 0);
+        assert.ok(world.skyTravel.length() > 1e6, 'the sky is going by');
         assert.ok(world.singularity.size > 0);
-        assert.ok(world.beams.length >= 1 && world.beams.length <= INTRO.road.hulls, 'the first stations are being taken');
+        // The first station is being taken: its ring is part filled, in the colour of this device's player's side, round its hull.
+        assert.equal(world.captureMarks.length, 1);
+        const [mark] = world.captureMarks;
+        assert.ok(mark.progress > 0.2 && mark.progress < 0.8, `${mark.progress}`);
+        assert.equal(mark.taken, 0);
+        assert.equal(mark.color, SIDE_COLORS[sideOf(device)]);
+        assert.equal(mark.radius, INTRO.mark.radius);
+        assert.ok(mark.label && !mark.label.startsWith('mp.'));
+        assert.ok(world.ships.some((ship) => ship.tags.has(STATION_TAG) && ship.position.distanceTo(mark.position) < 1e-6), 'the ring is round a station');
+        assert.equal(world.beams.length, 0);
         before.set(device.id, world.skyTravel.length());
     }
-    match.run(2.5);
+    match.run(INTRO.road.taking / 2 + 0.35);
     for (const device of match.devices) {
         const { world } = device;
-        assert.ok(world.skyTravel.length() > before.get(device.id) + INTRO.road.skySpeed * 1000 * 2);
-        assert.ok(world.beams.length >= 1 && world.beams.length <= INTRO.road.hulls, `${world.beams.length} lights: only on stations that still stand`);
-        const pilot = match.server.pilots.get(device.id);
-        const own = match.server.mode.contestants.get(pilot.id).faction;
-        assert.ok(world.beams.every((beam) => beam.color === SIDE_COLORS[own]), 'in the colour of the side this device\'s player flies for');
+        assert.ok(world.skyTravel.length() > before.get(device.id));
+        const first = world.captureMarks.find((mark) => mark.taken > 0);
+        assert.ok(first && first.progress === 1 && first.taken === 1, 'taken: the ring is whole and the word is up');
+    }
+    match.run(INTRO.road.passes.at(-1) - INTRO.road.passes[0]);
+    for (const device of match.devices) {
+        assert.ok(device.world.captureMarks.length >= 1 && device.world.captureMarks.length <= INTRO.road.hulls);
+        assert.ok(device.world.captureMarks.some((mark) => mark.taken > 0), 'the last station too');
+        assert.equal(device.ui.matchIntro.line, INTRO.goalFrom + 1);
     }
 });
 
@@ -752,7 +818,10 @@ test('the last act is the last stand: the player\'s side holds the gate\'s stati
         const fleets = world.ships.filter((ship) => !ship.tags.has(STATION_TAG) && !ship.tags.has(GATE_TAG));
         assert.ok(fleets.some((ship) => ship.faction === own));
         for (const faction of PLAYER_FACTIONS) assert.ok(fleets.some((ship) => ship.faction === faction), `${faction} is there`);
-        assert.ok(world.beams.some((beam) => beam.kind === 'lance' && beam.color === SIDE_COLORS[own]), 'its light is on the station');
+        assert.equal(world.captureMarks.length, 1, 'its ring is round the station, whole');
+        assert.deepEqual([world.captureMarks[0].progress, world.captureMarks[0].taken, world.captureMarks[0].color], [1, 1, SIDE_COLORS[own]]);
+        assert.ok(world.captureMarks[0].position.distanceTo(world.findByTag(STATION_TAG).position) < SHIP_CLASSES[BATTLE_ROYALE.station.classId].radius * 1.25);
+        assert.ok(world.beams.length > 0 && world.beams.every((beam) => beam.kind === 'beam'), 'and the firing has begun');
         assert.equal(world.warpFactor, 0);
     }
     match.run(INTRO.stand.raid.falls[1] * INTRO.stand.seconds - 0.6 + 0.2);
@@ -760,7 +829,7 @@ test('the last act is the last stand: the player\'s side holds the gate\'s stati
         const own = sideOf(device);
         const fleets = device.world.ships.filter((ship) => !ship.tags.has(STATION_TAG) && !ship.tags.has(GATE_TAG));
         assert.ok(fleets.length > 0 && fleets.every((ship) => ship.faction === own), 'everybody who came at the gate has been shot down');
-        assert.equal(device.world.beams.length, 1, 'and the firing has stopped');
+        assert.equal(device.world.beams.length, 0, 'and the firing has stopped');
         assert.equal(device.ui.matchIntro.line, INTRO.lines.length - 1);
     }
 
@@ -802,6 +871,7 @@ test('when the host lets the ships in, every device drops the story in the same 
         assert.equal(device.world.ships.filter((ship) => ship.classId === BATTLE_ROYALE.station.classId).length, 1, 'the place is the host\'s: nothing of the stage is left in it');
         assert.equal(device.world.singularity.size, 0);
         assert.equal(device.world.skyTravel.length(), 0, 'and the sky is this planet\'s, standing still');
+        assert.equal(device.world.captureMarks.length, 0, 'with no ring round anything');
         assert.equal(presenterOf(device).intro, null);
     }
     assert.deepEqual(warps, ['spool', 'arrive'], 'out of the story\'s jump into the system');

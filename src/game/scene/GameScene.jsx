@@ -5,6 +5,7 @@ import { SuspenseGate, createSuspenseGate } from '../../utils/createSuspenseGate
 import { useGameStore, useT } from '../state/gameStore.js';
 import AsteroidField from './AsteroidField.jsx';
 import BeamsLayer from './BeamsLayer.jsx';
+import CaptureMarksLayer from './CaptureMarksLayer.jsx';
 import ExplosionsLayer from './ExplosionsLayer.jsx';
 import GameLoop from './GameLoop.jsx';
 import HudCanvasBridge from './HudCanvasBridge.jsx';
@@ -72,6 +73,7 @@ export default function GameScene({ game, markerCanvasRef, radarCanvasRef }) {
                 <ExplosionsLayer session={session} />
                 <RepairWavesLayer session={session} />
                 <WarpArrivalsLayer session={session} />
+                <CaptureMarksLayer session={session} />
                 <SpaceDust session={session} />
                 <HudCanvasBridge game={game} markerCanvasRef={markerCanvasRef} radarCanvasRef={radarCanvasRef} />
                 {!vrActive && <PostEffects session={session} />}

@@ -31,7 +31,7 @@ export const STAR_SYSTEM = Object.freeze({
  * nothing to stop one pirate shooting another (core/systems/damage.js `mayAttack`).
  */
 export const PLAYER_FACTIONS = Object.freeze([FACTION.DAWN, FACTION.UMBRA, FACTION.PIRATE]);
-/** The colour each side's light has in the world: the stargate's field when the side holds it, the light on a station it holds. */
+/** The colour each side's light has in the world: the stargate's field when the side holds it, the ring round a station it takes or holds. */
 export const SIDE_COLORS = Object.freeze({ [FACTION.DAWN]: '#4fc3ff', [FACTION.UMBRA]: '#c45cff', [FACTION.PIRATE]: '#ffae42' });
 /**
  * Seats in a full match, by side: ten players, four Federation, four Umbra, two pirates. A
@@ -84,16 +84,17 @@ export const BATTLE_ROYALE = Object.freeze({
      */
     intro: Object.freeze({
         seconds: 20,
-        lines: Object.freeze([0, 3, 6, 8.2, 10.5, 14.5, 17.3]),
-        goalFrom: 4,
-        sides: 6,
+        lines: Object.freeze([0, 3, 5.5, 8.5, 11.7, 15, 17.4]),
+        goalFrom: 3,
+        sides: 5,
         warp: 1.3,
         /**
-         * The light that stands on a station a side holds, in the acts that show what to do: a
-         * pillar through its tower (`from` to `to` in the station's own axes, `width` metres
-         * thick), in the side's colour (SIDE_COLORS).
+         * How a station being taken, and a station held, show in the acts that say what to do
+         * (scene/CaptureMarksLayer.jsx): a ring round the station, `radius` metres across the
+         * middle of it, that fills in the side's colour (SIDE_COLORS) while the station is being
+         * taken and is whole once it is, with the word for it ('mp.intro.taken') under it.
          */
-        claim: Object.freeze({ from: Object.freeze([0, -4300, 2250]), to: Object.freeze([0, 7600, 2250]), width: 110 }),
+        mark: Object.freeze({ radius: 3700 }),
         /**
          * Act one, the dying sun (`sectorId`'s sky: the black hole stands in `hole`'s direction):
          * seen from `seat` (the sector's own axes), drifting towards the hole at `drift` metres a
@@ -101,7 +102,7 @@ export const BATTLE_ROYALE = Object.freeze({
          * the `straggler` hangs far ahead, engines burning, falling in all the same, and is torn apart.
          */
         fall: Object.freeze({
-            seconds: 6,
+            seconds: 5,
             sectorId: 'collapse',
             hole: Object.freeze([-0.25, 0.14, -1]),
             seat: Object.freeze([120, 40, 700]),
@@ -125,7 +126,7 @@ export const BATTLE_ROYALE = Object.freeze({
              * the line of sight), how hard it is dragged in (m/s2), the seconds it is drawn out before
              * it bursts, and the share of `seconds` at which it does.
              */
-            straggler: Object.freeze({ classId: 'harrier', faction: FACTION.DAWN, from: Object.freeze([-360, 150, 800]), pull: 40, stretch: 1.8, torn: 0.56 }),
+            straggler: Object.freeze({ classId: 'harrier', faction: FACTION.DAWN, from: Object.freeze([-360, 150, 800]), pull: 40, stretch: 1.8, torn: 0.48 }),
             /** Seconds the picture takes to come up, and to go dark before the next act. */
             cut: 0.7,
             dark: 0.5,
@@ -136,7 +137,7 @@ export const BATTLE_ROYALE = Object.freeze({
          * them. Places are in the gate's axes, [sideways, above, back down the approach] in metres.
          */
         gate: Object.freeze({
-            seconds: 4.5,
+            seconds: 3.5,
             seat: Object.freeze([120, -200, 3900]),
             /** Metres per second the eye closes on the gate. */
             drift: 35,
@@ -149,7 +150,7 @@ export const BATTLE_ROYALE = Object.freeze({
             /** How far each fleet's noses are turned from the gate towards the road between them (radians). */
             inward: 0.5,
             /** The gate stirs in its sleep as the story comes to it: the share of `seconds` at which it flickers, and how strongly. */
-            stir: Object.freeze({ at: 0.3, charge: 0.4, seconds: 1.6 }),
+            stir: Object.freeze({ at: 0.28, charge: 0.4, seconds: 1.4 }),
             /** The black hole, a long way off still, back the way everybody will come (the gate's axes), and how much of the sky it has. */
             hole: Object.freeze([-0.18, 0.1, -1]),
             holeSize: 0.02,
@@ -158,48 +159,60 @@ export const BATTLE_ROYALE = Object.freeze({
             dark: 0.4,
         }),
         /**
-         * Act three, the road out: the eye crosses the whole system in one go, from the innermost
-         * planet to the last, flying straight along `heading` (the axes of `sectorId`, whose sky has
-         * the planets in a row) and looking the way it goes. Each planet goes by with its station,
-         * and on each station the light of the player's own side goes up as the eye reaches it:
-         * every one of them is worth taking.
+         * Act three, the road out: the eye leaves the black hole and crosses the whole system,
+         * from the innermost planet to the last, flying straight along `heading` (the axes of
+         * `sectorId`, whose sky has the planets in a row beside that line) and looking along `look`
+         * - half ahead, half at the planets - so each planet comes into the picture small, crosses
+         * it and is left behind. The eye hurries between planets and slows right down by each:
+         * `passes` are the seconds at which each planet is in the middle of the picture, and for
+         * `linger` seconds round each the eye covers only `slow` of the planet's distance a second;
+         * it starts at `start` kilometres a second. (Only the sky moves - World `skyTravel` - the eye stays where it is.)
          *
-         * The planets are sky, and go by at `skySpeed` kilometres a second; the stations are hulls,
-         * and go by at `speed` metres a second, each level with the eye at the moment its planet is.
+         * By each planet hangs its station, and round the station a ring fills in the colour of the
+         * player's own side as the eye comes up to it (`taking` seconds), and is whole, with the
+         * word for it, as the planet reaches the middle: taken (`mark`, above). Every one is worth taking.
          */
         road: Object.freeze({
-            seconds: 4,
+            seconds: 6.5,
             sectorId: 'helion',
             heading: Object.freeze([0, 0, -1]),
-            skySpeed: 100_000,
-            speed: 20_000,
-            /** Where a station stands as the eye goes by it: metres to the side its planet is on, and above the eye's line. */
-            station: Object.freeze([4300, 150]),
-            /** Most stations there are at once (one that is `behind` metres behind the eye becomes one further down the road). */
+            look: Object.freeze([0.669, -0.02, -0.743]),
+            passes: Object.freeze([0.9, 1.9, 2.9, 3.9, 4.95, 6]),
+            slow: 0.5,
+            linger: 0.45,
+            start: 5000,
+            taking: 0.6,
+            /**
+             * A planet's station is drawn by the planet, though no station is that big: `offset` from the
+             * planet's middle in the planet's own radii (the sector's axes), `shown` of the planet's
+             * width across, its ring tipped `tilt` towards the eye. Most stations there are at once
+             * (`hulls`: one whose planet is behind the eye becomes one further down the road).
+             */
+            station: Object.freeze({ offset: Object.freeze([-0.7, 1.45, 0.2]), shown: 0.4, tilt: 0.6 }),
             hulls: 3,
-            behind: 4500,
-            /** The side's light goes up on a station this many seconds before the eye is level with it, and takes this long to. */
-            claimed: Object.freeze({ before: 1, seconds: 0.35 }),
-            /** The black hole, behind (the sector's axes), and how much of the sky it has. */
-            hole: Object.freeze([0.12, 0.06, 1]),
-            holeSize: 0.05,
+            /** The stargate, by the last planet (and drawn as big as its station): `offset` like the station's. */
+            gate: Object.freeze({ offset: Object.freeze([-1.5, 0.35, -1.35]) }),
+            /** The black hole the eye starts beside: where it is (kilometres, the sector's axes), and how much of the sky it has at the start. */
+            hole: Object.freeze({ at: Object.freeze([30_000, 3_000, -30_000]), size: 0.13 }),
             /** Seconds the picture takes to come up, and to go dark before the next act. */
             cut: 0.4,
             dark: 0.35,
         }),
         /**
          * Act four, the last stand: how a match is won. Seen from beyond the stargate, looking back
-         * through its ring at the last station - which the player's own side holds (its light is on
-         * it) - and at the black hole in the sky behind. The other sides come up at the gate and are shot
+         * through its ring at the last station - which the player's own side holds (its ring is
+         * whole round it: `mark`, above) - and at the black hole in the sky behind. The other sides come up at the gate and are shot
          * down; then the countdown is out: the gate opens for the side that holds the station, and
          * its ships come through it, past the eye and away, as the hole takes the sky.
          * Places are in the gate's axes, [sideways, above, back down the approach] in metres
          * (`back` below zero is beyond the gate); times are shares of `seconds`.
          */
         stand: Object.freeze({
-            seconds: 5.5,
+            seconds: 5,
             seat: Object.freeze([300, 150, -1900]),
             lookAt: Object.freeze([0, -900, 3000]),
+            /** The holder's ring at the station: over its tower (`at`, the station's own axes), `radius` metres. */
+            mark: Object.freeze({ at: Object.freeze([0, 2500, 2200]), radius: 950 }),
             /** Metres per second the eye backs away from the gate. */
             drift: 30,
             /** The ships of whichever side holds the station ([class, count], biggest first), in front of the gate; `spread` is the box they are scattered in. */
