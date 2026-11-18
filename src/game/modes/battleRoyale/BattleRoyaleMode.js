@@ -103,7 +103,7 @@ class Place {
  * into the pirates: PEOPLE_AS_PIRATES); every planet has
  * a station, guarded by the Federation's or the Umbra's computer-flown garrison or fought
  * over by both. A side takes a planet by docking a ship at its station - and loses it the
- * same way. A pilot who is shot down comes back, after a wait that grows each time, at a
+ * same way; a station's dock holds one ship at a time. A pilot who is shot down comes back, after a wait that grows each time, at a
  * station their side holds - and may watch a comrade fly meanwhile; taking a planet brings
  * every one of the side's fallen back. A side whose pilots are all down at once is out.
  * The collapse spares nobody: holding a planet's station does not keep its pull off, and once
@@ -377,7 +377,8 @@ export class BattleRoyaleMode {
                 contestant.seenDamageAt = pilot.ship.lastDamagedAt;
                 if (saved.jump && planetId(saved.jump.to)) contestant.jump = { to: saved.jump.to, left: Math.max(0, seconds(saved.jump.left)), overdrive: Boolean(saved.jump.overdrive) };
                 const dockedAt = this.places.get(planetId(saved.dock?.place));
-                if (dockedAt && dockedAt.zone === pilot.zone) {
+                // (A dock holds one ship: a checkpoint that says otherwise gives it to the first.)
+                if (dockedAt && dockedAt.zone === pilot.zone && !this.occupantOf(dockedAt)) {
                     contestant.dock = { place: dockedAt, left: Math.max(0, seconds(saved.dock.left)), seconds: Math.max(1, seconds(saved.dock.seconds, 1)) };
                     pilot.helmHeld = true;
                 }
@@ -723,6 +724,20 @@ export class BattleRoyaleMode {
         if (here.status === PLANET_STATUS.SWALLOWED) return DOCK_REFUSAL.SWALLOWED;
         if (here.owner === contestant.faction) return DOCK_REFUSAL.HELD;
         if (!here.station.inRange(ship.position)) return DOCK_REFUSAL.TOO_FAR;
+        // One ship at a time: whoever clamped on first has the dock until they let go, are shot down, or leave.
+        if (this.occupantOf(here)) return DOCK_REFUSAL.OCCUPIED;
+        return null;
+    }
+
+    /**
+     * The contestant whose ship is clamped on to a planet's station, or null while its dock is
+     * free. There is never more than one: the host takes requests one after another, so of two
+     * pilots who ask in the same moment the first is docked and the second is refused.
+     */
+    occupantOf(place) {
+        for (const contestant of this.contestants.values()) {
+            if (contestant.dock?.place === place) return contestant;
+        }
         return null;
     }
 
@@ -788,10 +803,9 @@ export class BattleRoyaleMode {
     capture(place, faction) {
         const former = place.owner;
         place.owner = faction;
-        // The station has changed hands: every clamp lets go, the winners' and the too-late alike.
-        for (const contestant of this.contestants.values()) {
-            if (contestant.dock?.place === place) this.undock(contestant, contestant.faction === faction ? null : DOCK_END.TAKEN);
-        }
+        // The station has changed hands: the clamps let go, and the dock is free for the next ship.
+        const occupant = this.occupantOf(place);
+        if (occupant) this.undock(occupant);
         place.zone.share(WORLD_EVENT.MODE, BR_EVENT.CAPTURED, { planet: place.planet.id, faction });
         if (former) this.tellSide(former, BR_EVENT.STATION_LOST, { planet: place.planet.id, faction });
 
@@ -852,11 +866,7 @@ export class BattleRoyaleMode {
      * at its own station, so any ship docked at a held one is taking it.)
      */
     beingTaken(place) {
-        if (!place.owner) return false;
-        for (const contestant of this.contestants.values()) {
-            if (contestant.dock?.place === place) return true;
-        }
-        return false;
+        return Boolean(place.owner) && this.occupantOf(place) !== null;
     }
 
     /**
@@ -1515,11 +1525,20 @@ export class BattleRoyaleMode {
     /** The station where a contestant is, as their HUD shows it: can they clamp on, and how far along they are. */
     describeDock(you, here) {
         if (!here || !you.alive) return null;
+        const refusal = you.dock ? null : this.dockRefusal(you);
         return {
-            ready: !you.dock && this.dockRefusal(you) === null,
+            ready: !you.dock && refusal === null,
             left: you.dock ? Math.max(0, you.dock.left) : null,
             seconds: you.dock ? you.dock.seconds : this.dockSeconds(here),
+            // In the mouth of the dock, and only kept out by the ship that is clamped on already.
+            busy: refusal === DOCK_REFUSAL.OCCUPIED ? this.describeOccupant(here) : null,
         };
+    }
+
+    /** Whose ship is clamped on to a planet's station: { faction, name }, or null while its dock is free. */
+    describeOccupant(place) {
+        const occupant = this.occupantOf(place);
+        return occupant ? { faction: occupant.faction, name: occupant.pilot.name } : null;
     }
 
     /**
@@ -1553,7 +1572,6 @@ export class BattleRoyaleMode {
         for (const ship of place.zone.world.ships) {
             if (ship.alive && ship.faction in forces) forces[ship.faction] += 1;
         }
-        const docked = [...this.contestants.values()].find((contestant) => contestant.dock?.place === place);
-        return { ...description, owner: place.owner, forces, docking: docked?.faction ?? null };
+        return { ...description, owner: place.owner, forces, docking: this.occupantOf(place)?.faction ?? null };
     }
 }

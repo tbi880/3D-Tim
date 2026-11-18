@@ -355,6 +355,9 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
             drawShadowedText(ctx, `${t('mp.dock.progress', { seconds: Math.ceil(you.dock.left) })} · ${t('mp.vr.undockHint')}`, centre, height / 2 + 40, '#ffb648');
         } else if (you.alive && you.dock?.ready) {
             drawShadowedText(ctx, `${t('mp.dock.prompt', { seconds: you.dock.seconds })} · ${t('mp.vr.dockHint')}`, centre, height / 2 + 40, '#ffb648');
+        } else if (you.alive && you.dock?.busy) {
+            // In the mouth of a dock another ship is clamped on to: one at a time.
+            drawShadowedText(ctx, t('mp.vr.dockBusy', { name: you.dock.busy.name }), centre, height / 2 + 40, '#9fb4c8');
         } else if (you.alive && (you.points > 0 || you.summons > 0 || you.picks > 0)) {
             const gear = you.picks > 0 ? ` · ${t('mp.vr.gear')} ${you.picks}` : '';
             drawShadowedText(ctx, `${t('mp.vr.spend', { points: you.points, summons: you.summons })}${gear} · ${t('mp.vr.mapHint')}`, centre, height / 2 + 40, '#ffb648');

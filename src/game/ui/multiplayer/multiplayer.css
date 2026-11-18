@@ -109,6 +109,9 @@
 .eod-match-dock-bar { width: 100%; height: 8px; background: rgba(4, 12, 22, 0.8); border: 1px solid var(--eod-border); }
 .eod-match-dock-bar i { display: block; height: 100%; background: var(--eod-amber); transition: width 0.25s linear; }
 /* A comrade's docking, watched: nothing to press, in the watching colour. */
+/* Another ship is clamped on: nothing to press until the dock is free. */
+.eod-match-dock--busy { pointer-events: none; border-color: var(--eod-border); }
+.eod-match-dock--busy strong { color: #9fb4c8; }
 .eod-match-dock--watched { pointer-events: none; border-color: var(--eod-cyan); }
 .eod-match-dock--watched strong { color: var(--eod-cyan); }
 .eod-match-dock--watched .eod-match-dock-bar i { background: var(--eod-cyan); }

@@ -9,7 +9,7 @@ import { createRng, forwardOf } from '../../src/game/core/math.js';
 import { drainShip } from '../../src/game/core/systems/damage.js';
 import { World } from '../../src/game/core/World.js';
 import { LOYALTY, LoyaltyRecord, dealFactions, dealSides } from '../../src/game/modes/battleRoyale/allegiance.js';
-import { isBattle, jumpChoice, jumpStatusText, rankPlayers, rankWinners, sanitizeBattleRoyaleState, upgradesText, watchedPilot } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
+import { dockBusyText, isBattle, jumpChoice, jumpStatusText, rankPlayers, rankWinners, sanitizeBattleRoyaleState, upgradesText, watchedPilot } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
 import { CollapseClock, PLANET_STATUS } from '../../src/game/modes/battleRoyale/collapse.js';
 import { EQUIPMENT, EQUIPMENT_ORDER, Inventory, isEquipment } from '../../src/game/modes/battleRoyale/equipment.js';
 import { planGarrisons, stationGarrison } from '../../src/game/modes/battleRoyale/garrisons.js';
@@ -357,7 +357,7 @@ test('a well-formed state comes through unchanged in substance', () => {
     assert.deepEqual(clean.planets[0].forces, { dawn: 4, umbra: 0, pirate: 1 });
     assert.deepEqual([clean.planets[0].known, clean.planets[0].beacon, clean.planets[0].owner, clean.planets[0].docking], [true, true, 'umbra', 'pirate']);
     assert.equal(clean.you.jump.reach, 2);
-    assert.deepEqual(clean.you.dock, { ready: false, left: 6.5, seconds: 15 });
+    assert.deepEqual(clean.you.dock, { ready: false, left: 6.5, seconds: 15, busy: null });
     assert.equal(clean.you.picks, 1);
     assert.deepEqual(clean.you.equipment, { beacon: 2, gravityShield: 0, emergencyShield: 0, overdrive: 1 }, 'every piece is present');
     assert.deepEqual(clean.you.effects, { gravityShield: 12, emergencyShield: 0 });
@@ -375,6 +375,24 @@ const watchingState = () => {
     state.players.push({ id: 'b', name: 'Bo', classId: 'swift', bot: true, faction: 'umbra', alive: true, score: 300, kills: 2, deaths: 1 });
     return state;
 };
+
+test('a dock another ship is in comes through with whose it is - and reads differently for a comrade\'s and another side\'s', () => {
+    const state = goodState();
+    state.you.dock = { ready: false, left: null, seconds: 10, busy: { faction: 'umbra', name: 'B'.repeat(90), ship: 'swift' } };
+    const { dock } = sanitizeBattleRoyaleState(state).you;
+    assert.deepEqual(dock, { ready: false, left: null, seconds: 10, busy: { faction: 'umbra', name: 'B'.repeat(40) } });
+
+    for (const [busy, why] of [[null, 'nobody'], [{ name: 'Bo' }, 'no side, nobody'], ['Bo', 'not a pilot']]) {
+        state.you.dock.busy = busy;
+        assert.equal(sanitizeBattleRoyaleState(state).you.dock.busy, null, why);
+    }
+    state.you.dock.busy = { faction: 'pirate', name: 7 };
+    assert.deepEqual(sanitizeBattleRoyaleState(state).you.dock.busy, { faction: 'pirate', name: '7' });
+
+    const t = (key, params) => (params ? `${key}(${Object.values(params).join(',')})` : key);
+    assert.equal(dockBusyText(t, { faction: 'dawn', name: 'Cy' }, 'dawn'), 'mp.dock.busyAlly(Cy,mp.faction.dawn)');
+    assert.equal(dockBusyText(t, { faction: 'umbra', name: 'Bo' }, 'dawn'), 'mp.dock.busyEnemy(Bo,mp.faction.umbra)');
+});
 
 test('the pilot watched comes through with where they are, their drive, docking, refits and gear', () => {
     const clean = sanitizeBattleRoyaleState(watchingState());
@@ -459,7 +477,7 @@ test('odd values are replaced by safe ones, never passed on', () => {
     raw.you.watching = { id: 'b' };
     raw.you.team = [{ id: 7, name: 'n'.repeat(500), planet: 'pluto', alive: 'yes', hull: 900, shield: -4, wait: 5 }, null, 'x'];
     raw.out = ['pirate', 'gods', 'pirate'];
-    raw.you.dock = { ready: 'yes', left: -2, seconds: 'soon' };
+    raw.you.dock = { ready: 'yes', left: -2, seconds: 'soon', busy: { faction: 'everyone', name: 'x' } };
     raw.you.picks = -1;
     raw.you.equipment = { beacon: 'all', nuke: 5, overdrive: 2.9 };
     raw.you.effects = null;
@@ -490,7 +508,7 @@ test('odd values are replaced by safe ones, never passed on', () => {
     assert.deepEqual(clean.you.team, [{ id: '7', name: 'n'.repeat(40), classId: '', bot: false, planet: null, alive: true, hull: 100, shield: 0, docking: false, wait: null }],
         'teammates that are not objects are dropped; numbers are kept to percent');
     assert.deepEqual(clean.out, ['pirate']);
-    assert.deepEqual(clean.you.dock, { ready: true, left: 0, seconds: 1 });
+    assert.deepEqual(clean.you.dock, { ready: true, left: 0, seconds: 1, busy: null }, 'a dock taken by nobody one can name is not taken');
     assert.equal(clean.you.picks, 0);
     assert.deepEqual(clean.you.equipment, { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 2 });
     assert.deepEqual(clean.you.effects, { gravityShield: 0, emergencyShield: 0 });

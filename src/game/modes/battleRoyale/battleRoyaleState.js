@@ -33,8 +33,10 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *     jump: { cooldown, to, spool, trapped, reach },   seconds until the drive is charged; the jump in progress;
  *                         stuck on a swallowed planet; orbits the next jump can cross (jumpChoice says what
  *                         a jump to a planet would be)
- *     dock,               the station where they are: { ready, left, seconds } - can they clamp on; seconds
- *                         left of a docking in progress (else null) out of `seconds`; null while they have no ship
+ *     dock,               the station where they are: { ready, left, seconds, busy } - can they clamp on; seconds
+ *                         left of a docking in progress (else null) out of `seconds`; `busy`: { faction, name } of
+ *                         the pilot whose ship is in the dock while that alone keeps them out of it (a dock holds
+ *                         one ship at a time), else null; null while they have no ship
  *     picks,              pieces of equipment they may still choose
  *     equipment,          { item: count } they carry (equipment.js)
  *     effects,            { gravityShield, emergencyShield }: seconds each is still on (0: off)
@@ -102,6 +104,12 @@ const cleanJump = (raw) => ({
 const cleanEquipment = (raw) => Object.fromEntries(EQUIPMENT_ORDER.map((item) => [item, count(raw?.[item])]));
 const cleanEffects = (raw) => ({ gravityShield: count(raw?.gravityShield), emergencyShield: count(raw?.emergencyShield) });
 
+/** The pilot whose ship is clamped on to a station (`you.dock.busy`): { faction, name }, or null. */
+function cleanOccupant(raw) {
+    if (!raw || typeof raw !== 'object' || !sideOrNull(raw.faction)) return null;
+    return { faction: raw.faction, name: String(raw.name ?? '').slice(0, 40) };
+}
+
 /** The pilot a player who is down watches (`you.watched`), or null. */
 function cleanWatched(raw) {
     if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
@@ -142,7 +150,7 @@ function cleanYou(raw) {
         loyalty: oneOf(Object.values(LOYALTY), raw.loyalty, LOYALTY.TRUSTED),
         jump: cleanJump(raw.jump),
         dock: raw.dock && typeof raw.dock === 'object'
-            ? { ready: Boolean(raw.dock.ready), left: seconds(raw.dock.left), seconds: Math.max(1, seconds(raw.dock.seconds) ?? 1) }
+            ? { ready: Boolean(raw.dock.ready), left: seconds(raw.dock.left), seconds: Math.max(1, seconds(raw.dock.seconds) ?? 1), busy: cleanOccupant(raw.dock.busy) }
             : null,
         picks: count(raw.picks),
         equipment: cleanEquipment(raw.equipment),
@@ -268,6 +276,15 @@ export function jumpStatusText(t, jump, equipment) {
     if (jump.trapped) return t('mp.hud.jumpTrapped');
     if (jump.cooldown > 0) return t(equipment[EQUIPMENT.OVERDRIVE] > 0 ? 'mp.hud.jumpChargingChip' : 'mp.hud.jumpCharging', { seconds: jump.cooldown });
     return t('mp.hud.jumpReady');
+}
+
+/**
+ * A dock that is taken (`busy`: whose ship is clamped on), in the words of `t`, for a pilot of
+ * side `faction` who wanted it: a comrade's ship is to be covered, another side's to be shot
+ * off. A station's dock holds one ship at a time.
+ */
+export function dockBusyText(t, busy, faction) {
+    return t(busy.faction === faction ? 'mp.dock.busyAlly' : 'mp.dock.busyEnemy', { name: busy.name, faction: t(`mp.faction.${busy.faction}`) });
 }
 
 /**

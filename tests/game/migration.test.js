@@ -189,6 +189,39 @@ test('a pilot waiting to come back waits on where they were on the new host, and
     assert.equal(cy2.respawns, 3);
 });
 
+test('a docking goes on after the host changes - and a checkpoint that puts two ships in one dock gives it to the first', () => {
+    const game = createTestServer(['ann', 'bo', 'cy']);
+    const { mode } = game;
+    const place = mode.placeOf(mode.contestants.get('ann'));
+    for (const name of ['ann', 'bo', 'cy']) {
+        const contestant = mode.contestants.get(name);
+        if (mode.placeOf(contestant) !== place) {
+            contestant.pilot.zone.world.removeShip(contestant.pilot.ship);
+            mode.launch(contestant, place, { warpIn: false });
+        }
+        contestant.pilot.ship.position.copy(place.station.mouth);
+    }
+    mode.requestDock(mode.contestants.get('ann'));
+    mode.requestDock(mode.contestants.get('bo'));
+    assert.equal(mode.contestants.get('bo').dock, null);
+    game.run(2);
+    const checkpoint = JSON.parse(JSON.stringify(game.server.capture()));
+    const saved = (name) => checkpoint.mode.contestants.find((entry) => entry.id === name);
+    assert.ok(saved('ann').dock && !saved('bo').dock);
+    // A checkpoint written by a host that let a second ship in (or was made to say so).
+    saved('bo').dock = { ...saved('ann').dock };
+
+    const next = resumeFrom(game, { checkpoint });
+    const now = (name) => next.mode.contestants.get(name);
+    assert.ok(now('ann').dock, 'Ann is still docked');
+    assert.equal(now('ann').pilot.helmHeld, true);
+    assert.equal(now('bo').dock, null);
+    assert.equal(now('bo').pilot.helmHeld, false);
+    assert.equal(next.mode.occupantOf(next.mode.placeOf(now('ann'))), now('ann'));
+    next.mode.requestDock(now('cy'));
+    assert.equal(now('cy').dock, null, 'and the dock is still hers alone');
+});
+
 test('a checkpoint of another match, or of another version, is refused', () => {
     const game = createTestServer(['ann', 'bo']);
     const checkpoint = JSON.parse(JSON.stringify(game.server.capture()));

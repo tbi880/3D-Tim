@@ -88,14 +88,14 @@ export const DOCK_REFUSAL = Object.freeze({
     JUMPING: 'jumping',
     /** The planet has been swallowed, and its station with it. */
     SWALLOWED: 'swallowed',
+    /** Another ship is clamped on already: a station's dock holds one ship at a time. */
+    OCCUPIED: 'occupied',
 });
 
 /** Why a docking ended before the station was taken. */
 export const DOCK_END = Object.freeze({
     /** The pilot let go. */
     RELEASED: 'released',
-    /** Somebody else took the station first. */
-    TAKEN: 'taken',
     /** The planet was swallowed, and its station with it. */
     SWALLOWED: 'swallowed',
 });

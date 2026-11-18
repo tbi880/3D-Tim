@@ -1,6 +1,6 @@
 import { LOYALTY } from '../../modes/battleRoyale/allegiance.js';
 import { MATCH_ACTION } from '../../modes/battleRoyale/BattleRoyalePresenter.js';
-import { jumpStatusText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { dockBusyText, jumpStatusText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT_ORDER } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -170,8 +170,9 @@ function WatchedDocking({ match }) {
 }
 
 /**
- * The station's dock. In its mouth: the button that clamps the ship on. Clamped on: how long
- * is left, and the button that lets go. Shot down and watching a comrade: their docking.
+ * The station's dock. In its mouth: the button that clamps the ship on - or, while another
+ * ship is clamped on (a dock holds one at a time), whose it is. Clamped on: how long is left,
+ * and the button that lets go. Shot down and watching a comrade: their docking.
  */
 export function DockPrompt({ session }) {
     const match = useGameStore((state) => state.match);
@@ -179,7 +180,16 @@ export function DockPrompt({ session }) {
     const you = match?.you;
     const dock = you?.dock;
     if (you && !you.alive) return <WatchedDocking match={match} />;
-    if (!you?.alive || !dock || (!dock.ready && dock.left === null)) return null;
+    if (!you?.alive || !dock) return null;
+    if (dock.busy && dock.left === null) {
+        return (
+            <div className="eod-panel eod-match-dock eod-match-dock--busy">
+                <strong>{t('mp.dock.busy')}</strong>
+                <span>{dockBusyText(t, dock.busy, you.faction)}</span>
+            </div>
+        );
+    }
+    if (!dock.ready && dock.left === null) return null;
     const toggle = () => session.handleAction(MATCH_ACTION.DOCK);
     if (dock.left === null) {
         const holder = match.planets.find((planet) => planet.id === you.planet)?.owner;

@@ -744,6 +744,8 @@ export class BattleRoyalePresenter {
             else if (state.finalStand !== null && here.status === PLANET_STATUS.SAFE) objective = { key: 'mp.objective.gate', params: { seconds: state.finalStand } };
             else if (here.status === PLANET_STATUS.COLLAPSING) objective = { key: 'mp.objective.flee', params: { seconds: here.changesIn ?? 0 } };
             else if (here.status === PLANET_STATUS.SWALLOWED) objective = { key: 'mp.objective.doomed', params: null };
+            // The dock holds one ship: a comrade's in it is to be covered, another side's to be shot off it.
+            else if (!mine && here.docking) objective = { key: here.docking === state.you.faction ? 'mp.objective.cover' : 'mp.objective.dislodge', params: null };
             else objective = { key: mine ? 'mp.objective.outward' : 'mp.objective.station', params: null };
         }
         return { escort: null, boss: null, progress: null, objective };

@@ -195,8 +195,12 @@ export class BotPilot {
         const enemy = this.nearestHostile(ship, world, place);
         this.quietFor = enemy ? 0 : this.quietFor + TUNING.thinkInterval;
         const mine = place.owner === contestant.faction;
-        // (A swallowed planet's station has gone down with it: there is nothing to dock at.)
-        const dockable = !mine && place.status !== PLANET_STATUS.SWALLOWED;
+        // A dock holds one ship: while a comrade is clamped on, taking the station, this bot covers them.
+        const occupant = contestant.dock ? null : mode.occupantOf(place);
+        const covering = Boolean(occupant) && occupant.faction === contestant.faction;
+        // (A swallowed planet's station has gone down with it: there is nothing to dock at. Another
+        // side's ship in the dock has to be shot off it first: `nearestHostile` puts it before all else.)
+        const dockable = !mine && !occupant && place.status !== PLANET_STATUS.SWALLOWED;
 
         const hop = this.nextJump(place);
         // An overdrive chip is only burned where the bot means to: further than the next orbit, or to go before its drive has charged.
@@ -223,8 +227,8 @@ export class BotPilot {
             this.goal = { kind: 'attack', target: enemy };
             if (contestant.summons > 0) mode.summon(contestant);
         } else {
-            // Its own side's station, and nothing in reach: keep watch on the way in to the dock.
-            this.goal = { kind: mine ? 'watch' : 'hold' };
+            // Its own side's station - or one a comrade is taking - and nothing in reach: keep watch on the way in to the dock.
+            this.goal = { kind: mine || covering ? 'watch' : 'hold' };
         }
     }
 
@@ -258,18 +262,17 @@ export class BotPilot {
         return { to: mode.map.planets[stepToward(place.orbit, target, order.urgent ? mode.jumpReach(contestant) : 1)].id, chip: order.urgent };
     }
 
-    /** The ship of another side's pilot docked at this bot's own side's station here: taking it. */
+    /**
+     * The ship of another side's pilot docked at the station here: taking it from this bot's
+     * side, or in the way of this bot taking it - nobody else docks while that ship is clamped on.
+     */
     intruderAt(place) {
-        const { faction } = this.contestant;
-        if (place.owner !== faction) return null;
-        for (const other of this.mode.contestants.values()) {
-            if (other.dock?.place === place && other.faction !== faction) return other.pilot.ship;
-        }
-        return null;
+        const occupant = this.mode.occupantOf(place);
+        return occupant && occupant.faction !== this.contestant.faction ? occupant.pilot.ship : null;
     }
 
     /**
-     * The ship to fight: first of all one docked at the side's own station here, taking it;
+     * The ship to fight: first of all another side's docked at the station here, taking it;
      * otherwise whatever is hostile, hurtable, and within reach - or whoever shot this ship last.
      * The nearest one, except that a fighter near enough comes before any big ship: a capital
      * ship's guns are no place to fly into while its escorts are still about.
@@ -422,7 +425,9 @@ export class BotPilot {
         }
         const { station } = mode.placeOf(contestant);
         if (station.inRange(ship.position)) {
-            mode.requestDock(contestant);
+            // (Somebody clamped on a moment before it got here: it waits, and thinks again.)
+            if (mode.dockRefusal(contestant) === null) mode.requestDock(contestant);
+            else controls.throttleTarget = 0;
             return;
         }
         // The lane runs from out in the ring to the door; a ship beside or behind the door first goes out to the lane.

@@ -367,7 +367,7 @@ test('the gate planet never falls in', () => {
 test('a side takes a planet by docking at its station for ten seconds', () => {
     const game = arrange({ ann: [DAWN, THIRD], cy: [DAWN, SECOND] });
     game.empty(THIRD);
-    assert.deepEqual(game.state('ann').you.dock, { ready: false, left: null, seconds: STATION.seconds }, 'too far away to dock');
+    assert.deepEqual(game.state('ann').you.dock, { ready: false, left: null, seconds: STATION.seconds, busy: null }, 'too far away to dock');
 
     game.park('ann');
     assert.equal(game.state('ann').you.dock.ready, true);
@@ -510,23 +510,104 @@ test('nobody docks at a station their own side holds', () => {
     assert.deepEqual(game.told('ann', BR_EVENT.DOCK_REFUSED), [{ reason: DOCK_REFUSAL.HELD }]);
 });
 
-test('when two sides are docked the first to finish takes the station, and the other is thrown off', () => {
+// ---- One ship at a time ----------------------------------------------------------------------
+
+test('a station\'s dock holds one ship: while one is clamped on, another side\'s pilot is refused and told whose it is', () => {
     const game = arrange({ ann: [DAWN, THIRD], bo: [UMBRA, THIRD] });
     game.empty(THIRD);
     game.dock('ann');
     game.run(3);
-    game.dock('bo');
-    game.run(STATION.seconds - 3 + 0.2);
+    game.park('bo');
+    assert.deepEqual(game.state('bo').you.dock, { ready: false, left: null, seconds: STATION.seconds, busy: { faction: DAWN, name: game.pilot('ann').name } },
+        'in the mouth of the dock, and kept out only by Ann\'s ship');
+    game.ask('bo', BR_REQUEST.DOCK);
 
-    assert.equal(game.place(THIRD).owner, DAWN);
     assert.equal(game.who('bo').dock, null);
-    assert.equal(game.pilot('bo').helmHeld, false);
-    assert.deepEqual(game.told('bo', BR_EVENT.UNDOCKED), [{ reason: DOCK_END.TAKEN }]);
+    assert.equal(game.pilot('bo').helmHeld, false, 'Bo keeps the helm, and the guns');
+    assert.deepEqual(game.told('bo', BR_EVENT.DOCK_REFUSED), [{ reason: DOCK_REFUSAL.OCCUPIED }]);
+    assert.equal(game.state('ann').you.dock.busy, null, 'the ship that is docked is not told about itself');
+
+    game.run(STATION.seconds - 3 + 0.2);
+    assert.equal(game.place(THIRD).owner, DAWN, 'Ann\'s docking went on undisturbed');
     assert.deepEqual(game.told('ann', BR_EVENT.UNDOCKED), [], 'the winner needs no telling');
     assert.equal(game.who('bo').points, 0);
 
+    // The station has changed hands and its dock is free again: now Bo may try, against a held station.
+    assert.deepEqual(game.state('bo').you.dock, { ready: true, left: null, seconds: STATION.heldSeconds, busy: null });
     game.dock('bo');
-    assert.equal(game.who('bo').dock.seconds, STATION.heldSeconds, 'and has to start again, against a held station');
+    assert.equal(game.who('bo').dock.seconds, STATION.heldSeconds);
+});
+
+test('a comrade cannot clamp on beside the ship that is docked - but is paid with it when the station is taken', () => {
+    const game = arrange({ ann: [DAWN, THIRD], cy: [DAWN, THIRD] });
+    game.empty(THIRD);
+    game.dock('ann');
+    game.dock('cy');
+
+    assert.equal(game.who('cy').dock, null);
+    assert.deepEqual(game.told('cy', BR_EVENT.DOCK_REFUSED), [{ reason: DOCK_REFUSAL.OCCUPIED }]);
+    assert.deepEqual(game.state('cy').you.dock.busy, { faction: DAWN, name: game.pilot('ann').name });
+
+    game.run(STATION.seconds + 0.2);
+    assert.equal(game.place(THIRD).owner, DAWN);
+    assert.deepEqual([game.who('ann').points, game.who('cy').points], [BATTLE_ROYALE.capture.points, BATTLE_ROYALE.capture.points], 'both were there');
+});
+
+test('of two pilots who ask for the dock in the same moment the host docks the first and refuses the second', () => {
+    const game = arrange({ ann: [DAWN, THIRD], bo: [UMBRA, THIRD], cy: [PIRATE, THIRD] });
+    game.empty(THIRD);
+    for (const name of ['ann', 'bo', 'cy']) game.park(name);
+    // All three requests arrive between two frames of the host.
+    for (const name of ['bo', 'cy', 'ann']) game.ask(name, BR_REQUEST.DOCK);
+
+    const docked = ['ann', 'bo', 'cy'].filter((name) => game.who(name).dock);
+    assert.deepEqual(docked, ['bo'], 'the one the host heard first');
+    assert.equal(game.mode.occupantOf(game.place(THIRD)), game.who('bo'));
+    for (const name of ['ann', 'cy']) {
+        assert.deepEqual(game.told(name, BR_EVENT.DOCK_REFUSED), [{ reason: DOCK_REFUSAL.OCCUPIED }]);
+        assert.deepEqual(game.state(name).you.dock.busy, { faction: UMBRA, name: game.pilot('bo').name });
+    }
+    game.run(STATION.seconds + 0.2);
+    assert.equal(game.place(THIRD).owner, UMBRA);
+});
+
+test('the dock is free again the moment the ship in it lets go, jumps away, is shot down, or its pilot leaves the match', () => {
+    const leaves = {
+        'lets go': (game) => game.ask('ann', BR_REQUEST.UNDOCK),
+        'jumps away': (game) => { game.chargeJump('ann'); game.ask('ann', BR_REQUEST.JUMP, { to: FOURTH }); },
+        'is shot down': (game) => destroyShip(game.world(THIRD), game.ship('ann'), game.ship('bo')),
+        'leaves the match': (game) => game.server.removePlayer('ann'),
+    };
+    for (const [how, leave] of Object.entries(leaves)) {
+        // (Cy, elsewhere, keeps Ann's side in the match when she is gone.)
+        const game = arrange({ ann: [DAWN, THIRD], bo: [UMBRA, THIRD], cy: [DAWN, FOURTH] });
+        game.empty(THIRD);
+        game.empty(FOURTH);
+        game.dock('ann');
+        game.run(2);
+        game.dock('bo');
+        assert.equal(game.who('bo').dock, null, `${how}: taken until then`);
+
+        leave(game);
+        assert.equal(game.mode.occupantOf(game.place(THIRD)), null, how);
+        assert.equal(game.state('bo').you.dock.ready, true, how);
+        game.dock('bo');
+        assert.ok(game.who('bo').dock, `${how}: now it is Bo's`);
+        assert.equal(game.who('bo').dock.left, STATION.seconds, `${how}: from nothing`);
+        game.run(STATION.seconds + 0.2);
+        assert.equal(game.place(THIRD).owner, UMBRA, how);
+    }
+});
+
+test('each station has its own dock: a ship docked at one planet keeps nobody out of another\'s', () => {
+    const game = arrange({ ann: [DAWN, THIRD], bo: [UMBRA, FOURTH] });
+    game.empty(THIRD);
+    game.empty(FOURTH);
+    game.dock('ann');
+    game.dock('bo');
+
+    assert.ok(game.who('ann').dock && game.who('bo').dock);
+    assert.deepEqual(game.told('bo', BR_EVENT.DOCK_REFUSED), []);
 });
 
 test('a station can change hands any number of times', () => {
@@ -2445,6 +2526,71 @@ test('a bot at its side\'s station goes first for a ship docked there, taking it
     assert.equal(bot.goal.target, intruder, 'the ship taking the station, not the drone in front of it');
 });
 
+test('a bot does not crowd a dock a comrade is in: it keeps watch over them - and goes for another side\'s ship that is in it', () => {
+    const game = withBots(['ann']);
+    const { mode } = game;
+    const [ann] = game.people;
+    const contestant = game.bots.find((bot) => bot.faction === ann.faction);
+    const bot = mode.bots.find((brain) => brain.contestant === contestant);
+    game.alone(contestant, THIRD);
+    const place = game.place(THIRD);
+    const dockAnn = () => {
+        const ship = mode.launch(ann, place, { warpIn: false });
+        ship.position.copy(place.station.mouth);
+        ship.velocity.set(0, 0, 0);
+        mode.requestDock(ann);
+        game.server.pilots.get('ann').lastInputAt = -Infinity;
+        ann.dock.left = 1e6;
+        return ship;
+    };
+    dockAnn();
+    const refused = [];
+    const tell = contestant.pilot.tell.bind(contestant.pilot);
+    contestant.pilot.tell = (...entry) => { if (entry[1] === BR_EVENT.DOCK_REFUSED) refused.push(entry); tell(...entry); };
+    for (let second = 0; second < 40; second++) {
+        game.run(1);
+        assert.equal(contestant.dock, null);
+        assert.equal(bot.goal.kind, 'watch', 'a comrade is taking the station: cover them');
+    }
+    assert.deepEqual(refused, [], 'and it never asks for a dock it knows is taken');
+    assert.equal(mode.occupantOf(place), ann);
+
+    // The same dock, with a ship of another side in it: that ship comes first.
+    mode.undock(ann);
+    ann.pilot.zone.world.removeShip(ann.pilot.ship);
+    ann.faction = contestant.faction === DAWN ? UMBRA : DAWN;
+    const intruder = dockAnn();
+    game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(bot.goal.kind, 'attack');
+    assert.equal(bot.goal.target, intruder);
+    assert.equal(contestant.dock, null);
+});
+
+test('a bot that reaches the dock a moment after another ship clamped on waits instead of asking over and over', () => {
+    const game = withBots(['ann']);
+    const { mode } = game;
+    const [ann] = game.people;
+    const contestant = game.bots.find((bot) => bot.faction === ann.faction);
+    const bot = mode.bots.find((brain) => brain.contestant === contestant);
+    const ship = game.alone(contestant, THIRD);
+    const place = game.place(THIRD);
+    game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(bot.goal.kind, 'dock');
+    // Both arrive in the mouth of the dock; Ann's request is the one the host hears first.
+    const first = mode.launch(ann, place, { warpIn: false });
+    first.position.copy(place.station.mouth);
+    game.server.pilots.get('ann').lastInputAt = -Infinity;
+    ship.position.copy(place.station.mouth);
+    mode.requestDock(ann);
+    const heard = [];
+    const tell = contestant.pilot.tell.bind(contestant.pilot);
+    contestant.pilot.tell = (...entry) => { if (entry[1] === BR_EVENT.DOCK_REFUSED) heard.push(entry); tell(...entry); };
+    game.run(0.05);
+
+    assert.equal(contestant.dock, null);
+    assert.deepEqual(heard, []);
+});
+
 test('whole matches of bots play to a decision without anybody at a keyboard', () => {
     for (const seed of [2, 5]) {
         const { server, mode, run } = createTestServer(['ann'], { start: { seed, settings: { bots: 'fill', pace: 'quick' } } });
@@ -2765,6 +2911,46 @@ test('on a player\'s device one key docks and lets go; while docked the helm is 
     assert.equal(ann.ui.match.you.picks, 2, 'one from the start, one for the station');
     assert.ok(toasts.includes('mp.captured') && toasts.includes('mp.equipment.earned'));
     assert.equal(ann.session.waypoint, null, 'nothing more to fly to here');
+});
+
+test('on a player\'s device a dock another ship is in says whose it is, and pressing the key is answered that it is taken', () => {
+    const match = createTestMatch(['host', 'ann'], { start: { settings: { pace: 'quick' } } });
+    match.run(0.5);
+    const [host, ann] = [match.host, match.clients[0]];
+    const mode = match.server.mode;
+    const [first, second] = ['host', 'ann'].map((name) => mode.contestants.get(name));
+    const place = mode.placeOf(second);
+    for (const ship of [...place.zone.world.ships]) if (!ship.isPlayer && ship.faction !== FACTION.NEUTRAL) place.zone.world.removeShip(ship);
+    for (const contestant of [first, second]) {
+        if (mode.placeOf(contestant) !== place) {
+            contestant.pilot.zone.world.removeShip(contestant.pilot.ship);
+            mode.launch(contestant, place, { warpIn: false });
+        }
+        contestant.pilot.ship.position.copy(place.station.mouth);
+        contestant.pilot.ship.velocity.set(0, 0, 0);
+    }
+    const toasts = [];
+    const showToast = ann.session.showToast.bind(ann.session);
+    ann.session.showToast = (key, params) => { toasts.push(key); showToast(key, params); };
+    mode.requestDock(first);
+    first.dock.left = 1e6;
+    match.run(0.5);
+
+    const comrades = first.faction === second.faction;
+    const name = match.server.pilots.get('host').name;
+    assert.deepEqual(ann.ui.match.you.dock.busy, { faction: first.faction, name });
+    assert.equal(ann.ui.match.you.dock.ready, false);
+    assert.equal(ann.session.missionHud().objective.key, comrades ? 'mp.objective.cover' : 'mp.objective.dislodge');
+    ann.session.handleAction(MATCH_ACTION.DOCK);
+    match.run(0.5);
+    assert.equal(second.dock, null);
+    assert.equal(ann.match.presenter.holdsAttention(), false, 'the helm is still hers');
+    assert.equal(toasts.at(-1), 'mp.dock.refused.occupied');
+    assert.ok(host.ui.match.you.dock.left > 0, 'the ship that is docked stays docked');
+
+    mode.undock(first);
+    match.run(0.5);
+    assert.deepEqual([ann.ui.match.you.dock.ready, ann.ui.match.you.dock.busy], [true, null], 'free again');
 });
 
 test('equipment is chosen and used from the pilot\'s own windows', () => {
