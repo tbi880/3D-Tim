@@ -19,6 +19,8 @@
  *                 under a pixel. A body without `animation` is a still, retaken only as the
  *                 ship's travel changes the view of it, so its model can be as heavy as it
  *                 likes: the spiral star (606 k triangles) is one for that reason.
+ *   pictureSize - pixels along that picture's side, whatever the body's size in the sky
+ *                 (otherwise it follows that size): for a body the eye flies right past
  *
  * light.ambient is deliberately small: most fill light is the sky itself, reflected off the
  * hulls (SectorBackdrop renders the nebula colours and the sun into an environment map).
@@ -26,6 +28,9 @@
  * asteroids.clearings lists `[x, y, z, radius]` spheres that are kept free of rocks, so
  * nothing the story places (the player, a buoy, a cruiser) starts inside one.
  */
+/** A body's place in a sector's sky, from where it is in kilometres from the sector's origin. */
+const placedKm = ([x, y, z]) => ({ direction: [x, y, z], distanceKm: Math.hypot(x, y, z) });
+
 export const SECTORS = Object.freeze({
     collapse: {
         id: 'collapse',
@@ -111,6 +116,28 @@ export const SECTORS = Object.freeze({
                 model: 'planets/lavaPlanet-transformed.glb', modelSize: 3.0, direction: [0.3, -0.75, -1], radiusKm: 7_000, distanceKm: 11_500, brightness: 0.55,
                 rotation: [0.3, 0.8, 0], animation: 'clouds|cloudsAction.001', animationSpeed: 0.02,
             },
+        ],
+        asteroids: null,
+    },
+    // ---- The battle royale's whole star system in one sky, for the story told before a match
+    // (config/battleRoyale.js `intro.road`): its six planets in a row along -z, innermost
+    // first (the order of STAR_SYSTEM.planets), to left and right of the line an eye flies out
+    // along. Nothing is fought here. The planets are not to the scale of the sectors each is
+    // fought over in: each is as big, as far off the line, and as bright, as lets it be seen going by.
+    helion: {
+        id: 'helion',
+        nameKey: 'sector.helion',
+        playerStart: { position: [0, 0, 0], facing: [0, 0, -1] },
+        sky: { nebulaA: '#16204a', nebulaB: '#6a3fb0', intensity: 0.45 },
+        // What is left of the sun is behind the eye: the planets ahead show their lit faces.
+        light: { sunDirection: [0.35, 0.3, 1], sunColor: '#ffe6cf', sunIntensity: 3.4, ambient: 0.28 },
+        backdrop: [
+            { model: 'planets/lavaPlanet-transformed.glb', modelSize: 3.0, ...placedKm([-17_000, -3_000, -75_000]), radiusKm: 7_000, brightness: 1.5, rotation: [0.3, 0.8, 0], pictureSize: 512 },
+            { model: 'planets/mars-transformed.glb', modelSize: 5.5, ...placedKm([12_000, 3_000, -130_000]), radiusKm: 5_000, brightness: 2.2, rotation: [0, 0.6, 0.2], pictureSize: 512 },
+            { model: 'planets/earth-transformed.glb', modelSize: 12.9, ...placedKm([-15_500, 2_500, -185_000]), radiusKm: 6_400, brightness: 2.2, rotation: [0.4, 2.4, 0], pictureSize: 512 },
+            { model: 'planets/purplePlanet-transformed.glb', modelSize: 2.07, ...placedKm([21_000, -4_000, -240_000]), radiusKm: 9_000, brightness: 0.6, rotation: [0.2, 0.5, 0], pictureSize: 512 },
+            { model: 'planets/jupiter-transformed.glb', modelSize: 3.85, ...placedKm([-46_000, 9_000, -300_000]), radiusKm: 20_000, brightness: 2.4, rotation: [0.25, 0.4, 0.15], pictureSize: 512 },
+            { model: 'planets/jupiter-transformed.glb', modelSize: 3.85, ...placedKm([36_000, -7_000, -420_000]), radiusKm: 15_000, brightness: 2.0, rotation: [0.4, 1.2, 0.2], pictureSize: 512 },
         ],
         asteroids: null,
     },

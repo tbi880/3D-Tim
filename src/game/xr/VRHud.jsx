@@ -93,8 +93,8 @@ const SCORE_FEED_OFFSET = 54;
 const SCORE_ROW_HEIGHT = 22;
 
 const FONT = '"PingFang SC", "Microsoft YaHei", Orbitron, sans-serif';
-/** The last line of the story before a match (it is drawn as the one that matters). */
-const STORY_LAST_LINE = BATTLE_ROYALE.intro.lines.length - 1;
+/** The first line of the story before a match that says what to do (from it on the lines are drawn as the ones that matter). */
+const STORY_GOAL_LINE = BATTLE_ROYALE.intro.goalFrom;
 const percentText = (value) => `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
 
 /** Shared with the controller input: whether the comms line is still being typed out. */
@@ -728,7 +728,7 @@ export default function VRHud({ game, seatRef }) {
         if (story && local.textTimer <= 0) {
             local.textTimer = 1 / TEXT_RATE;
             beginLogicalFrame(textPane);
-            drawStoryCaption(textPane.ctx, storyCaption(store.matchIntro, store.match, t, STORY_LAST_LINE), VIEW_LOGICAL[0], FONT);
+            drawStoryCaption(textPane.ctx, storyCaption(store.matchIntro, store.match, t, STORY_GOAL_LINE), VIEW_LOGICAL[0], FONT);
             textPane.commit();
         }
         if (headUp) {

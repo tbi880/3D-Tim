@@ -9,9 +9,10 @@ import { useGameStore, useT } from '../../state/gameStore.js';
  * The two ceremonies of a battle royale match. Both are shows the 3D view plays; this puts
  * the words under them, out of their way:
  *
- *  - the introduction (before anybody is in the system), in two acts: the dying sun and the
- *    ships that run from it, then the stargate and the fleets that guard it. Under it the
- *    story, a line at a time, and from the second act on the three sides with their pilots.
+ *  - the introduction (before anybody is in the system), in four acts: the dying sun and the
+ *    ships that run from it, the stargate and the fleets that guard it, the road out past every
+ *    planet's station, and the last stand at the gate. Under it the story and then what to do,
+ *    a line at a time, and from the second act on the three sides with their pilots.
  *    A key, a click or a tap skips it: the player then looks at the list of the sides, and
  *    the match starts early once everybody has skipped;
  *  - the ending (between the deciding moment and the result screen), in two acts too: at the
@@ -98,7 +99,7 @@ function MatchIntro({ match, intro, session }) {
             <div className="eod-cinematic eod-intro">
                 <h2 className="eod-cinematic-title">{t('mp.intro.title')}</h2>
                 <p className="eod-intro-line">{t('mp.intro.line4')}</p>
-                <p className="eod-intro-line eod-intro-line--last">{t('mp.intro.line5')}</p>
+                <p className="eod-intro-line eod-intro-line--last">{t('mp.intro.goal')}</p>
                 <ol className="eod-intro-sides">
                     {rosterBySide(match).map((side) => (
                         <SideCard key={side.faction} side={side} yours={side.faction === match.you?.faction} localId={match.localId} />
@@ -108,12 +109,13 @@ function MatchIntro({ match, intro, session }) {
             </div>
         );
     }
-    const last = intro.line === BATTLE_ROYALE.intro.lines.length - 1;
+    // The lines that say what to do stand out from the story.
+    const goal = intro.line >= BATTLE_ROYALE.intro.goalFrom;
     return (
         <div className="eod-cinematic eod-intro eod-intro--show" onClick={skip}>
             {intro.line === 0 && <h2 className="eod-cinematic-title">{t('mp.intro.title')}</h2>}
             {/* Keyed by the line, so each comes in afresh. */}
-            <p key={intro.line} className={`eod-intro-caption ${last ? 'eod-intro-caption--last' : ''}`}>{t(`mp.intro.line${intro.line + 1}`)}</p>
+            <p key={intro.line} className={`eod-intro-caption ${goal ? 'eod-intro-caption--last' : ''}`}>{t(`mp.intro.line${intro.line + 1}`)}</p>
             {intro.sides && <SideChips match={match} />}
             <p className="eod-cinematic-footnote">
                 {t(IS_TOUCH ? 'mp.intro.skipTouch' : 'mp.intro.skip')} · {votes.voted > 0 ? `${t('mp.intro.votes', votes)} · ` : ''}{entering}

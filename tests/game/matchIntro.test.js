@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Quaternion, Vector3 } from 'three';
-import { BATTLE_ROYALE, STAR_SYSTEM } from '../../src/game/config/battleRoyale.js';
+import { BATTLE_ROYALE, PLAYER_FACTIONS, SIDE_COLORS, STAR_SYSTEM } from '../../src/game/config/battleRoyale.js';
 import { FACTION } from '../../src/game/config/gameConfig.js';
 import { SECTORS } from '../../src/game/config/sectors.js';
 import { SHIP_CLASSES } from '../../src/game/config/shipClasses.js';
@@ -9,8 +9,8 @@ import { translate } from '../../src/game/i18n/index.js';
 import { gameModeOf } from '../../src/game/modes/index.js';
 import { BR_REQUEST } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
 import { sanitizeBattleRoyaleState } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
-import { Exodus, GateVigil, INTRO_ACT, IntroClock, introMoment } from '../../src/game/modes/battleRoyale/introShow.js';
-import { GATE_TAG, STATION_TAG, gatePose } from '../../src/game/modes/battleRoyale/station.js';
+import { Crossing, Exodus, GateVigil, INTRO_ACT, INTRO_ACTS, IntroClock, LastStand, introMoment } from '../../src/game/modes/battleRoyale/introShow.js';
+import { GATE_TAG, STATION_TAG, gatePose, stationPose } from '../../src/game/modes/battleRoyale/station.js';
 import { MATCH_PHASE } from '../../src/game/net/match/matchState.js';
 import { MatchServer } from '../../src/game/net/server/MatchServer.js';
 import { MENU_PLACE, isMenuShown, isStoryShown, matchMenuPlace } from '../../src/game/xr/menuPlacement.js';
@@ -18,7 +18,7 @@ import { drawStoryCaption, storyCaption } from '../../src/game/xr/vrCaption.js';
 import { createTestMatch, createTestServer } from './support/matchHarness.js';
 
 /**
- * The story before a battle royale: a show in two acts that every device stages for itself
+ * The story before a battle royale: a show in four acts that every device stages for itself
  * while the host counts the seconds (modes/battleRoyale/introShow.js, introStage.js), the
  * skipping of it - which the players do together - and its words in the headset.
  * (What the rules do meanwhile - nobody is in the system - is in battleRoyale.test.js.)
@@ -32,13 +32,24 @@ const forwardOf = (quaternion) => new Vector3(0, 0, -1).applyQuaternion(quaterni
 
 // ---- The choreography ------------------------------------------------------------------------
 
-test('the story is two acts that fill the introduction, with a line of words for every stretch of it', () => {
-    assert.equal(INTRO.fall.seconds + INTRO.gate.seconds, INTRO.seconds);
+/** The second each act starts at. */
+const startOf = (act) => INTRO_ACTS.slice(0, INTRO_ACTS.indexOf(act)).reduce((sum, earlier) => sum + INTRO[earlier].seconds, 0);
+
+test('the story is four acts that fill the introduction, with a line of words for every stretch of it', () => {
+    assert.deepEqual(INTRO_ACTS, [INTRO_ACT.FALL, INTRO_ACT.GATE, INTRO_ACT.ROAD, INTRO_ACT.STAND]);
+    assert.ok(Math.abs(INTRO_ACTS.reduce((sum, act) => sum + INTRO[act].seconds, 0) - INTRO.seconds) < 1e-9);
+    assert.ok(INTRO.seconds <= 20, 'twenty seconds at the most');
     assert.deepEqual(introMoment(0, INTRO), { act: INTRO_ACT.FALL, at: 0, line: 0, sides: false });
-    assert.equal(introMoment(INTRO.fall.seconds - 0.01, INTRO).act, INTRO_ACT.FALL);
-    const second = introMoment(INTRO.fall.seconds + 1, INTRO);
-    assert.deepEqual([second.act, second.at], [INTRO_ACT.GATE, 1], 'the second act counts its own seconds');
-    assert.equal(introMoment(INTRO.seconds + 5, INTRO).line, INTRO.lines.length - 1, 'past the end it stays on the last line');
+    for (const act of INTRO_ACTS) {
+        const from = startOf(act);
+        const began = introMoment(from + 1, INTRO);
+        assert.equal(began.act, act);
+        assert.ok(Math.abs(began.at - 1) < 1e-9, 'each act counts its own seconds');
+        assert.equal(introMoment(from + INTRO[act].seconds - 0.01, INTRO).act, act);
+    }
+    const end = introMoment(INTRO.seconds + 5, INTRO);
+    assert.equal(end.act, INTRO_ACT.STAND);
+    assert.equal(end.line, INTRO.lines.length - 1, 'past the end it stays on the last line');
     assert.equal(introMoment(-3, INTRO).line, 0);
 
     assert.equal(INTRO.lines[0], 0);
@@ -53,6 +64,16 @@ test('the story is two acts that fill the introduction, with a line of words for
     });
     assert.equal(introMoment(INTRO.sides - 0.01, INTRO).sides, false);
     assert.equal(introMoment(INTRO.sides, INTRO).sides, true, 'the sides stand under the story from the second act on');
+    assert.equal(INTRO.sides, startOf(INTRO_ACT.GATE));
+
+    // What to do is said while it is shown: the stations on the road, the gate's at the last stand.
+    assert.equal(INTRO.lines[INTRO.goalFrom], startOf(INTRO_ACT.ROAD), 'the first line of what to do comes up with the road');
+    assert.equal(INTRO.lines.length - INTRO.goalFrom, 3);
+    assert.equal(INTRO.lines[INTRO.goalFrom + 1], startOf(INTRO_ACT.STAND));
+    for (const locale of ['zh', 'en']) {
+        const goal = translate(locale, 'mp.intro.goal');
+        assert.ok(goal && !goal.startsWith('mp.'), 'and it is all in one line for whoever skipped the show');
+    }
 });
 
 test('a device\'s clock of the story runs by itself and is pulled back to the host\'s count', () => {
@@ -199,7 +220,7 @@ test('act two: the eye closes on the stargate without turning, the fleets either
     assert.deepEqual(vigil().show.ships.map((ship) => ship.position.toArray()), show.ships.map((ship) => ship.position.toArray()));
 });
 
-test('act two: the gate sleeps and stirs once, and the act ends in the streaks of a jump', () => {
+test('act two: the gate sleeps and stirs once', () => {
     const { show } = vigil();
     const { asleep } = BATTLE_ROYALE.gate.charge;
     const field = { charge: 9, open: 9, shut: 9, pulse: 9, faction: DAWN };
@@ -217,12 +238,303 @@ test('act two: the gate sleeps and stirs once, and the act ends in the streaks o
     show.field(show.seconds, field);
     assert.ok(Math.abs(field.charge - asleep) < 0.01, 'and sleeps again');
 
-    assert.equal(show.warp(show.seconds - INTRO.gate.warp - 0.01), 0);
-    assert.ok(show.warp(show.seconds - INTRO.gate.warp / 2) > 0);
-    assert.ok(Math.abs(show.warp(show.seconds) - 1) < 1e-9);
     assert.equal(show.fade(0), 1);
-    assert.equal(show.fade(show.seconds), 0, 'the jump takes the picture, not the dark');
+    assert.equal(show.fade(INTRO.gate.cut + 0.1), 0);
+    assert.equal(show.fade(show.seconds), 1, 'and the picture goes dark for the cut to the road');
     assert.ok(forwardOf(show.view).dot(show.hole) < 0, 'the black hole is behind: where everybody will come from');
+});
+
+const ROAD_SKY = SECTORS[INTRO.road.sectorId];
+const PLANETS = STAR_SYSTEM.planets.length;
+
+function crossing() {
+    return new Crossing({
+        timing: INTRO.road, planets: ROAD_SKY.backdrop.slice(0, PLANETS), gateOffset: BATTLE_ROYALE.gate.offset,
+        claim: INTRO.claim, charge: BATTLE_ROYALE.gate.charge,
+    });
+}
+
+test('act three: the eye crosses the whole system in a straight line at a steady pace, past every planet in turn', () => {
+    const show = crossing();
+    assert.ok(ROAD_SKY.backdrop.length >= PLANETS, 'the road\'s sky has every planet of the system in it');
+    assert.equal(show.stations.length, PLANETS);
+
+    const eye = new Vector3();
+    const facing = new Quaternion();
+    const first = new Quaternion();
+    show.placeViewer(0, eye, first);
+    assert.ok(forwardOf(first).distanceTo(show.heading) < 1e-6, 'looking the way it goes');
+    const travel = new Vector3();
+    let last = null;
+    for (let time = 0; time <= show.seconds + 1e-9; time += 0.25) {
+        show.placeViewer(time, eye, facing);
+        assert.ok(facing.angleTo(first) < 1e-6, 'a view that turned by itself would sicken a pilot in a headset');
+        const sky = eye.clone().add(show.skyTravel(time, travel));
+        if (last) {
+            assert.ok(Math.abs(eye.distanceTo(last.eye) - INTRO.road.speed * 0.25) < 1e-3, 'never faster, never slower: no lurch');
+            assert.ok(Math.abs(sky.distanceTo(last.sky) / 1000 - INTRO.road.skySpeed * 0.25) < 1e-3);
+            assert.ok(sky.clone().sub(last.sky).normalize().distanceTo(show.heading) < 1e-9);
+        }
+        last = { eye: eye.clone(), sky };
+    }
+    assert.ok(eye.length() < 200_000, 'what is near stays where ordinary numbers hold it');
+
+    // Each planet is level with the eye in its turn, off to one side, and big in the sky as it goes by.
+    const right = new Vector3(1, 0, 0).applyQuaternion(first);
+    const passes = show.stations.map((station) => station.passesAt);
+    assert.deepEqual(passes, [...passes].sort((a, b) => a - b), 'innermost first');
+    passes.slice(0, -1).forEach((at, index) => {
+        assert.ok(at > 0.4 && at < show.seconds, `planet ${index} goes by during the act (${at.toFixed(2)} s)`);
+        assert.ok(passes[index + 1] - at >= 0.4, 'one at a time');
+    });
+    assert.ok(passes.at(-1) > show.seconds && passes.at(-1) < show.seconds + 1, 'the act ends as the eye comes up to the last planet: the stargate\'s');
+    ROAD_SKY.backdrop.slice(0, PLANETS).forEach((body, index) => {
+        const place = new Vector3().fromArray(body.direction).normalize().multiplyScalar(body.distanceKm);
+        const aside = place.clone().addScaledVector(show.heading, -place.dot(show.heading)).length();
+        assert.ok(aside > body.radiusKm * 1.8, `planet ${index}: the eye does not graze it`);
+        assert.ok(aside < body.radiusKm * 3.2, 'and it fills a good part of the sky going by');
+        assert.equal(Math.sign(place.dot(right)), show.stations[index].side, 'its station is on its side of the road');
+        assert.ok(body.pictureSize > 0, 'its picture keeps one texture however fast it grows');
+    });
+    assert.notEqual(show.stations[0].side, show.stations[1].side, 'to left and right in turn');
+
+    assert.equal(show.fade(0), 1);
+    assert.equal(show.fade(INTRO.road.cut + 0.05), 0);
+    assert.equal(show.fade(show.seconds), 1);
+    assert.ok(forwardOf(first).dot(show.hole) < -0.9, 'the black hole is behind');
+});
+
+test('act three: each planet\'s station goes by as its planet does, and the side\'s light goes up on it as the eye comes to it', () => {
+    const show = crossing();
+    const eye = new Vector3();
+    const facing = new Quaternion();
+    const position = new Vector3();
+    const turned = new Quaternion();
+    const start = new Vector3();
+    const end = new Vector3();
+    assert.ok(show.hulls >= 2 && show.hulls < PLANETS, 'a few hulls serve every planet: six stations at once would be a lot to draw');
+
+    const seen = new Set();
+    for (let time = 0; time <= show.seconds; time += 1 / 60) {
+        show.placeViewer(time, eye, facing);
+        const standing = new Set();
+        for (let hull = 0; hull < show.hulls; hull++) {
+            const index = show.placeHull(hull, time, position, turned);
+            assert.equal(index % show.hulls, hull);
+            assert.ok(!standing.has(index), 'no two hulls are the same station');
+            standing.add(index);
+            seen.add(index);
+            assert.ok(position.distanceTo(show.stations[index].position) < 1e-9);
+            assert.ok(position.distanceTo(eye) > SHIP_CLASSES[BATTLE_ROYALE.station.classId].radius * 0.9 + 150, 'the eye flies past the station, not through it');
+            assert.ok(show.ahead(index, time) > -INTRO.road.behind - INTRO.road.speed / 60 - 1 || index + show.hulls >= PLANETS, 'one that is well behind has moved on down the road');
+        }
+        // Whatever is coming up next always has its hull.
+        const next = show.stations.findIndex((station, index) => show.ahead(index, time) > 0);
+        if (next >= 0) assert.ok(standing.has(next), `the next station (${next}) is standing at ${time.toFixed(2)} s`);
+        // The light: only on a station that is standing.
+        show.stations.forEach((station, index) => {
+            const width = show.light(index, time, start, end);
+            if (width > 0) assert.ok(standing.has(index), 'a light without its station would hang in nothing');
+        });
+    }
+    assert.equal(seen.size, PLANETS, 'every planet\'s station is shown');
+
+    show.stations.forEach((station, index) => {
+        const { before, seconds } = INTRO.road.claimed;
+        assert.equal(show.claimed(index, station.passesAt - before - 0.01), 0, 'dark while it is still ahead');
+        assert.equal(show.claimed(index, station.passesAt - before + seconds), 1, 'and taken as the eye reaches it');
+        if (station.passesAt - before + seconds > show.seconds) return;
+        const width = show.light(index, station.passesAt - before + seconds, start, end);
+        assert.equal(width, INTRO.claim.width);
+        assert.ok(start.distanceTo(end) > 8000, 'a pillar of light through its tower');
+        assert.ok(Math.abs(start.clone().sub(end).normalize().y) > 0.99, 'straight up');
+    });
+    assert.ok(show.claimed(PLANETS - 2, show.seconds) === 1, 'every station on the road has been taken by the end');
+
+    // The stargate stands off the last station, further down the road, waking as the eye comes to it.
+    const fromStation = show.gate.clone().sub(show.stations.at(-1).position);
+    assert.ok(fromStation.dot(show.heading) > 0, 'beyond it');
+    assert.ok(Math.abs(fromStation.length() - new Vector3().fromArray(BATTLE_ROYALE.gate.offset).length()) < 1e-6, 'as far off it as in a match');
+    const field = { charge: 9, open: 9, shut: 9, pulse: 9, faction: DAWN };
+    show.field(0, field);
+    assert.deepEqual(field, { charge: BATTLE_ROYALE.gate.charge.asleep, open: 0, shut: 0, pulse: 0, faction: null });
+    show.field(show.seconds, field);
+    assert.ok(Math.abs(field.charge - BATTLE_ROYALE.gate.charge.lastStand) < 1e-9);
+});
+
+function lastStand(holder = UMBRA) {
+    const start = SECTORS[GATE_SECTOR].playerStart;
+    const gate = gatePose(start, BATTLE_ROYALE.station, BATTLE_ROYALE.gate);
+    const station = stationPose(start, BATTLE_ROYALE.station);
+    const show = new LastStand({
+        gate, station, timing: INTRO.stand, warp: INTRO.warp, holder, sides: PLAYER_FACTIONS, claim: INTRO.claim, charge: BATTLE_ROYALE.gate.charge,
+    });
+    return { gate, station, show };
+}
+
+test('act four: seen from beyond the stargate, without turning - the station the side holds, its guard, and those who come to take it', () => {
+    for (const holder of PLAYER_FACTIONS) {
+        const { gate, station, show } = lastStand(holder);
+        const eye = new Vector3();
+        const facing = new Quaternion();
+        const first = new Quaternion();
+        show.placeViewer(0, eye, first);
+        const start = eye.clone();
+        assert.ok(eye.clone().sub(gate.position).dot(gate.lane) > SHIP_CLASSES.stargate.radius, 'the eye is beyond the gate');
+        const look = forwardOf(first);
+        assert.ok(look.dot(gate.lane) < -0.8, 'looking back through it');
+        assert.ok(look.angleTo(gate.position.clone().sub(eye)) < 0.45, 'with the gate in the picture');
+        assert.ok(look.angleTo(station.position.clone().sub(eye)) < 0.45, 'and the station it stands off');
+        assert.ok(look.angleTo(show.hole) < 0.5, 'and the black hole in the sky behind them');
+        show.placeViewer(show.seconds, eye, facing);
+        assert.ok(facing.angleTo(first) < 1e-6);
+        assert.ok(eye.distanceTo(start) / show.seconds <= 60, 'it only creeps');
+
+        // The light on the station is the holder's: this is what "holding it" looks like.
+        assert.ok(show.light.start.distanceTo(station.position) < SHIP_CLASSES[BATTLE_ROYALE.station.classId].radius * 2);
+        assert.ok(show.light.start.distanceTo(show.light.end) > 8000);
+
+        const guards = show.ships.filter((ship) => ship.guard);
+        const raiders = show.ships.filter((ship) => !ship.guard);
+        assert.equal(show.guards, guards.length);
+        assert.deepEqual(show.ships.slice(0, guards.length), guards, 'the guard first in the list');
+        assert.ok(guards.length >= 2 && guards.every((ship) => ship.faction === holder), 'the guard is the holder\'s');
+        const others = PLAYER_FACTIONS.filter((faction) => faction !== holder);
+        assert.deepEqual([...new Set(raiders.map((ship) => ship.faction))].sort(), [...others].sort(), 'both other sides come at it');
+        // Something of the fight is big enough to be seen from where the eye is.
+        assert.ok(show.ships.some((ship) => SHIP_CLASSES[ship.classId].radius >= 100), 'a big hull among them');
+
+        // While the gate is fought over: the guard before it facing the station, the others coming up from the station.
+        const position = new Vector3();
+        const heading = new Quaternion();
+        const right = new Vector3(1, 0, 0).applyQuaternion(gate.quaternion);
+        show.ships.forEach((ship, index) => {
+            const { fallen, gone, running } = show.placeShip(index, 0, position, heading);
+            assert.deepEqual([fallen, gone], [false, false]);
+            const back = gate.position.clone().sub(position).dot(gate.lane);
+            if (ship.guard) {
+                assert.equal(running, false);
+                assert.ok(back > 0 && back < 2000, 'between the gate and the station');
+                assert.ok(forwardOf(heading).dot(gate.lane) < -0.99, 'nose to whoever comes');
+            } else {
+                assert.ok(back > 3000, 'they start down by the station');
+                assert.ok(forwardOf(heading).dot(gate.lane) > 0.5, 'and head for the gate');
+                assert.ok(Math.abs(position.clone().sub(gate.position).dot(right)) > 300, 'each side up its own side of the road');
+            }
+        });
+        const wings = others.map((faction) => Math.sign(raiders.find((ship) => ship.faction === faction).from.clone().sub(gate.position).dot(right)));
+        assert.equal(wings[0], -wings[1]);
+        assert.deepEqual(lastStand(holder).show.ships.map((ship) => (ship.post ?? ship.from).toArray()), show.ships.map((ship) => (ship.post ?? ship.from).toArray()), 'always the same picture');
+    }
+});
+
+test('act four: every ship that comes at the gate is shot down, under fire from the guard, before the gate opens', () => {
+    const { gate, show } = lastStand(DAWN);
+    const [firstFalls, lastFalls] = INTRO.stand.raid.falls;
+    const raiders = show.ships.filter((ship) => !ship.guard);
+    const falls = raiders.map((ship) => ship.fallsAt).sort((a, b) => a - b);
+    assert.ok(Math.abs(falls[0] - firstFalls * show.seconds) < 1e-9 && Math.abs(falls.at(-1) - lastFalls * show.seconds) < 1e-9);
+    assert.equal(new Set(falls).size, falls.length, 'one after another');
+    assert.ok(Math.abs(show.quietAt - falls.at(-1)) < 1e-9);
+    assert.ok(show.quietAt <= INTRO.stand.opens[0] * show.seconds + 1e-9, 'the gate is held when the countdown is out');
+    // Neither side is left for last: the first two to fall are of different sides.
+    const order = [...raiders].sort((a, b) => a.fallsAt - b.fallsAt);
+    assert.notEqual(order[0].faction, order[1].faction);
+
+    const position = new Vector3();
+    const heading = new Quaternion();
+    raiders.forEach((ship) => {
+        const index = show.ships.indexOf(ship);
+        assert.equal(show.placeShip(index, ship.fallsAt - 0.01, position, heading).fallen, false);
+        assert.equal(show.placeShip(index, ship.fallsAt, position, heading).fallen, true);
+        assert.ok(gate.position.clone().sub(position).dot(gate.lane) > SHIP_CLASSES.stargate.radius, 'short of the gate');
+    });
+
+    // The fire: both ways while anybody is left to shoot at, everything the guard has on the next to fall; then quiet.
+    const fired = { guard: 0, raiders: 0 };
+    for (let time = 0; time <= show.seconds; time += 1 / 30) {
+        const next = order.find((ship) => time < ship.fallsAt);
+        show.shots(time, (from, to) => {
+            assert.ok(time >= INTRO.stand.fire.from * show.seconds && time < show.quietAt, `a shot at ${time.toFixed(2)} s`);
+            assert.notEqual(show.ships[from].faction, show.ships[to].faction, 'nobody fires on their own side');
+            if (show.ships[from].guard) {
+                assert.equal(show.ships[to], next, 'the guard fires at whichever is next to fall');
+                fired.guard += 1;
+            } else {
+                assert.ok(time < show.ships[from].fallsAt, 'a ship that is shot down fires no more');
+                assert.ok(show.ships[to].guard);
+                fired.raiders += 1;
+            }
+        });
+    }
+    assert.ok(fired.guard > 20 && fired.raiders > 10, `${fired.guard} ${fired.raiders}`);
+    for (const faction of PLAYER_FACTIONS) assert.match(SIDE_COLORS[faction], /^#[0-9a-f]{6}$/, 'each side fires in its own colour');
+});
+
+test('act four: the countdown is out - the gate opens in the holder\'s colour, its ships come through and past the eye, and the hole takes the sky', () => {
+    for (const holder of PLAYER_FACTIONS) {
+        const { gate, show } = lastStand(holder);
+        const field = { charge: 9, open: 9, shut: 9, pulse: 9, faction: null };
+        show.field(0, field);
+        assert.deepEqual(field, { charge: BATTLE_ROYALE.gate.charge.asleep, open: 0, shut: 0, pulse: 0, faction: holder }, 'the holder\'s, and thin: the station is seen through it');
+        show.field(INTRO.stand.opens[0] * show.seconds, field);
+        assert.equal(field.open, 0, 'shut for as long as it is fought over');
+        show.field(INTRO.stand.opens[1] * show.seconds + 0.01, field);
+        assert.equal(field.open, 1);
+        assert.equal(field.charge, 1);
+
+        const eye = new Vector3();
+        const facing = new Quaternion();
+        const position = new Vector3();
+        const heading = new Quaternion();
+        const before = new Vector3();
+        let pulses = 0;
+        for (let index = 0; index < show.guards; index++) {
+            const ship = show.ships[index];
+            const radius = SHIP_CLASSES[ship.classId].radius;
+            assert.ok(ship.leaves >= INTRO.stand.opens[1] * show.seconds - 1e-9, 'nobody runs at a gate that is shut');
+            assert.ok(ship.throughAt > ship.leaves && ship.throughAt < ship.arrives, 'through the gate on the way');
+            assert.ok(ship.arrives <= show.seconds, 'and past the eye before the act is out');
+            // Through the opening, not the ring.
+            show.placeShip(index, ship.throughAt, position, heading);
+            const off = position.clone().sub(gate.position);
+            assert.ok(Math.abs(off.dot(gate.lane)) < 5, `${ship.classId} is in the gate\'s plane at the moment it flashes`);
+            assert.ok(off.length() + radius < SHIP_CLASSES.stargate.portal, `${ship.classId} goes through the opening (${off.length().toFixed(0)} m off its middle)`);
+            assert.ok(forwardOf(heading).dot(gate.lane) > 0.9, 'nose first');
+            show.field(ship.throughAt + 0.01, field);
+            if (field.pulse > 0.9) pulses += 1;
+
+            // It never stops or goes back, and passes clear of the eye.
+            let nearest = Infinity;
+            show.placeShip(index, ship.leaves, before, heading);
+            for (let time = ship.leaves; time <= show.seconds; time += 1 / 120) {
+                const { gone } = show.placeShip(index, time, position, heading);
+                assert.ok(position.clone().sub(before).dot(gate.lane) >= -1e-6);
+                before.copy(position);
+                show.placeViewer(time, eye, facing);
+                nearest = Math.min(nearest, position.distanceTo(eye));
+                assert.equal(gone, time >= ship.arrives);
+            }
+            assert.ok(nearest >= radius + INTRO.stand.clear[0] * 0.8, `${ship.classId} stays clear of the eye (${nearest.toFixed(0)} m)`);
+            assert.ok(nearest <= radius + INTRO.stand.clear[1] * 1.6, 'and close enough to be seen going by');
+            assert.ok(position.clone().sub(eye).dot(forwardOf(facing)) < 0, 'and ends up behind it');
+        }
+        assert.equal(pulses, show.guards, 'the gate flashes for each of them');
+        // The biggest hull is the last through: the small ones are not stuck behind it.
+        const arrivals = show.ships.slice(0, show.guards).map((ship) => ship.arrives);
+        assert.equal(Math.max(...arrivals), arrivals[0]);
+
+        const [small, big] = INTRO.stand.holeSize;
+        assert.equal(show.holeSize(0), small);
+        assert.ok(show.holeSize(show.seconds * 0.5) < small + (big - small) * 0.2, 'the hole holds off while the gate is fought over');
+        assert.ok(Math.abs(show.holeSize(show.seconds) - big) < 1e-9, 'and then it comes on');
+
+        assert.equal(show.warp(show.seconds - INTRO.warp - 0.01), 0);
+        assert.ok(show.warp(show.seconds - INTRO.warp / 2) > 0);
+        assert.ok(Math.abs(show.warp(show.seconds) - 1) < 1e-9, 'it ends in the streaks of the jump into the system');
+        assert.equal(show.fade(0), 1);
+        assert.equal(show.fade(show.seconds), 0, 'the jump takes the picture, not the dark');
+    }
 });
 
 // ---- Skipping it, together -------------------------------------------------------------------
@@ -388,12 +700,80 @@ test('the second act cuts to the stargate: the station, the sleeping gate and th
         assert.ok(world.singularity.size > 0 && world.singularity.size < 0.1, 'the black hole is in the sky already, far off');
         assert.equal(world.warpFactor, 0);
     }
+});
 
-    // The last moments: the jump's streaks come up, and its sound once.
+test('the third act is the road out: the whole system in one sky, stations going by, the side\'s light going up on them', () => {
+    const match = createTestMatch(['host', 'ann'], { start: withIntro });
+    const from = startOf(INTRO_ACT.ROAD);
+    match.run(from + 0.5);
+
+    const before = new Map();
+    for (const device of match.devices) {
+        const { world, ui } = device;
+        assert.equal(world.sectorId, INTRO.road.sectorId);
+        assert.equal(ui.matchIntro.act, INTRO_ACT.ROAD);
+        assert.equal(ui.matchIntro.line, INTRO.goalFrom, 'the words now say what to do');
+        assert.equal(world.ships.filter((ship) => ship.tags.has(STATION_TAG)).length, INTRO.road.hulls);
+        assert.ok(world.findByTag(GATE_TAG), 'the stargate is at the end of the road');
+        assert.equal(world.ships.length, INTRO.road.hulls + 1, 'nothing of the second act is left');
+        assert.equal(world.player.alive, false);
+        assert.ok(world.skyTravel.length() > INTRO.road.skySpeed * 1000 * 0.2, 'the sky is going by');
+        assert.ok(world.player.position.length() < INTRO.road.speed * 1.5);
+        assert.ok(world.singularity.size > 0);
+        assert.ok(world.beams.length >= 1 && world.beams.length <= INTRO.road.hulls, 'the first stations are being taken');
+        before.set(device.id, world.skyTravel.length());
+    }
+    match.run(2.5);
+    for (const device of match.devices) {
+        const { world } = device;
+        assert.ok(world.skyTravel.length() > before.get(device.id) + INTRO.road.skySpeed * 1000 * 2);
+        assert.ok(world.beams.length >= 1 && world.beams.length <= INTRO.road.hulls, `${world.beams.length} lights: only on stations that still stand`);
+        const pilot = match.server.pilots.get(device.id);
+        const own = match.server.mode.contestants.get(pilot.id).faction;
+        assert.ok(world.beams.every((beam) => beam.color === SIDE_COLORS[own]), 'in the colour of the side this device\'s player flies for');
+    }
+});
+
+test('the last act is the last stand: the player\'s side holds the gate\'s station, the others are shot down, and its ships go through', () => {
+    const match = createTestMatch(['host', 'ann'], { start: withIntro });
+    const from = startOf(INTRO_ACT.STAND);
+    match.run(from + 0.6);
+
+    const sideOf = (device) => match.server.mode.contestants.get(device.id).faction;
+    for (const device of match.devices) {
+        const { world, ui } = device;
+        const own = sideOf(device);
+        assert.equal(world.sectorId, GATE_SECTOR);
+        assert.equal(ui.matchIntro.act, INTRO_ACT.STAND);
+        assert.equal(world.skyTravel.length(), 0, 'the sky stands still again');
+        assert.ok(world.findByTag(STATION_TAG) && world.findByTag(GATE_TAG));
+        assert.equal(world.gateField.faction, own, 'the gate wears the colour of the player\'s own side');
+        assert.equal(world.gateField.open, 0);
+        const fleets = world.ships.filter((ship) => !ship.tags.has(STATION_TAG) && !ship.tags.has(GATE_TAG));
+        assert.ok(fleets.some((ship) => ship.faction === own));
+        for (const faction of PLAYER_FACTIONS) assert.ok(fleets.some((ship) => ship.faction === faction), `${faction} is there`);
+        assert.ok(world.beams.some((beam) => beam.kind === 'lance' && beam.color === SIDE_COLORS[own]), 'its light is on the station');
+        assert.equal(world.warpFactor, 0);
+    }
+    match.run(INTRO.stand.raid.falls[1] * INTRO.stand.seconds - 0.6 + 0.2);
+    for (const device of match.devices) {
+        const own = sideOf(device);
+        const fleets = device.world.ships.filter((ship) => !ship.tags.has(STATION_TAG) && !ship.tags.has(GATE_TAG));
+        assert.ok(fleets.length > 0 && fleets.every((ship) => ship.faction === own), 'everybody who came at the gate has been shot down');
+        assert.equal(device.world.beams.length, 1, 'and the firing has stopped');
+        assert.equal(device.ui.matchIntro.line, INTRO.lines.length - 1);
+    }
+
+    // The last moments: the gate is open, the side's ships are away through it, the jump's streaks come up, and its sound once.
     const warps = [];
     match.clients[0].session.events.on('warp', ({ stage }) => warps.push(stage));
-    match.run(INTRO.gate.seconds - 1.5 - 0.4);
-    for (const device of match.devices) assert.ok(device.world.warpFactor > 0.3, `${device.id}: ${device.world.warpFactor}`);
+    match.run(INTRO.seconds - match.clock() - 0.3);
+    for (const device of match.devices) {
+        assert.equal(device.world.gateField.open, 1);
+        assert.ok(device.world.warpFactor > 0.3, `${device.id}: ${device.world.warpFactor}`);
+        assert.ok(device.world.singularity.size > INTRO.stand.holeSize[0] * 2, 'the hole is coming on');
+        assert.ok(device.world.ships.filter((ship) => ship.faction === sideOf(device)).length < 3, 'most of the guard is through and gone');
+    }
     assert.deepEqual(warps, ['spool']);
 });
 
@@ -421,6 +801,7 @@ test('when the host lets the ships in, every device drops the story in the same 
         assert.equal(device.ui.match.intro, null);
         assert.equal(device.world.ships.filter((ship) => ship.classId === BATTLE_ROYALE.station.classId).length, 1, 'the place is the host\'s: nothing of the stage is left in it');
         assert.equal(device.world.singularity.size, 0);
+        assert.equal(device.world.skyTravel.length(), 0, 'and the sky is this planet\'s, standing still');
         assert.equal(presenterOf(device).intro, null);
     }
     assert.deepEqual(warps, ['spool', 'arrive'], 'out of the story\'s jump into the system');
@@ -570,17 +951,19 @@ test('in the headset nothing is put over the story - until the pilot skips it', 
 const words = (key, params) => (params ? `${key}${JSON.stringify(params)}` : key);
 
 test('the headset\'s caption: the line that is up, the pilot\'s own side first, and how to skip', () => {
-    const last = INTRO.lines.length - 1;
-    const first = storyCaption({ act: INTRO_ACT.FALL, line: 0, sides: false, skipped: false }, introState(null).match, words, last);
+    const goal = INTRO.goalFrom;
+    const first = storyCaption({ act: INTRO_ACT.FALL, line: 0, sides: false, skipped: false }, introState(null).match, words, goal);
     assert.equal(first.title, 'mp.intro.title');
     assert.equal(first.line, 'mp.intro.line1');
     assert.deepEqual([first.last, first.yours, first.others], [false, null, null]);
     assert.ok(first.hint.startsWith('mp.intro.skipVR') && first.hint.includes('mp.intro.entering{"seconds":3}'));
 
-    const end = storyCaption(WATCHING, introState(null, { voted: 1, voters: 2, you: false }).match, words, last);
+    const story = storyCaption({ ...WATCHING, line: goal - 1 }, introState(null).match, words, goal);
+    assert.deepEqual([story.line, story.last], [`mp.intro.line${goal}`, false]);
+    const end = storyCaption(WATCHING, introState(null, { voted: 1, voters: 2, you: false }).match, words, goal);
     assert.equal(end.title, null);
     assert.equal(end.line, 'mp.intro.line5');
-    assert.equal(end.last, true);
+    assert.equal(end.last, true, 'a line that says what to do stands out');
     assert.ok(end.yours.includes('mp.faction.umbra') && end.yours.includes('"count":2'), end.yours);
     assert.ok(end.others.includes('mp.faction.dawn') && end.others.includes('mp.faction.pirate') && !end.others.includes('umbra'), end.others);
     assert.ok(end.hint.includes('mp.intro.votes{"voted":1,"voters":2'), 'and that somebody has skipped already');
@@ -600,8 +983,8 @@ test('the caption is drawn under the line of sight, clear of the middle of the v
             return true;
         },
     });
-    const last = INTRO.lines.length - 1;
-    const long = { ...storyCaption(WATCHING, introState(null).match, (key) => translate('en', key).replace(/\{\w+\}/g, '4'), last), title: 'Helion is dying' };
+    const goal = INTRO.goalFrom;
+    const long = { ...storyCaption(WATCHING, introState(null).match, (key) => translate('en', key).replace(/\{\w+\}/g, '4'), goal), title: 'Helion is dying' };
     drawStoryCaption(ctx, long, 640, 'sans-serif');
 
     const texts = calls.filter((call) => call.name === 'fillText');

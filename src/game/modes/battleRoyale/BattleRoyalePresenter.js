@@ -155,7 +155,7 @@ export class BattleRoyalePresenter {
         if (!this.intro) return;
         this.intro.end();
         this.intro = null;
-        const seconds = BATTLE_ROYALE.intro.gate.warp;
+        const seconds = BATTLE_ROYALE.intro.warp;
         this.warp = { phase: 'spool', elapsed: seconds, seconds };
     }
 

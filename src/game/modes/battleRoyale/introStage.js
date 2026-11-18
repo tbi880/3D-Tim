@@ -1,11 +1,12 @@
-import { BATTLE_ROYALE, STAR_SYSTEM } from '../../config/battleRoyale.js';
+import { Vector3 } from 'three';
+import { BATTLE_ROYALE, PLAYER_FACTIONS, SIDE_COLORS, STAR_SYSTEM } from '../../config/battleRoyale.js';
 import { FACTION } from '../../config/gameConfig.js';
 import { SECTORS } from '../../config/sectors.js';
 import { SHIP_CLASSES } from '../../config/shipClasses.js';
 import { destroyShip } from '../../core/systems/damage.js';
 import { BR_REQUEST } from './battleRoyaleProtocol.js';
-import { Exodus, GateVigil, INTRO_ACT, IntroClock, introMoment } from './introShow.js';
-import { STATION_TAG, buildGate, gatePose, stationPose } from './station.js';
+import { Crossing, Exodus, GateVigil, INTRO_ACT, IntroClock, LastStand, introMoment } from './introShow.js';
+import { GATE_TAG, STATION_TAG, buildGate, gatePose, stationPose } from './station.js';
 
 /** The planet the stargate stands at. */
 const GATE_PLANET = STAR_SYSTEM.planets.find((planet) => planet.gate);
@@ -15,12 +16,18 @@ const FALLBACK_SHIP = 'kestrel';
 const ASK_AGAIN_SECONDS = 1.5;
 /** A key, click or button this soon after the story starts on this device is the one that started the match, not a wish to skip it (seconds). */
 const SKIP_GUARD_SECONDS = 0.7;
+/** The side whose part the last acts show the player in when the host never said which is theirs. */
+const FALLBACK_SIDE = PLAYER_FACTIONS[0];
+
+const scratchStart = new Vector3();
+const scratchEnd = new Vector3();
 
 /**
  * The story before a battle royale on one device's stage (the choreography is introShow.js).
  *
  * From the host's first word that the story is on until its word that it is over, this
- * device's picture is the story's: the dying sun, then the stargate. Nothing here decides
+ * device's picture is the story's: the dying sun, the stargate, the road out past every
+ * planet's station, and the last stand at the gate. Nothing here decides
  * anything - the host counts the seconds and lets every ship into the system at once - so a
  * device that is slow to set its stage, or shows none of it, enters with everybody else.
  *
@@ -49,6 +56,9 @@ export class IntroStage {
         this.askedAt = -Infinity;
         /** True once the jump's streaks have started (their sound is played once). */
         this.spooling = false;
+        /** How each act's stage is set, and how it is played (seconds into the act). */
+        this.stages = { [INTRO_ACT.FALL]: this.stageFall, [INTRO_ACT.GATE]: this.stageGate, [INTRO_ACT.ROAD]: this.stageRoad, [INTRO_ACT.STAND]: this.stageStand };
+        this.plays = { [INTRO_ACT.FALL]: this.playFall, [INTRO_ACT.GATE]: this.playGate, [INTRO_ACT.ROAD]: this.playRoad, [INTRO_ACT.STAND]: this.playStand };
         /** What the page and the headset were last told (`matchIntro` of the game store), as text, to tell them only of changes. */
         this.published = null;
         this.publish();
@@ -78,8 +88,7 @@ export class IntroStage {
         this.clock.advance(dt);
         const moment = introMoment(this.clock.elapsed, this.timing);
         if (moment.act !== this.act) this.setStage(moment.act);
-        if (this.act === INTRO_ACT.FALL) this.playFall(moment.at);
-        else this.playGate(moment.at);
+        this.plays[this.act].call(this, moment.at);
         this.publish(moment);
     }
 
@@ -96,7 +105,14 @@ export class IntroStage {
 
     setStage(act) {
         this.act = act;
-        this.stage = act === INTRO_ACT.FALL ? this.stageFall() : this.stageGate();
+        this.stage = this.stages[act].call(this);
+    }
+
+    /** The side the player flies for: the last acts show its part in the match. */
+    ownSide() {
+        const { client } = this;
+        const faction = client.state?.players.find((player) => player.id === client.localPlayerId)?.faction;
+        return PLAYER_FACTIONS.includes(faction) ? faction : FALLBACK_SIDE;
     }
 
     /**
@@ -186,6 +202,101 @@ export class IntroStage {
         show.placeViewer(elapsed, eye.position, eye.quaternion);
         ships.forEach((ship, index) => show.placeShip(index, elapsed, ship.position, ship.quaternion));
         show.field(elapsed, world.gateField);
+        world.screenFade = show.fade(elapsed);
+    }
+
+    /**
+     * Act three's stage: the whole system in one sky, a few stations down the road (the same
+     * hulls again and again: introShow.js `Crossing`) and the stargate off the last of them.
+     */
+    stageRoad() {
+        const { client, session, timing } = this;
+        const { world } = session;
+        const { sectorId } = timing.road;
+        client.takeStage(sectorId);
+        const show = new Crossing({
+            timing: timing.road,
+            planets: SECTORS[sectorId].backdrop.slice(0, STAR_SYSTEM.planets.length),
+            gateOffset: BATTLE_ROYALE.gate.offset,
+            claim: timing.claim,
+            charge: BATTLE_ROYALE.gate.charge,
+        });
+        const scenery = (classId, tag) => world.spawnShip(classId, { faction: FACTION.NEUTRAL, tags: [tag], invulnerable: true, targetable: false });
+        const hulls = Array.from({ length: show.hulls }, () => scenery(BATTLE_ROYALE.station.classId, STATION_TAG));
+        const gate = scenery(BATTLE_ROYALE.gate.classId, GATE_TAG);
+        gate.position.copy(show.gate);
+        gate.quaternion.copy(show.turned);
+        world.singularity.direction.copy(show.hole);
+        world.singularity.size = timing.road.holeSize;
+        return { show, eye: this.spawnEye(), hulls, color: SIDE_COLORS[this.ownSide()] };
+    }
+
+    playRoad(elapsed) {
+        const { world } = this.session;
+        const { show, eye, hulls, color } = this.stage;
+        show.placeViewer(elapsed, eye.position, eye.quaternion);
+        show.skyTravel(elapsed, world.skyTravel);
+        hulls.forEach((hull, index) => show.placeHull(index, elapsed, hull.position, hull.quaternion));
+        // (Nothing is simulated on a stage: the beams of a frame are whatever is put here.)
+        world.beams.length = 0;
+        show.stations.forEach((station, index) => {
+            const width = show.light(index, elapsed, scratchStart, scratchEnd);
+            if (width > 0) world.addBeam(scratchStart, scratchEnd, color, width, 'lance');
+        });
+        show.field(elapsed, world.gateField);
+        world.screenFade = show.fade(elapsed);
+    }
+
+    /** Act four's stage: the stargate and its station again, the player's side on guard at the gate and the others coming at it. */
+    stageStand() {
+        const { client, session, timing } = this;
+        const { world } = session;
+        const { sectorId } = GATE_PLANET;
+        const start = SECTORS[sectorId].playerStart;
+        client.takeStage(sectorId);
+
+        const stationAt = stationPose(start, BATTLE_ROYALE.station);
+        world.spawnShip(BATTLE_ROYALE.station.classId, {
+            faction: FACTION.NEUTRAL, position: stationAt.position, quaternion: stationAt.quaternion.toArray(),
+            tags: [STATION_TAG], invulnerable: true, targetable: false,
+        });
+        buildGate(world, sectorId, BATTLE_ROYALE.station, BATTLE_ROYALE.gate);
+        const show = new LastStand({
+            gate: gatePose(start, BATTLE_ROYALE.station, BATTLE_ROYALE.gate),
+            station: stationAt,
+            timing: timing.stand,
+            warp: timing.warp,
+            holder: this.ownSide(),
+            sides: PLAYER_FACTIONS,
+            claim: timing.claim,
+            charge: BATTLE_ROYALE.gate.charge,
+        });
+        const ships = show.ships.map(({ classId, faction }) => world.spawnShip(classId, { faction, local: false }));
+        world.singularity.direction.copy(show.hole);
+        return { show, eye: this.spawnEye(), ships };
+    }
+
+    playStand(elapsed) {
+        const { session } = this;
+        const { world } = session;
+        const { show, eye, ships } = this.stage;
+        show.placeViewer(elapsed, eye.position, eye.quaternion);
+        ships.forEach((ship, index) => {
+            if (!ship.alive) return;
+            const { fallen, gone, running } = show.placeShip(index, elapsed, ship.position, ship.quaternion);
+            ship.speed = running ? ship.cls.maxSpeed : 0;
+            ship.boosting = running && ship.isPlayer;
+            if (fallen) destroyShip(world, ship, null, { shown: true });
+            // Past the eye and away.
+            else if (gone) world.removeShip(ship);
+        });
+        world.beams.length = 0;
+        world.addBeam(show.light.start, show.light.end, SIDE_COLORS[show.holder], show.light.width, 'lance');
+        show.shots(elapsed, (from, to) => {
+            if (ships[from].alive && ships[to].alive) world.addBeam(ships[from].position, ships[to].position, SIDE_COLORS[ships[from].faction], this.timing.stand.fire.width, 'beam', ships[from], ships[to]);
+        });
+        show.field(elapsed, world.gateField);
+        world.singularity.size = show.holeSize(elapsed);
         world.warpFactor = show.warp(elapsed);
         world.screenFade = show.fade(elapsed);
         if (world.warpFactor > 0 && !this.spooling) {

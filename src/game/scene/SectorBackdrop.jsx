@@ -200,6 +200,7 @@ function NebulaDome({ sky }) {
 
 const KM = 1000;
 const scratchOffset = new THREE.Vector3();
+const scratchEye = new THREE.Vector3();
 
 /**
  * Runs after the camera (-1) and before the views (0), so the distant bodies, which hang
@@ -236,6 +237,9 @@ const pictures = { frame: 0, takenAt: -1 };
  *
  * While a black hole is pulling the place in (multiplayer: `world.tide`) the body is drawn out
  * towards it, darkens, and is finally torn away (Impostor `tear`).
+ *
+ * A show may carry the eye across the whole star system (`world.skyTravel`: metres travelled
+ * that only the sky knows of): the bodies then go by as they would, growing and falling behind.
  */
 function BackdropObject({ config, layer, active, world }) {
     const groupRef = useRef(null);
@@ -243,7 +247,7 @@ function BackdropObject({ config, layer, active, world }) {
         () => new THREE.Vector3().fromArray(config.direction).normalize().multiplyScalar(config.distanceKm * KM),
         [config],
     );
-    const impostor = useMemo(() => new Impostor(layer), [layer]);
+    const impostor = useMemo(() => new Impostor(layer, config.pictureSize ?? null), [layer, config]);
     const local = useRef({ bounds: null, nextPicture: 0, pictureEye: new THREE.Vector3() });
     useEffect(() => () => impostor.dispose(), [impostor]);
     // Before the first frame is drawn, or the full model would flash up once.
@@ -259,7 +263,10 @@ function BackdropObject({ config, layer, active, world }) {
     useFrame(({ gl, scene, clock }) => {
         if (!active) return;
         const group = groupRef.current;
-        const offset = scratchOffset.copy(truePosition).sub(viewPose.position);
+        // Where the eye is among the distant bodies: where it is in this place, and as far on as a show has carried it.
+        const eye = scratchEye.copy(viewPose.position);
+        if (world) eye.add(world.skyTravel);
+        const offset = scratchOffset.copy(truePosition).sub(eye);
         const shrink = SKY_DISTANCE / offset.length();
         // The parent group already sits on the camera, so this is a camera-relative position.
         group.position.copy(offset).multiplyScalar(shrink);
@@ -276,12 +283,12 @@ function BackdropObject({ config, layer, active, world }) {
         // while the sheet is in view, and never two bodies in one frame.
         const stale = config.animation
             ? clock.elapsedTime >= state.nextPicture
-            : state.pictureEye.distanceTo(viewPose.position) > STILL_PICTURE_ANGLE * offset.length();
+            : state.pictureEye.distanceTo(eye) > STILL_PICTURE_ANGLE * offset.length();
         const due = !impostor.ready || (stale && impostor.seen);
         if (due && pictures.takenAt !== pictures.frame) {
             pictures.takenAt = pictures.frame;
             state.nextPicture = clock.elapsedTime + 1 / (config.pictureRate ?? ANIMATED_PICTURE_RATE);
-            state.pictureEye.copy(viewPose.position);
+            state.pictureEye.copy(eye);
             impostor.refresh(gl, scene);
         }
     });
@@ -390,7 +397,7 @@ export default function SectorBackdrop({ session = null }) {
                 {Object.values(SECTORS).map((other) => (
                     <group key={other.id} visible={other.id === sectorId}>
                         {other.backdrop.map((config, index) => (
-                            <BackdropObject key={config.model} config={config} layer={FIRST_BODY_LAYER + index} active={other.id === sectorId} world={session?.world ?? null} />
+                            <BackdropObject key={`${index}:${config.model}`} config={config} layer={FIRST_BODY_LAYER + index} active={other.id === sectorId} world={session?.world ?? null} />
                         ))}
                     </group>
                 ))}

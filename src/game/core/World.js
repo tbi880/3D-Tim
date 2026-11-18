@@ -98,6 +98,13 @@ export class World {
          * `singularity.direction` says.
          */
         this.tide = { strain: 0, falling: 0, ripped: 0, flash: 0 };
+        /**
+         * How far the eye has travelled across the star system, in metres, beyond where it is in
+         * this place - for the distant bodies of the sky only (scene/SectorBackdrop.jsx). A show
+         * that crosses the system in seconds moves this and the planets go by, while everything
+         * near stays where ordinary numbers can hold it. Nothing in play moves it.
+         */
+        this.skyTravel = new Vector3();
     }
 
     // ---- Lifecycle ----------------------------------------------------------------------
@@ -122,6 +129,7 @@ export class World {
         Object.assign(this.gateField, { charge: 0, open: 0, shut: 0, pulse: 0, faction: null });
         this.singularity.size = 0;
         Object.assign(this.tide, { strain: 0, falling: 0, ripped: 0, flash: 0 });
+        this.skyTravel.set(0, 0, 0);
     }
 
     /**

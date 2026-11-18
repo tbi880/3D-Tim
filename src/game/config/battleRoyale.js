@@ -31,6 +31,8 @@ export const STAR_SYSTEM = Object.freeze({
  * nothing to stop one pirate shooting another (core/systems/damage.js `mayAttack`).
  */
 export const PLAYER_FACTIONS = Object.freeze([FACTION.DAWN, FACTION.UMBRA, FACTION.PIRATE]);
+/** The colour each side's light has in the world: the stargate's field when the side holds it, the light on a station it holds. */
+export const SIDE_COLORS = Object.freeze({ [FACTION.DAWN]: '#4fc3ff', [FACTION.UMBRA]: '#c45cff', [FACTION.PIRATE]: '#ffae42' });
 /**
  * Seats in a full match, by side: ten players, four Federation, four Umbra, two pirates. A
  * match with fewer players is dealt in the same proportions (allegiance.js dealSides), and
@@ -63,20 +65,35 @@ export const BATTLE_ROYALE = Object.freeze({
     friendlyFire: true,
 
     /**
-     * Before anybody flies: the story so far, told as the ending is - a show in two acts that
-     * each device stages for itself (modes/battleRoyale/introShow.js), with a line of words
-     * under it. For these seconds the players are not in the system at all - nothing can touch
-     * them - and look on from outside. The host counts the seconds, so when they are up every
-     * ship drops out of warp at the same moment, whatever a device was showing; and they are up
-     * at once when every player has asked to skip the story (the computer-flown ones are not asked).
+     * Before anybody flies: the story so far and what there is to do about it, told as the
+     * ending is - a show in four acts that each device stages for itself
+     * (modes/battleRoyale/introShow.js), with a line of words under it. For these seconds the
+     * players are not in the system at all - nothing can touch them - and look on from outside.
+     * The host counts the seconds, so when they are up every ship drops out of warp at the same
+     * moment, whatever a device was showing; and they are up at once when every player has asked
+     * to skip the story (the computer-flown ones are not asked).
+     *
+     * The first two acts are the story (the dying sun; the one way out and who is trapped with
+     * it), the last two what a side has to do: take the stations on the way out, then take the
+     * stargate's and hold it until the last countdown ends. `seconds` is the sum of the acts'.
      *
      * `lines` are the seconds at which each line of the story comes up ('mp.intro.line1'...);
-     * the sides and their pilots stand under the story from `sides` on.
+     * from line `goalFrom` (0 the first) on they say what to do, and are written as such. The
+     * sides and their pilots stand under the story from `sides` on. It ends in `warp` seconds
+     * of the streaks of the jump that brings every ship into the system.
      */
     intro: Object.freeze({
-        seconds: 14,
-        lines: Object.freeze([0, 3.5, 7, 9.4, 11.8]),
-        sides: 7,
+        seconds: 20,
+        lines: Object.freeze([0, 3, 6, 8.2, 10.5, 14.5, 17.3]),
+        goalFrom: 4,
+        sides: 6,
+        warp: 1.3,
+        /**
+         * The light that stands on a station a side holds, in the acts that show what to do: a
+         * pillar through its tower (`from` to `to` in the station's own axes, `width` metres
+         * thick), in the side's colour (SIDE_COLORS).
+         */
+        claim: Object.freeze({ from: Object.freeze([0, -4300, 2250]), to: Object.freeze([0, 7600, 2250]), width: 110 }),
         /**
          * Act one, the dying sun (`sectorId`'s sky: the black hole stands in `hole`'s direction):
          * seen from `seat` (the sector's own axes), drifting towards the hole at `drift` metres a
@@ -84,7 +101,7 @@ export const BATTLE_ROYALE = Object.freeze({
          * the `straggler` hangs far ahead, engines burning, falling in all the same, and is torn apart.
          */
         fall: Object.freeze({
-            seconds: 7,
+            seconds: 6,
             sectorId: 'collapse',
             hole: Object.freeze([-0.25, 0.14, -1]),
             seat: Object.freeze([120, 40, 700]),
@@ -108,7 +125,7 @@ export const BATTLE_ROYALE = Object.freeze({
              * the line of sight), how hard it is dragged in (m/s2), the seconds it is drawn out before
              * it bursts, and the share of `seconds` at which it does.
              */
-            straggler: Object.freeze({ classId: 'harrier', faction: FACTION.DAWN, from: Object.freeze([-360, 150, 800]), pull: 40, stretch: 1.8, torn: 0.62 }),
+            straggler: Object.freeze({ classId: 'harrier', faction: FACTION.DAWN, from: Object.freeze([-360, 150, 800]), pull: 40, stretch: 1.8, torn: 0.56 }),
             /** Seconds the picture takes to come up, and to go dark before the next act. */
             cut: 0.7,
             dark: 0.5,
@@ -117,10 +134,9 @@ export const BATTLE_ROYALE = Object.freeze({
          * Act two, the way out: the stargate at the last planet, asleep, and the two fleets that
          * guard it facing each other across the road to it, with the pirates lying low beside
          * them. Places are in the gate's axes, [sideways, above, back down the approach] in metres.
-         * It ends in the streaks of the jump that brings every ship into the system.
          */
         gate: Object.freeze({
-            seconds: 7,
+            seconds: 4.5,
             seat: Object.freeze([120, -200, 3900]),
             /** Metres per second the eye closes on the gate. */
             drift: 35,
@@ -133,13 +149,100 @@ export const BATTLE_ROYALE = Object.freeze({
             /** How far each fleet's noses are turned from the gate towards the road between them (radians). */
             inward: 0.5,
             /** The gate stirs in its sleep as the story comes to it: the share of `seconds` at which it flickers, and how strongly. */
-            stir: Object.freeze({ at: 0.36, charge: 0.4, seconds: 1.6 }),
+            stir: Object.freeze({ at: 0.3, charge: 0.4, seconds: 1.6 }),
             /** The black hole, a long way off still, back the way everybody will come (the gate's axes), and how much of the sky it has. */
             hole: Object.freeze([-0.18, 0.1, -1]),
             holeSize: 0.02,
-            /** Seconds the picture takes to come up, and the seconds of jump streaks it ends in. */
+            /** Seconds the picture takes to come up, and to go dark before the next act. */
             cut: 0.6,
-            warp: 1.6,
+            dark: 0.4,
+        }),
+        /**
+         * Act three, the road out: the eye crosses the whole system in one go, from the innermost
+         * planet to the last, flying straight along `heading` (the axes of `sectorId`, whose sky has
+         * the planets in a row) and looking the way it goes. Each planet goes by with its station,
+         * and on each station the light of the player's own side goes up as the eye reaches it:
+         * every one of them is worth taking.
+         *
+         * The planets are sky, and go by at `skySpeed` kilometres a second; the stations are hulls,
+         * and go by at `speed` metres a second, each level with the eye at the moment its planet is.
+         */
+        road: Object.freeze({
+            seconds: 4,
+            sectorId: 'helion',
+            heading: Object.freeze([0, 0, -1]),
+            skySpeed: 100_000,
+            speed: 20_000,
+            /** Where a station stands as the eye goes by it: metres to the side its planet is on, and above the eye's line. */
+            station: Object.freeze([4300, 150]),
+            /** Most stations there are at once (one that is `behind` metres behind the eye becomes one further down the road). */
+            hulls: 3,
+            behind: 4500,
+            /** The side's light goes up on a station this many seconds before the eye is level with it, and takes this long to. */
+            claimed: Object.freeze({ before: 1, seconds: 0.35 }),
+            /** The black hole, behind (the sector's axes), and how much of the sky it has. */
+            hole: Object.freeze([0.12, 0.06, 1]),
+            holeSize: 0.05,
+            /** Seconds the picture takes to come up, and to go dark before the next act. */
+            cut: 0.4,
+            dark: 0.35,
+        }),
+        /**
+         * Act four, the last stand: how a match is won. Seen from beyond the stargate, looking back
+         * through its ring at the last station - which the player's own side holds (its light is on
+         * it) - and at the black hole in the sky behind. The other sides come up at the gate and are shot
+         * down; then the countdown is out: the gate opens for the side that holds the station, and
+         * its ships come through it, past the eye and away, as the hole takes the sky.
+         * Places are in the gate's axes, [sideways, above, back down the approach] in metres
+         * (`back` below zero is beyond the gate); times are shares of `seconds`.
+         */
+        stand: Object.freeze({
+            seconds: 5.5,
+            seat: Object.freeze([300, 150, -1900]),
+            lookAt: Object.freeze([0, -900, 3000]),
+            /** Metres per second the eye backs away from the gate. */
+            drift: 30,
+            /** The ships of whichever side holds the station ([class, count], biggest first), in front of the gate; `spread` is the box they are scattered in. */
+            guard: Object.freeze({
+                at: Object.freeze([0, -320, 600]),
+                spread: Object.freeze([600, 260, 250]),
+                ships: Object.freeze({
+                    [FACTION.DAWN]: Object.freeze([['harrier', 1], ['dart', 3]]),
+                    [FACTION.UMBRA]: Object.freeze([['warden', 1], ['corvette', 1], ['raider', 2]]),
+                    [FACTION.PIRATE]: Object.freeze([['bulwark', 1], ['kestrel', 2], ['shrike', 1]]),
+                }),
+            }),
+            /**
+             * The ships of each other side, coming up from the station at the gate: from `from` to
+             * `to`, the first side on the left and the second on the right (`aside` metres off the
+             * road), shot down one after another between the shares `falls`.
+             */
+            raid: Object.freeze({
+                from: Object.freeze([0, -1900, 4300]),
+                to: Object.freeze([0, -500, 1300]),
+                aside: 1000,
+                spread: Object.freeze([320, 220, 500]),
+                ships: Object.freeze({
+                    [FACTION.DAWN]: Object.freeze([['harrier', 1], ['dart', 2]]),
+                    [FACTION.UMBRA]: Object.freeze([['warden', 1], ['corvette', 1]]),
+                    [FACTION.PIRATE]: Object.freeze([['kestrel', 2], ['shrike', 1]]),
+                }),
+                falls: Object.freeze([0.22, 0.56]),
+            }),
+            /** The fire between them: when it starts, how thick a beam is (metres), and bursts a second. */
+            fire: Object.freeze({ from: 0.07, width: 14, rate: 2.2 }),
+            /** When the gate starts to open and is open; when the first and the last of the side's ships are past the eye. */
+            opens: Object.freeze([0.56, 0.68]),
+            leaves: Object.freeze([0.8, 0.97]),
+            /** How hard they accelerate (1 = steady speed), how far from the eye they pass ([nearest, farthest], a hull's own radius more), and how far behind it they are let go of. */
+            acceleration: 2.4,
+            clear: Object.freeze([40, 150]),
+            behind: 900,
+            /** The black hole behind the station (the gate's axes), and how much of the sky it has as the act starts and ends. */
+            hole: Object.freeze([0.1, 0.16, -1]),
+            holeSize: Object.freeze([0.03, 0.34]),
+            /** Seconds the picture takes to come up. */
+            cut: 0.4,
         }),
     }),
     /**

@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
-import { FACTION } from '../../config/gameConfig.js';
+import { SIDE_COLORS } from '../../config/battleRoyale.js';
 
 /**
  * The field across a stargate's opening: one disc, drawn by a shader, facing both ways.
@@ -19,11 +19,7 @@ import { FACTION } from '../../config/gameConfig.js';
  */
 
 /** The field's colour for each side that can hold the gate, and its own when nobody does. */
-const FIELD_COLORS = Object.freeze({
-    [FACTION.DAWN]: new THREE.Color('#4fc3ff'),
-    [FACTION.UMBRA]: new THREE.Color('#c45cff'),
-    [FACTION.PIRATE]: new THREE.Color('#ffae42'),
-});
+const FIELD_COLORS = Object.freeze(Object.fromEntries(Object.entries(SIDE_COLORS).map(([faction, color]) => [faction, new THREE.Color(color)])));
 const OWN_COLOR = new THREE.Color('#9fe8ff');
 /** How quickly the colour follows a change of holder (1/s). */
 const TINT_FOLLOW = 2;

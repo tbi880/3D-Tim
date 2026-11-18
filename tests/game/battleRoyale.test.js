@@ -3563,7 +3563,7 @@ test('a player who leaves during the introduction never enters the system', () =
 test('the introduction is not shortened by a quick match', () => {
     const { mode } = createTestServer(['a'], { start: { settings: { intro: 'play', pace: 'quick' } } });
     assert.equal(mode.introLeft, BATTLE_ROYALE.intro.seconds);
-    assert.equal(BATTLE_ROYALE.intro.seconds, 14);
+    assert.equal(BATTLE_ROYALE.intro.seconds, 20);
 });
 
 test('on each device the introduction shows the sides and their pilots before any ship exists', () => {

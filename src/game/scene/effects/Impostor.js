@@ -95,9 +95,15 @@ export class Impostor {
     /** While true no impostor takes a new picture (for measuring what the pictures cost: xr/vrBenchmark.js). */
     static frozen = false;
 
-    /** @param {number} layer the three.js layer the model's meshes are on (see `hideFromMainCameras`) */
-    constructor(layer) {
+    /**
+     * @param {number} layer the three.js layer the model's meshes are on (see `hideFromMainCameras`)
+     * @param {number | null} [pictureSize] pixels along the picture's side, whatever the model's
+     *        size in the sky: for one that grows from a dot to half the sky in a second (a planet
+     *        a show flies past), which would otherwise be given a new texture every few frames
+     */
+    constructor(layer, pictureSize = null) {
         this.layer = layer;
+        this.pictureSize = pictureSize;
         this.camera = new THREE.PerspectiveCamera(30, 1, 1, 10);
         this.camera.layers.set(layer);
         this.target = null;
@@ -215,7 +221,7 @@ export class Impostor {
     }
 
     #draw(gl, scene) {
-        const size = THREE.MathUtils.clamp(Math.round(THREE.MathUtils.radToDeg(2 * this.halfAngle) * PIXELS_PER_DEGREE), MIN_SIZE, MAX_SIZE);
+        const size = this.pictureSize ?? THREE.MathUtils.clamp(Math.round(THREE.MathUtils.radToDeg(2 * this.halfAngle) * PIXELS_PER_DEGREE), MIN_SIZE, MAX_SIZE);
         const target = this.#targetOfSize(gl, size);
 
         // Drawn with this impostor's own camera, and without disturbing what the renderer was
