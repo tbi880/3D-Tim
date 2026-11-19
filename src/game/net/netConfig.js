@@ -29,8 +29,11 @@ export const NET = Object.freeze({
      *    (core/systems/tidalStress.js). Nothing new is sent, but the host and the device that
      *    flies its own ship ahead of it must fly it by the same rules, or the ship is pulled
      *    back at every word from the host.
+     * 12: every sector's soft edge is twice as far out (WORLD.arenaRadius 12 km -> 24 km). The
+     *    device that flies its own ship ahead of the host turns it back at that edge too, so an
+     *    older device would be pulled round 12 km early at every word from a newer host.
      */
-    protocolVersion: 11,
+    protocolVersion: 12,
 
     /** World snapshots the host sends each client per second. */
     snapshotHz: 30,

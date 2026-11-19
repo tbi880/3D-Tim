@@ -109,8 +109,14 @@ export const DIFFICULTY_ORDER = ['cadet', 'captain', 'admiral'];
 export const DEFAULT_DIFFICULTY = 'captain';
 
 export const WORLD = Object.freeze({
-    /** Soft edge of every sector; past it the helm is nudged back towards the centre. */
-    arenaRadius: 12000,
+    /**
+     * Soft edge of every sector (metres from its origin); past it the helm of players and NPCs is
+     * nudged back towards the centre. The one place this size is set: 24 km since 2026-11-19
+     * (was 12 km). What a sector places - stations, fleets, rocks, arrival spots, the story's
+     * spawns - stays within ~10 km of the origin, so this only adds room to fly; planets are
+     * thousands of km out. Clients fly their own ship by it too (NET.protocolVersion 12).
+     */
+    arenaRadius: 24000,
     /** Base length (seconds) of a ship's warp-in; scaled up for large ships. */
     warpInSeconds: 1.1,
     /** Longest simulation step. Larger frame gaps (tab switch) are clamped to this. */
