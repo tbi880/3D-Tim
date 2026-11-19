@@ -345,12 +345,17 @@ function Effects({ session, textures }) {
             // blast, and - a beat apart, along what is left of the hull - the blasts it sets off.
             const centre = scratchHullPosition.clone();
             const hull = scratchHullQuaternion.clone();
+            /** Places all along the hull, for what a very large one leaves hanging. */
+            const wide = huge ? Array.from({ length: 6 }, () => toWorld(randomHullPoint(ship, scratchVector), new THREE.Vector3())) : [];
             const carried = drift.clone();
             startFlare(centre, Math.min(size * 16, 5200), huge ? 1.1 : 0.8, 1.8);
             blast(centre, size * 0.6, { drift: carried });
-            for (let i = 0; i < (huge ? 6 : 4); i++) {
+            // (A hull kilometres long does not go in one place: it goes all along its length, one blast after another for a second and more.)
+            const chain = huge ? 16 : 4;
+            for (let i = 0; i < chain; i++) {
                 const at = toWorld(randomHullPoint(ship, scratchVector), new THREE.Vector3());
-                pending.current.push({ delay: 0.07 + i * 0.09 + Math.random() * 0.05, run: () => blast(at.addScaledVector(carried, 0.1 + i * 0.09), size * (0.2 + Math.random() * 0.16), { drift: carried, lit: false }) });
+                const delay = 0.07 + i * 0.09 + Math.random() * 0.05;
+                pending.current.push({ delay, run: () => blast(at.addScaledVector(carried, delay), size * (0.2 + Math.random() * 0.16), { drift: carried, lit: false }) });
             }
             // The shock wave leaves as the flare peaks, in the plane of the decks.
             pending.current.push({ delay: 0.05, run: () => startWave(centre, size * 4.2, huge ? 4.6 : 3, hull, carried) });
@@ -360,10 +365,12 @@ function Effects({ session, textures }) {
             pending.current.push({
                 delay: 0.45,
                 run: () => {
-                    for (let i = 0; i < (huge ? 9 : 6); i++) {
+                    for (let i = 0; i < (huge ? 12 : 6); i++) {
                         randomDirection(scratchVector);
-                        scratchVelocity.copy(scratchVector).multiplyScalar(size * (0.03 + Math.random() * 0.05)).add(carried);
+                        scratchVelocity.copy(scratchVector).multiplyScalar(Math.min(size, MAX_FIREBALL) * (0.08 + Math.random() * 0.12)).add(carried);
                         scratchVector.multiplyScalar(Math.min(size, MAX_FIREBALL) * (0.15 + 0.4 * Math.random())).add(centre).addScaledVector(carried, 0.45);
+                        // (All along a hull that size, not only at its middle.)
+                        if (huge) scratchVector.add(wide[i % wide.length]).sub(centre);
                         fire.spawn(scratchVector, scratchVelocity, { radius: Math.min(size, MAX_FIREBALL) * (0.3 + Math.random() * 0.25), growth: 1.9, life: 6 + Math.random() * 4, heat: 0.62 });
                     }
                 },
