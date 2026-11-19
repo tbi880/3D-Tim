@@ -60,6 +60,15 @@ export default defineConfig(({ command, mode }) => {
   return {
     publicDir: resolve(__dirname, 'public'),
 
+    // Dependencies are looked for from the site's own page only. Left to itself, the dev server
+    // scans every .html under the project, and tools/game-models has pages of its own next to a
+    // node_modules of its own: the site's `import ... from 'three'` was then served from that
+    // second copy of three while drei, fiber and three-mesh-bvh kept the first, so what
+    // CanvasProvider adds to three's classes (computeBoundsTree) was missing on every loaded model.
+    optimizeDeps: {
+      entries: ['index.html'],
+    },
+
     server: {
       https: {
         key: fs.readFileSync('localhost-key.pem'),

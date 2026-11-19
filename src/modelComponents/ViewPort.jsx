@@ -5,6 +5,7 @@ import { types } from '@theatre/core';
 import * as THREE from 'three';
 import { useFrame } from '@react-three/fiber';
 import { bucketURL } from '../Settings';
+import { ensureBoundsTree } from '../utils/boundsTree';
 import { setNextScene, setNextSceneStartPoint, unlockScene } from '../pages/Status';
 import { SheetSequencePlayControlContext } from '../sharedContexts/SheetSequencePlayControlProvider';
 
@@ -38,9 +39,7 @@ function ViewPort({ screenTitle, position, rotation, sequence, stopPoint, unload
         scene.traverse((child) => {
             if (child.isMesh) {
                 const geometry = child.geometry;
-                if (!geometry.boundsTree) {
-                    geometry.computeBoundsTree();
-                }
+                ensureBoundsTree(geometry);
                 child.castShadow = false; // Disable shadow casting for the arrow mesh
                 child.receiveShadow = false; // Disable shadow receiving for the arrow mesh
                 child.frustumCulled = true; // Enable frustum culling for the arrow mesh

@@ -9,6 +9,7 @@ import TextTitle from './TextTitle';
 import TextContent from './TextContent';
 import Arrow from './Arrow';
 import { bucketURL } from '../Settings';
+import { ensureBoundsTree } from '../utils/boundsTree';
 import { graphicSettingContext } from '../sharedContexts/GraphicSettingProvider';
 
 
@@ -61,9 +62,7 @@ function InfoScreenDisplay({ title, content, sequence, stopPoints = [], loadPoin
         screenModel.scene.traverse((child) => {
             if (child.isMesh) {
                 const geometry = child.geometry;
-                if (!geometry.boundsTree) {
-                    geometry.computeBoundsTree();
-                }
+                ensureBoundsTree(geometry);
                 child.castShadow = false; // Disable shadow casting for the arrow mesh
                 child.receiveShadow = false; // Disable shadow receiving for the arrow mesh
                 child.frustumCulled = true; // Enable frustum culling for the arrow mesh

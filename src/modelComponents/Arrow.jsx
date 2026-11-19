@@ -4,6 +4,7 @@ import { editable as e } from '@theatre/r3f';
 import { types } from '@theatre/core';
 import * as THREE from 'three';
 import { bucketURL } from '../Settings';
+import { ensureBoundsTree } from '../utils/boundsTree';
 import { SheetSequencePlayControlContext } from '../sharedContexts/SheetSequencePlayControlProvider';
 
 
@@ -43,9 +44,7 @@ function Arrow({ screenTitle, isNext, position, rotation, sequence, stopPoints, 
         scene.traverse((child) => {
             if (child.isMesh) {
                 const geometry = child.geometry;
-                if (!geometry.boundsTree) {
-                    geometry.computeBoundsTree();
-                }
+                ensureBoundsTree(geometry);
                 child.castShadow = false; // Disable shadow casting for the arrow mesh
                 child.receiveShadow = false; // Disable shadow receiving for the arrow mesh
                 child.frustumCulled = true; // Enable frustum culling for the arrow mesh

@@ -5,6 +5,7 @@ import { editable as e } from '@theatre/r3f';
 import { types } from '@theatre/core';
 import * as THREE from 'three';
 import { bucketURL } from '../Settings';
+import { ensureBoundsTree } from '../utils/boundsTree';
 import { useFrame } from '@react-three/fiber';
 import { SheetSequencePlayControlContext } from '../sharedContexts/SheetSequencePlayControlProvider';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
@@ -232,9 +233,7 @@ function AnyModel(props) {
         targetRoot.traverse((child) => {
             if (child.isMesh) {
                 const geometry = child.geometry;
-                if (!geometry.boundsTree) {
-                    geometry.computeBoundsTree();
-                }
+                ensureBoundsTree(geometry);
 
                 child.castShadow = props.castShadow;
                 child.receiveShadow = props.receiveShadow;
