@@ -1,15 +1,25 @@
 import * as THREE from 'three';
+import { NOISE_GLSL, noiseTexture } from './noiseTexture.js';
 
 /**
  * Fire and smoke.
  *
  * An explosion is a cluster of "puffs". Each puff is a square that always faces the camera,
- * and the shader paints a boiling ball on it: white-hot at first, cooling through orange to
- * red, then turning into dark smoke that thins out and disappears. Noise eats into the edge
- * of every puff differently, so a handful of them read as one churning volume.
+ * and the shader paints a boiling ball on it. What makes it read as fire and not as a glowing
+ * blob:
+ *  - it has a temperature, and the colour is that of something that hot: blue-white for an
+ *    instant at the heart, then yellow, orange, a deep red, and out;
+ *  - it curls: the noise it is made of is pushed about by more noise, further as it ages, so
+ *    billows roll over instead of a pattern sliding by;
+ *  - a big ball has finer detail than a small one - a three hundred metre fireball is not a
+ *    thirty metre one enlarged;
+ *  - as it cools it soots up: dark billows close over the fire and what is still burning shows
+ *    through the creases between them;
+ *  - the detail wraps round the ball and bunches at its edge, as on something round.
  *
- * All puffs are instances of one quad, drawn in a single call. Fire is added to the picture
- * and smoke covers it; one blend mode does both (see the material below).
+ * All puffs are instances of one quad, drawn in a single call, farthest first (so that smoke in
+ * front covers fire behind). Fire is added to the picture and smoke covers it; one blend mode
+ * does both (see the material below).
  */
 
 const VERTEX_SHADER = /* glsl */ `
@@ -22,12 +32,14 @@ const VERTEX_SHADER = /* glsl */ `
     varying float vAge;
     varying float vSeed;
     varying float vHeat;
+    varying float vRadius;
     varying vec3 vTint;
     void main() {
         vCorner = position.xy * 2.0;
         vAge = puffState.y;
         vSeed = puffState.z;
         vHeat = puffState.w;
+        vRadius = puffState.x;
         vTint = puffTint;
         // Spin each puff a little as it ages so the noise does not look screen-aligned.
         float angle = puffState.z * 6.2831 + puffState.y * (puffState.z - 0.5) * 1.6;
@@ -41,51 +53,61 @@ const VERTEX_SHADER = /* glsl */ `
 
 const FRAGMENT_SHADER = /* glsl */ `
     #include <logdepthbuf_pars_fragment>
+    ${NOISE_GLSL}
     varying vec2 vCorner;
     varying float vAge;
     varying float vSeed;
     varying float vHeat;
+    varying float vRadius;
     varying vec3 vTint;
 
-    float hash( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }
-    float noise( vec2 p ) {
-        vec2 i = floor( p );
-        vec2 f = fract( p );
-        f = f * f * ( 3.0 - 2.0 * f );
-        return mix( mix( hash( i ), hash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( hash( i + vec2( 0.0, 1.0 ) ), hash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
-    }
-    float fbm( vec2 p ) {
-        float value = 0.0;
-        float amplitude = 0.5;
-        for ( int i = 0; i < 4; i++ ) {
-            value += amplitude * noise( p );
-            p = p * 2.03 + 17.0;
-            amplitude *= 0.5;
-        }
-        return value;
+    /** The colour of something this hot: 0 is out, 1 white-hot, above that the blue-white of the first instant. */
+    vec3 glowOf( float heat ) {
+        vec3 colour = vec3( 0.5, 0.025, 0.0 ) * smoothstep( 0.0, 0.22, heat );
+        colour = mix( colour, vec3( 1.0, 0.2, 0.015 ), smoothstep( 0.14, 0.46, heat ) );
+        colour = mix( colour, vec3( 1.0, 0.56, 0.12 ), smoothstep( 0.42, 0.74, heat ) );
+        colour = mix( colour, vec3( 1.0, 0.9, 0.66 ), smoothstep( 0.72, 1.0, heat ) );
+        return mix( colour, vec3( 0.82, 0.9, 1.0 ), smoothstep( 1.02, 1.3, heat ) );
     }
 
     void main() {
         #include <logdepthbuf_fragment>
         float r = length( vCorner );
         if ( r > 1.0 ) discard;
-        float billow = fbm( vCorner * 2.1 + vSeed * 37.0 + vec2( 0.0, -vAge * 0.8 ) );
-        float detail = fbm( vCorner * 4.6 - vSeed * 11.0 + vAge * 0.7 );
-        // A ball whose edge is eaten away by the noise.
-        float body = 1.0 - smoothstep( 0.2, 1.0, r + ( billow - 0.5 ) * 0.95 );
-        float heat = body * clamp( 1.25 - vAge * 1.45 + ( detail - 0.5 ) * 0.9, 0.0, 1.0 ) * ( 1.0 - r * 0.3 ) * vHeat;
+        // A ball seen from in front: its middle is nearest (and looked through deepest), its edge turned away.
+        float depth = sqrt( max( 0.0, 1.0 - r * r ) );
+        vec2 onBall = vCorner / ( 0.5 + 0.5 * depth );
+        // Finer detail on a bigger ball.
+        float grain = clamp( 0.85 + vRadius * 0.016, 1.3, 4.6 );
+        vec2 p = onBall * grain + vSeed * 53.0;
+        // It curls: every point is carried by the swirl round it, further as the ball ages.
+        vec2 swirl = vec2( fbm3( p * 0.7 + vec2( 0.0, vAge * 1.4 ) ), fbm3( p * 0.7 + vec2( 5.2, 1.3 - vAge * 1.2 ) ) ) - 0.5;
+        p += swirl * ( 0.8 + 1.9 * vAge );
+        float billow = fbm( p );
+        float crease = fbm( p * 2.6 + 9.0 + vAge * 0.5 );
 
-        vec3 fire = mix( vec3( 1.0, 0.14, 0.02 ), vec3( 1.0, 0.52, 0.1 ), smoothstep( 0.08, 0.45, heat ) );
-        fire = mix( fire, vec3( 1.0, 0.93, 0.74 ), smoothstep( 0.45, 0.95, heat ) ) * vTint;
-        vec3 emission = fire * heat * heat * 6.0;
+        // A ball whose edge is eaten away by the billows.
+        // (More and more of it as it ages: it does not stay a ball, it comes apart into rags.)
+        float eaten = 1.1 + 1.3 * vAge;
+        float body = 1.0 - smoothstep( 0.3, 1.0, r + ( billow - 0.5 ) * eaten + vAge * 0.12 );
+        // How hot: hottest young, at the heart and in the creases; a short-lived puff of the first instant hotter still.
+        // (It cools fast at first - white for an instant only - and then slowly: most of its life it is orange, and red in the creases.)
+        float cooling = 1.5 * exp( -vAge * 3.4 ) - 0.06;
+        float heat = body * vHeat * clamp( cooling + ( crease - 0.5 ) * ( 0.5 + 1.1 * cooling ) + ( billow - 0.5 ) * 0.55, 0.0, 1.5 ) * ( 0.5 + 0.5 * depth );
 
-        float smoke = body * smoothstep( 0.1, 0.45, vAge ) * pow( max( 0.0, 1.0 - vAge ), 1.2 ) * 0.85 * ( 0.55 + 0.45 * detail );
-        // Lit from one side so the smoke has form instead of being a flat grey disc.
-        float lit = 0.55 + 0.45 * dot( normalize( vec2( -0.6, 0.8 ) ), vCorner ) * ( 0.6 + 0.4 * billow );
-        vec3 smokeColour = vec3( 0.16, 0.145, 0.135 ) * lit + fire * heat * 0.35;
-        float fade = 1.0 - smoothstep( 0.82, 1.0, vAge );
+        // Soot: the billows darken as they cool and close over the fire; it shows on through the creases.
+        float cooled = smoothstep( 0.05, 0.42, vAge );
+        float soot = body * cooled * pow( max( 0.0, 1.0 - vAge ), 1.3 ) * smoothstep( 0.34, 0.68, billow + ( crease - 0.5 ) * 0.8 );
+        vec3 fire = glowOf( heat ) * mix( vec3( 1.0 ), vTint, 0.85 );
+        vec3 emission = fire * ( 0.18 + 4.3 * heat * heat ) * ( 1.0 - 0.8 * soot );
+
+        // The smoke is lit by the fire inside it and a little from one side, so it has form.
+        float side = 0.5 + 0.5 * dot( normalize( vec2( -0.55, 0.83 ) ), vCorner );
+        vec3 smokeColour = vec3( 0.05, 0.043, 0.04 ) * ( 0.45 + 0.9 * side * billow ) + fire * heat * 0.22;
+        float cover = soot * 0.8;
+        float fade = 1.0 - smoothstep( 0.6, 1.0, vAge );
         // Premultiplied: the fire is added to what is behind it, the smoke hides it.
-        gl_FragColor = vec4( ( emission + smokeColour * smoke ) * fade, smoke * fade );
+        gl_FragColor = vec4( ( emission + smokeColour * cover ) * fade, cover * fade );
         // Last line of defence: never hand an invalid colour to the bloom pass.
         if ( any( isnan( gl_FragColor ) ) ) gl_FragColor = vec4( 0.0 );
     }
@@ -112,11 +134,15 @@ export class FireballSystem {
         this.geometry = new THREE.InstancedBufferGeometry();
         this.geometry.index = quad.index;
         this.geometry.setAttribute('position', quad.attributes.position);
+        // What is drawn: the live puffs again, farthest from the eye first (`update`).
         this.attributes = {
-            puffPosition: new THREE.InstancedBufferAttribute(this.position, 3),
+            puffPosition: new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
             puffState: new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4), 4),
-            puffTint: new THREE.InstancedBufferAttribute(this.tint, 3),
+            puffTint: new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3), 3),
         };
+        this.state = new Float32Array(capacity * 4);
+        this.order = new Uint16Array(capacity);
+        this.distance = new Float32Array(capacity);
         for (const [name, attribute] of Object.entries(this.attributes)) {
             attribute.setUsage(THREE.DynamicDrawUsage);
             this.geometry.setAttribute(name, attribute);
@@ -126,6 +152,7 @@ export class FireballSystem {
         this.material = new THREE.ShaderMaterial({
             vertexShader: VERTEX_SHADER,
             fragmentShader: FRAGMENT_SHADER,
+            uniforms: { noiseMap: { value: noiseTexture() } },
             transparent: true,
             depthWrite: false,
             toneMapped: false,
@@ -172,9 +199,12 @@ export class FireballSystem {
         this.geometry.instanceCount = 0;
     }
 
-    update(dt) {
-        const { position, velocity, tint, radius, growth, age, life, seed, heat } = this;
-        const state = this.attributes.puffState.array;
+    /**
+     * @param {number} dt
+     * @param {THREE.Vector3} [eye] where the picture is seen from: the puffs are drawn farthest first
+     */
+    update(dt, eye = null) {
+        const { position, velocity, tint, radius, growth, age, life, seed, heat, state } = this;
         const drag = Math.exp(-1.6 * dt);
         let i = 0;
         while (i < this.count) {
@@ -203,7 +233,33 @@ export class FireballSystem {
             state[i * 4 + 3] = heat[i];
             i++;
         }
-        this.geometry.instanceCount = this.count;
+        this.draw(eye);
+    }
+
+    /** Hands the live puffs to the graphics card, farthest from `eye` first. */
+    draw(eye) {
+        const { count, position, tint, state, order, distance } = this;
+        for (let i = 0; i < count; i++) {
+            order[i] = i;
+            if (!eye) continue;
+            const x = position[i * 3] - eye.x;
+            const y = position[i * 3 + 1] - eye.y;
+            const z = position[i * 3 + 2] - eye.z;
+            distance[i] = x * x + y * y + z * z;
+        }
+        if (eye) order.subarray(0, count).sort((a, b) => distance[b] - distance[a]);
+        const places = this.attributes.puffPosition.array;
+        const states = this.attributes.puffState.array;
+        const tints = this.attributes.puffTint.array;
+        for (let slot = 0; slot < count; slot++) {
+            const i = order[slot];
+            for (let k = 0; k < 3; k++) {
+                places[slot * 3 + k] = position[i * 3 + k];
+                tints[slot * 3 + k] = tint[i * 3 + k];
+            }
+            for (let k = 0; k < 4; k++) states[slot * 4 + k] = state[i * 4 + k];
+        }
+        this.geometry.instanceCount = count;
         for (const attribute of Object.values(this.attributes)) attribute.needsUpdate = true;
     }
 

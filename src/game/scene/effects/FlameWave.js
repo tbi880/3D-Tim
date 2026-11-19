@@ -1,20 +1,29 @@
 import * as THREE from 'three';
+import { NOISE_GLSL, noiseTexture } from './noiseTexture.js';
 
 /**
- * The wave of fire that runs out from a great explosion (a capital ship's end, a reactor, a
- * breach warhead): not a drawn circle but a ring of flame - its front edge uneven like a
- * wave's, hottest there, with fire trailing behind it in tongues, lighter and darker from
- * place to place, boiling as it goes - that widens and thins as it spreads, and burns out.
+ * The shock wave that runs out from a great explosion (a capital ship's end, a reactor, a
+ * breach warhead): not a drawn circle but burning gas driven outwards in one plane.
+ *
+ * Three things are in it, as in the shock waves of the films and games this is measured
+ * against. Its front: a hair-thin line of light, white-hot, beaded and uneven like a wave's
+ * crest. Right behind the front a sheet of plasma, streaked along the way it is flung. And
+ * trailing that, flames: thin curling filaments, not blobs - orange near the front, a dull red
+ * where they cool, with dark between them. It widens and thins as it spreads, and burns out.
  *
  * It lies in one plane (the dying ship's own, or one tilted to the eye), so it is seen as a
- * wave spreading through space and not as a mark on the screen. One flat ring of triangles
- * and one small shader; ExplosionsLayer keeps a few and uses them in turn.
+ * wave spreading through space and not as a mark on the screen; and it is drawn as three
+ * sheets a few degrees apart, each with its own fire, so that from the side it has thickness
+ * and its fires slide over one another as the eye moves. One mesh, one draw call, one small
+ * shader; ExplosionsLayer keeps a few and uses them in turn.
  */
 
 /** The ring of triangles reaches from this share of the wave's reach to all of it: the fire never trails further in. */
 const INNER = 0.4;
 /** How bright the fire is drawn (the bloom takes it from there). */
-const GLOW = 1.7;
+const GLOW = 1.5;
+/** The sheets it is drawn as: each tipped this far (radians) about its own line through the middle, and this much smaller or bigger. */
+const SHEETS = Object.freeze([[0, 0, 1], [0.055, 0.7, 0.975], [-0.05, 2.6, 1.03]]);
 /** The wave is turned at least this far towards whoever looks at it (sine of the angle): edge-on it would be a line. */
 const LEAST_TILT = 0.34;
 /** With no ship's plane to lie in, a wave is tipped this far from facing the eye (radians): an oval, not a circle. */
@@ -23,9 +32,12 @@ const FREE_TILT = 1.05;
 const VERTEX_SHADER = /* glsl */ `
     #include <common>
     #include <logdepthbuf_pars_vertex>
+    attribute vec3 sheet;   // where on the flat ring this corner is (x, y), and which sheet it belongs to
     varying vec2 vPlace;
+    varying float vSheet;
     void main() {
-        vPlace = position.xy;
+        vPlace = sheet.xy;
+        vSheet = sheet.z;
         gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
         #include <logdepthbuf_vertex>
     }
@@ -33,76 +45,99 @@ const VERTEX_SHADER = /* glsl */ `
 
 const FRAGMENT_SHADER = /* glsl */ `
     #include <logdepthbuf_pars_fragment>
+    ${NOISE_GLSL}
     uniform float progress;
     uniform float strength;
     uniform float seed;
     uniform float clock;
     varying vec2 vPlace;
-
-    float hash( vec2 p ) {
-        return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 );
-    }
-    float noise( vec2 p ) {
-        vec2 i = floor( p );
-        vec2 f = fract( p );
-        f = f * f * ( 3.0 - 2.0 * f );
-        return mix( mix( hash( i ), hash( i + vec2( 1.0, 0.0 ) ), f.x ), mix( hash( i + vec2( 0.0, 1.0 ) ), hash( i + vec2( 1.0, 1.0 ) ), f.x ), f.y );
-    }
-    float fbm( vec2 p ) {
-        float sum = 0.0;
-        float share = 0.5;
-        for ( int i = 0; i < 3; i++ ) {
-            sum += share * noise( p );
-            p = p * 2.03 + 17.3;
-            share *= 0.5;
-        }
-        return sum / 0.875;
-    }
+    varying float vSheet;
 
     void main() {
         #include <logdepthbuf_fragment>
         float r = length( vPlace );
-        vec2 out_ = vPlace / max( r, 0.0001 );
+        vec2 way = vPlace / max( r, 0.0001 );
+        float own = seed + vSheet * 7.3;
 
         // The front of the wave: not a circle - it runs ahead here and lags there, in big swells and small.
-        float swell = fbm( out_ * 2.6 + seed ) - 0.5;
-        float ripple = fbm( out_ * 8.0 + seed * 1.7 + clock * 0.2 ) - 0.5;
-        float crest = 0.9 + 0.16 * swell + 0.05 * ripple;
+        float swell = fbm3( way * 2.4 + own ) - 0.5;
+        float ripple = noise( way * 9.0 + own * 1.7 + clock * 0.25 ) - 0.5;
+        float crest = 0.9 + 0.13 * swell + 0.035 * ripple;
         float behind = crest - r;
 
-        // Fire trails behind the front, further as the wave spreads (and thins).
-        float depth = mix( 0.1, 0.36, progress );
+        // How far behind the front anything burns: further as the wave spreads (and thins).
+        float depth = mix( 0.09, 0.34, progress );
         float through = behind / depth;
-        if ( through < -0.08 || through > 1.0 ) discard;
+        if ( through < -0.25 || through > 1.0 ) discard;
 
-        // Lighter and darker from place to place: big shapes that travel with the wave, small ones that boil.
-        float shapes = fbm( vPlace * 6.5 + seed * 3.1 );
-        float boil = fbm( vPlace * 15.0 - out_ * clock * 0.55 + seed * 5.3 );
-        float fire = shapes * 0.65 + boil * 0.55;
+        // 1. The front: a hair of white light, beaded along its length.
+        float hair = mix( 0.004, 0.011, progress );
+        float beads = 0.3 + 1.4 * fbm3( way * 17.0 + own * 2.1 - clock * 0.6 );
+        // Not all the way round alike: bright along some stretches of it, nearly dark along others. And only
+        // the middle sheet carries the line at its full strength; and it cools as the wave spreads.
+        float stretches = 0.12 + 1.15 * smoothstep( 0.28, 0.7, fbm3( way * 3.1 + own * 4.0 ) );
+        float line = stretches * beads * ( vSheet < 0.5 ? 1.0 : 0.3 ) * mix( 1.0, 0.4, progress );
+        float front = exp( -behind * behind / ( hair * hair ) ) * line;
+        // ...with a soft glow ahead of it and behind.
+        front += exp( -abs( behind ) / ( hair * 5.0 ) ) * 0.2 * line;
 
-        // Dense at the front, eaten away behind it into tongues.
-        float front = smoothstep( -0.08, 0.02, through );
-        float tongues = smoothstep( 0.0, 0.35, fire * 1.5 - through ) * smoothstep( 1.0, 0.7, through );
-        // (Deep shadows between bright billows: the fire is squared and then some.)
-        float body = front * tongues * ( 1.0 - through * 0.5 ) * ( 0.1 + 2.7 * pow( fire, 2.4 ) );
-        // The front itself is the hottest of it.
-        float edge = front * smoothstep( 0.16, 0.0, through ) * ( 0.5 + 0.7 * boil );
+        // 2. The sheet behind it: plasma streaked along the way it is flung (fine across, long along).
+        float streaks = noise( way * 31.0 + own * 3.0 ) * noise( way * 73.0 - own );
+        streaks = streaks * streaks * 6.0;
+        // (Long streaks here, short there, and thin patches between: nothing combed.)
+        float reachOf = 0.45 + 1.0 * noise( way * 7.0 + own * 5.0 );
+        float thick = 0.25 + 1.3 * fbm3( way * 4.6 - own * 2.0 );
+        float sheetFire = smoothstep( -0.02, 0.03, through ) * pow( max( 0.0, 1.0 - through / reachOf ), 2.4 ) * ( 0.08 + streaks ) * thick;
 
-        float heat = ( body + edge ) * strength;
-        vec3 ember = vec3( 0.55, 0.04, 0.01 );
-        vec3 flame = vec3( 1.0, 0.3, 0.045 );
-        vec3 white = vec3( 1.0, 0.84, 0.55 );
-        vec3 colour = mix( ember, flame, smoothstep( 0.1, 0.62, heat ) );
-        colour = mix( colour, white, smoothstep( 0.8, 1.4, heat ) );
-        // Redder the further behind the front: what trails is cooling.
-        colour = mix( colour, ember * 1.5, 0.55 * smoothstep( 0.2, 0.95, through ) );
-        gl_FragColor = vec4( colour * heat * ${GLOW.toFixed(2)}, 1.0 );
+        // 3. Flames trailing: curling filaments, carried with the wave and rolling as they go.
+        vec2 q = vPlace * 6.5 + own * 3.1;
+        q += ( vec2( fbm3( q * 0.55 + clock * 0.22 ), fbm3( q * 0.55 + 4.0 - clock * 0.18 ) ) - 0.5 ) * 2.1;
+        float filaments = 1.0 - abs( 2.0 * fbm3( q ) - 1.0 );
+        filaments = pow( filaments, 4.0 );
+        float patches = smoothstep( 0.3, 0.7, fbm3( vPlace * 3.3 - own ) );
+        float flames = filaments * ( 0.25 + 1.2 * patches ) * smoothstep( 0.0, 0.12, through ) * pow( max( 0.0, 1.0 - through ), 1.25 );
+
+        // What colour: by how hot. The front is white with a breath of blue, the sheet yellow to orange,
+        // the flames orange near the front and a dull red where they trail.
+        float heat = front * 1.25 + sheetFire * 0.75 + flames * ( 0.85 - 0.5 * through );
+        vec3 colour = vec3( 0.52, 0.03, 0.005 ) * smoothstep( 0.0, 0.12, heat );
+        colour = mix( colour, vec3( 1.0, 0.24, 0.03 ), smoothstep( 0.08, 0.36, heat ) );
+        colour = mix( colour, vec3( 1.0, 0.6, 0.16 ), smoothstep( 0.34, 0.72, heat ) );
+        colour = mix( colour, vec3( 1.0, 0.92, 0.72 ), smoothstep( 0.7, 1.05, heat ) );
+        colour = mix( colour, vec3( 0.84, 0.92, 1.0 ), smoothstep( 1.1, 1.6, heat ) );
+
+        float light = front * 2.2 + sheetFire * 1.25 + flames * 1.2;
+        gl_FragColor = vec4( colour * light * strength * ${GLOW.toFixed(2)}, 1.0 );
     }
 `;
 
 let sharedGeometry = null;
+/** The three sheets as one piece: every corner knows where on the flat ring it is and whose sheet it is on. */
 function waveGeometry() {
-    sharedGeometry ??= new THREE.RingGeometry(INNER, 1, 96, 1);
+    if (sharedGeometry) return sharedGeometry;
+    const ring = new THREE.RingGeometry(INNER, 1, 96, 2);
+    const flat = ring.attributes.position;
+    const corners = flat.count;
+    const position = new Float32Array(corners * 3 * SHEETS.length);
+    const sheet = new Float32Array(corners * 3 * SHEETS.length);
+    const index = [];
+    const corner = new THREE.Vector3();
+    const axis = new THREE.Vector3();
+    SHEETS.forEach(([tip, about, scale], layer) => {
+        axis.set(Math.cos(about), Math.sin(about), 0);
+        for (let i = 0; i < corners; i++) {
+            corner.fromBufferAttribute(flat, i);
+            sheet.set([corner.x, corner.y, layer], (layer * corners + i) * 3);
+            corner.multiplyScalar(scale).applyAxisAngle(axis, tip);
+            corner.toArray(position, (layer * corners + i) * 3);
+        }
+        for (let i = 0; i < ring.index.count; i++) index.push(ring.index.getX(i) + layer * corners);
+    });
+    ring.dispose();
+    sharedGeometry = new THREE.BufferGeometry();
+    sharedGeometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    sharedGeometry.setAttribute('sheet', new THREE.BufferAttribute(sheet, 3));
+    sharedGeometry.setIndex(index);
     return sharedGeometry;
 }
 
@@ -164,7 +199,7 @@ export class FlameWave {
         this.material = new THREE.ShaderMaterial({
             vertexShader: VERTEX_SHADER,
             fragmentShader: FRAGMENT_SHADER,
-            uniforms: { progress: { value: 0 }, strength: { value: 0 }, seed: { value: 0 }, clock: { value: 0 } },
+            uniforms: { progress: { value: 0 }, strength: { value: 0 }, seed: { value: 0 }, clock: { value: 0 }, noiseMap: { value: noiseTexture() } },
             transparent: true,
             depthWrite: false,
             toneMapped: false,
