@@ -322,5 +322,6 @@ export function regenerateShield(world, ship, dt) {
     }
     if (ship.shieldDown > 0 || ship.shield >= ship.maxShield) return;
     const modeBonus = ship.isPlayer ? POWER_MODES[ship.powerMode].shieldRegen * world.difficulty.shieldRegen : 1;
-    ship.shield = Math.min(ship.maxShield, ship.shield + ship.cls.shieldRegen * modeBonus * dt);
+    // (A solar flare slows every shield alike: World `flare`.)
+    ship.shield = Math.min(ship.maxShield, ship.shield + ship.cls.shieldRegen * modeBonus * world.flare.shieldRegen * dt);
 }

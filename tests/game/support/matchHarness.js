@@ -32,7 +32,7 @@ export function matchStart(names, overrides = {}) {
         ...overrides,
         // Straight into the system: the introduction has tests of its own (settings.intro = 'play').
         // Only the named players: the computer-flown ones have tests of their own (settings.bots = 'fill').
-        settings: { intro: 'skip', bots: 'none', ...overrides.settings },
+        settings: { intro: 'skip', bots: 'none', events: 'none', ...overrides.settings },
     };
 }
 

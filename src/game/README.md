@@ -64,6 +64,24 @@ cabin does). All of that is picture only while the planet is falling in. Once it
 the host really drags the station and the computer-flown ships towards the hole, and the
 station breaks up (`BattleRoyaleMode.dragStation` / `dragFleets`); pilots' ships are never moved.
 
+Now and then something happens to the whole system (`modes/battleRoyale/events.js`,
+`BATTLE_ROYALE.events`): the host keeps a timetable on the collapse clock - nothing for the
+first minute and a half, then one event at a time, the two kinds in turns - and every device is
+told what is coming (the match state's `events`) and of each turn of it. A **solar flare**:
+eight seconds' warning, then for fifteen every shield in the system recharges at a quarter of
+its rate and nothing sees further than 1500 m - no lock beyond it, the fleets' gunners and the
+computer-flown players pick nothing beyond it, a HUD shows no hostile contact beyond it (`World`
+`flare`; `isInSensorRange` in `core/systems/targeting.js`). On a screen the edges of the picture
+glow and the radar snows over; in a headset only the line over the reticle and the radar say it.
+A **supply pod**: announced 25 seconds ahead - which planet, and what is in it - it drops out of
+warp at the planet whose distance in jumps differs least between the sides still flying, high
+over the far end of the station's approach lane, and waits 75 seconds; the first pilot within
+150 m of it has the piece of equipment in it and 300 points (`BattleRoyaleMode.updateDrop`).
+It is marked on every HUD at that planet (the waypoint goes to it before the dock), drawn by
+`scene/SupplyPodLayer.jsx` from `world.supplyPod`, and shown on the star map. Computer-flown
+players go for it too (`bots.js`). A room whose settings say `events: 'none'` has neither (the
+tests' matches do, unless a test asks for them).
+
 The stargate everybody is fighting towards is a real thing at the last planet: a ring
 2.4 km across (`build_stargate` in `tools/game-models/build_models.py`, ship class
 `stargate`) hanging over that planet's station, with a field across its opening drawn by a

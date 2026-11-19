@@ -1,7 +1,7 @@
 import { BATTLE_ROYALE, MAX_PLAYERS, STAR_SYSTEM } from '../config/battleRoyale.js';
 import { PLAYER_SHIPS } from '../config/playerShips.js';
 import { MATCH_ACTION, MATCH_PANEL, OUTRO_ACT } from '../modes/battleRoyale/BattleRoyalePresenter.js';
-import { jumpChoice, rankPlayers, respawnBlockedKey, rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
+import { dropMapText, jumpChoice, rankPlayers, respawnBlockedKey, rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../modes/battleRoyale/collapse.js';
 import { EQUIPMENT, EQUIPMENT_ORDER, EQUIPMENT_TEXT_PARAMS } from '../modes/battleRoyale/equipment.js';
 import { LAN_STATUS, LOBBY_SCOPE, ROOM_STATE, ROOM_VISIBILITY } from '../net/lobby/LanMultiplayer.js';
@@ -334,6 +334,10 @@ function starMap(session, presenter, match, t) {
     );
     const lines = [`${t(`mp.faction.${you.faction}`)} · ${here ? `${t(`mp.planet.${here.id}`)} · ${planetLine(here, t)}` : ''}`];
     if (match.finalStand !== null) lines.push(t('mp.map.finalStand', { seconds: match.finalStand }));
+    // What is happening to the whole system: a pod (where, and what is in it - the map marks the planet), else a flare.
+    const { flare = null, drop = null } = match.events ?? {};
+    if (drop) lines.push(`${t(`mp.planet.${drop.planet}`)} · ${dropMapText(t, drop)}`);
+    else if (flare) lines.push(t(flare.in > 0 ? 'mp.flare.mapComing' : 'mp.flare.map', { seconds: flare.in > 0 ? flare.in : flare.left }));
     return {
         key: 'match:map',
         title: t('mp.map.title'),

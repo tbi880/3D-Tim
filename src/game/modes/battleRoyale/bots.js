@@ -88,7 +88,7 @@ export class BotPilot {
         this.rng = rng;
         // Not all at once: each bot thinks on its own beat.
         this.thinkIn = rng() * TUNING.thinkInterval;
-        /** What the bot is doing: { kind: 'attack', target } | { kind: 'evade', from } | { kind: 'dock' } | { kind: 'watch' } | { kind: 'hold' }. */
+        /** What the bot is doing: { kind: 'attack', target } | { kind: 'evade', from } | { kind: 'fetch', point } | { kind: 'dock' } | { kind: 'watch' } | { kind: 'hold' }. */
         this.goal = { kind: 'hold' };
         /** Breaking away from a target that got too close: seconds left, and which way. */
         this.breakLeft = 0;
@@ -101,6 +101,8 @@ export class BotPilot {
         this.quietFor = 0;
         /** How far its breach warhead was from its target a frame ago (metres), to tell when it stops closing. */
         this.warheadGap = Infinity;
+        /** The supply pod it last made up its mind about (when it lands, which tells one pod from the next), and whether it is going. */
+        this.podCall = { landsAt: null, going: false };
     }
 
     get pilot() {
@@ -219,6 +221,9 @@ export class BotPilot {
             else return;
         }
         const dockIsClear = !enemy || enemy.position.distanceTo(place.station.mouth) > TUNING.dockClearRange;
+        // A supply pod here, or about to be: worth leaving the dock for - and, if it is near enough, a fight.
+        const pod = mode.dropAt(place, TUNING.podAhead);
+        const podNear = pod && (!enemy || ship.position.distanceTo(scratchPoint.fromArray(pod.at)) < TUNING.podReach);
         // Shot nearly bare: run until the shield is back. (The side's last pilot in the air does
         // not stay to fight at all: it is all that keeps the side in.)
         const running = this.goal.kind === 'evade';
@@ -226,6 +231,8 @@ export class BotPilot {
         // (And a ship whose guns are silent - its repair wave is going out - has nothing to stay for.)
         if (enemy && (lyingLow || ship.disarmed || ship.shieldFraction < (running ? TUNING.recoverShield : TUNING.retreatShield))) {
             this.goal = { kind: 'evade', from: enemy };
+        } else if (podNear) {
+            this.goal = { kind: 'fetch', point: pod.at };
         } else if (dockable && dockIsClear) {
             this.goal = { kind: 'dock' };
         } else if (enemy) {
@@ -262,10 +269,32 @@ export class BotPilot {
         }
         if (contestant.dock) return null;
         const order = this.order;
+        // (A supply pod here is not left behind for anything but an emergency: it is gone in a minute.)
+        if (!order?.urgent && mode.dropAt(place, Infinity)) return null;
+        const pod = this.podNextDoor(place, order);
+        if (pod) return { to: pod, chip: false };
         if (!order || order.planet === place.planet.id) return null;
         if (!order.urgent && this.quietFor < TUNING.leaveQuiet) return null;
         const target = mode.map.orbitOf.get(order.planet);
         return { to: mode.map.planets[stepToward(place.orbit, target, order.urgent ? mode.jumpReach(contestant) : 1)].id, chip: order.urgent };
+    }
+
+    /**
+     * The planet one orbit away that a supply pod is at - or on its way to - if this bot is to go
+     * for it: only one with nothing to do where it is (its orders keep it here, at a station of
+     * its own side, and nothing has been in reach for a while), and only some of those (chance,
+     * once for each pod), so that a side does not empty a planet for one crate.
+     */
+    podNextDoor(place, order) {
+        const { mode, contestant } = this;
+        const { drop } = mode.events;
+        if (!drop || Math.abs(mode.map.orbitOf.get(drop.planet) - place.orbit) !== 1) return null;
+        if (this.podCall.landsAt !== drop.landsAt) {
+            const idle = (!order || order.planet === place.planet.id) && place.owner === contestant.faction;
+            this.podCall = { landsAt: drop.landsAt, going: idle && this.rng() < TUNING.podJumpChance };
+        }
+        if (!this.podCall.going || this.quietFor < TUNING.leaveQuiet) return null;
+        return mode.places.get(drop.planet).status === PLANET_STATUS.SAFE ? drop.planet : null;
     }
 
     /**
@@ -288,11 +317,13 @@ export class BotPilot {
         if (intruder && isValidTarget(intruder) && areHostile(ship, intruder)) return intruder;
         let best = null;
         let bestScore = Infinity;
+        // (In a solar flare a bot sees no further than anybody else: World `flare`.)
+        const reach = Math.min(TUNING.engageRange, world.flare.sensorRange);
         for (const other of world.ships) {
             if (!isValidTarget(other) || other.invulnerable || other.cls.kind === 'module' || !areHostile(ship, other)) continue;
             // Whoever shot this ship last counts at any distance; anybody else only within reach.
-            const distance = other.distanceToPoint(ship.position, ship.lastAttacker === other ? Infinity : TUNING.engageRange);
-            if (distance > TUNING.engageRange && ship.lastAttacker !== other) continue;
+            const distance = other.distanceToPoint(ship.position, ship.lastAttacker === other ? Infinity : reach);
+            if (distance > reach && ship.lastAttacker !== other) continue;
             const small = other.cls.kind === 'fighter' && distance < TUNING.fighterFirstRange;
             const score = small ? distance : distance + TUNING.engageRange;
             if (score < bestScore) {
@@ -320,6 +351,7 @@ export class BotPilot {
                 controls.boost = true;
                 this.steer(ship, world, scratchDesired.copy(ship.position).sub(this.goal.from.position).normalize(), controls, 1, true);
                 break;
+            case 'fetch': this.flyToPoint(ship, world, controls, scratchPoint.fromArray(this.goal.point)); break;
             case 'dock': this.flyToDock(ship, world, controls); break;
             case 'watch': this.flyToWatch(ship, world, controls); break;
             default:
@@ -448,6 +480,14 @@ export class BotPilot {
         } else if (kind === 'lance') {
             if (distance < tuning.lanceRange && offAxis < tuning.lanceOffAxis) press();
         }
+    }
+
+    /** Straight to a point in the place and through it, as fast as the ship goes: a supply pod is taken by flying up to it. */
+    flyToPoint(ship, world, controls, point) {
+        const distance = ship.position.distanceTo(point);
+        scratchDesired.copy(point).sub(ship.position).normalize();
+        controls.boost = distance > 1200 && ship.boost > 0.3;
+        this.steer(ship, world, scratchDesired, controls, 1, distance > SLOW_RADIUS);
     }
 
     /** To the station's dock: line up on the approach lane, fly into the mouth, clamp on. */

@@ -14,7 +14,7 @@ import { generateAsteroids, updateObstacles } from './systems/obstacles.js';
 import { IDLE_CONTROLS, updatePlayerFlight } from './systems/playerFlight.js';
 import { updateProjectiles } from './systems/projectiles.js';
 import { updateStealth } from './systems/stealth.js';
-import { findFriendlyUnderCrosshair, findNearestHostile, findTargetNearCrosshair, getLockCandidates, isValidTarget } from './systems/targeting.js';
+import { findFriendlyUnderCrosshair, findNearestHostile, findTargetNearCrosshair, getLockCandidates, isInSensorRange, isValidTarget } from './systems/targeting.js';
 import { createWeaponState, updateShipWeapons } from './systems/weapons.js';
 
 const scratchVector = new Vector3();
@@ -110,6 +110,20 @@ export class World {
          * `{ position, radius, progress, taken, color, label }`. Nothing in play uses it.
          */
         this.captureMarks = [];
+        /**
+         * A solar flare sweeping this place (multiplayer, driven by the game mode): `shieldRegen`
+         * multiplies every shield's recharge (1: nothing wrong), `sensorRange` is how far a lock
+         * or a gunner's eye reaches, in metres (Infinity: as far as ever). `glare` 0..1 is only
+         * how strongly it shows (the HUD's wash, the radar's noise), on a device.
+         */
+        this.flare = { shieldRegen: 1, sensorRange: Infinity, glare: 0 };
+        /**
+         * A supply pod at this place, as it shows (scene/SupplyPodLayer.jsx; multiplayer, driven
+         * by the game mode on each device - whoever takes it is the host's to say):
+         * `{ position, landed, size, beam }` - where it is, whether it has dropped out of warp yet
+         * (before that only its mark is there), how big it is drawn and how tall its light - or null.
+         */
+        this.supplyPod = null;
     }
 
     // ---- Lifecycle ----------------------------------------------------------------------
@@ -136,6 +150,8 @@ export class World {
         Object.assign(this.tide, { strain: 0, falling: 0, ripped: 0, flash: 0 });
         this.skyTravel.set(0, 0, 0);
         this.captureMarks.length = 0;
+        Object.assign(this.flare, { shieldRegen: 1, sensorRange: Infinity, glare: 0 });
+        this.supplyPod = null;
     }
 
     /**
@@ -446,7 +462,10 @@ export class World {
             if (!ship.isPlayer || !ship.alive) continue;
             if (ship.target && !isValidTarget(ship.target)) {
                 // The lock was destroyed: roll straight on to the nearest remaining hostile.
-                this.setPlayerTarget(findNearestHostile(this, ship), ship);
+                this.setPlayerTarget(findNearestHostile(this, ship, (other) => isInSensorRange(this, ship, other)), ship);
+            } else if (ship.target && !isInSensorRange(this, ship, ship.target)) {
+                // A flare has blinded the sensors: what is too far to see is no longer locked.
+                this.setPlayerTarget(null, ship);
             }
         }
     }

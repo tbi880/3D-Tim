@@ -23,6 +23,13 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *   },
  *   finalStand,           seconds left of the last planet's stand, or null before it
  *   out: [faction],       the sides that are out (every pilot of theirs was down at once)
+ *   events: {             what is happening to the whole system (events.js), the same for every player:
+ *     flare,              a solar flare: { in, left } - seconds until it is here (0: it is on) and seconds it
+ *                         lasts from then; null when none is coming
+ *     drop,               a supply pod: { planet, item, at, in, left } - where it drops (and the point there,
+ *                         [x, y, z] in that place's axes), the piece of equipment in it, seconds until it drops
+ *                         (0: it is there) and seconds it waits from then; null when there is none
+ *   },
  *   you: {
  *     faction,            the side this player is on now (it changes if they turn pirate)
  *     planet,             where they are
@@ -107,6 +114,19 @@ const cleanEquipment = (raw) => Object.fromEntries(EQUIPMENT_ORDER.map((item) =>
 /** What `effects` holds, in the order a HUD lists them (each is shown as `mp.equipment.effect.<name>`). */
 export const EQUIPMENT_EFFECTS = Object.freeze(['gravityShield', 'emergencyShield', 'nanoCoating', 'memoryMetal', 'memoryMetalMending']);
 const cleanEffects = (raw) => Object.fromEntries(EQUIPMENT_EFFECTS.map((effect) => [effect, count(raw?.[effect])]));
+
+/** What is happening to the whole system (`events`): a flare and a supply pod, each null when there is none. */
+function cleanEvents(raw) {
+    const flare = raw?.flare;
+    const drop = raw?.drop;
+    const point = Array.isArray(drop?.at) && drop.at.length === 3 && drop.at.every(Number.isFinite);
+    return {
+        flare: flare && typeof flare === 'object' && seconds(flare.in) !== null ? { in: count(flare.in), left: count(flare.left) } : null,
+        drop: drop && typeof drop === 'object' && planetId(drop.planet) && EQUIPMENT_ORDER.includes(drop.item) && point && seconds(drop.in) !== null
+            ? { planet: drop.planet, item: drop.item, at: [...drop.at], in: count(drop.in), left: count(drop.left) }
+            : null,
+    };
+}
 
 /** The pilot whose ship is clamped on to a station (`you.dock.busy`): { faction, name }, or null. */
 function cleanOccupant(raw) {
@@ -209,6 +229,7 @@ export function sanitizeBattleRoyaleState(raw) {
             : null,
         finalStand: seconds(raw.finalStand),
         out: Array.isArray(raw.out) ? [...new Set(raw.out.map(sideOrNull).filter(Boolean))] : [],
+        events: cleanEvents(raw.events),
         you: cleanYou(raw.you),
         planets: raw.planets.slice(0, 16).filter((planet) => PLANET_IDS.has(planet?.id)).map((planet) => ({
             id: planet.id,
@@ -338,6 +359,36 @@ export function gearStateText(t, { state, seconds }) {
  * it is at work most of the time, and the gear list says so.
  */
 export const HEAD_UP_EFFECTS = TIMED_GEAR;
+
+/** How a line of `eventAlerts` is to be read: a danger, or something worth going for. */
+export const EVENT_TONE = Object.freeze({ FLARE: 'flare', SUPPLY: 'supply' });
+
+/**
+ * The system's events as lines for a HUD's warnings, in the words of `t`: `[{ text, tone }]`.
+ * A flare is everybody's, from its alarm until it has passed. A supply pod is everybody's
+ * while it is on its way (which planet); once it has dropped only a pilot at that planet
+ * (`planetId`: where the player flies, or the pilot they watch) is told it is there - the
+ * others find it on the map.
+ */
+export function eventAlerts(t, match, planetId) {
+    const { flare, drop } = match.events ?? {};
+    const lines = [];
+    if (flare) {
+        lines.push({ tone: EVENT_TONE.FLARE, text: flare.in > 0 ? t('mp.flare.alert.coming', { seconds: flare.in }) : t('mp.flare.alert.on', { seconds: flare.left }) });
+    }
+    if (drop && drop.in > 0) lines.push({ tone: EVENT_TONE.SUPPLY, text: t('mp.drop.alert.coming', { planet: t(`mp.planet.${drop.planet}`), seconds: drop.in }) });
+    else if (drop && drop.planet === planetId) lines.push({ tone: EVENT_TONE.SUPPLY, text: t('mp.drop.alert.here', { seconds: drop.left }) });
+    return lines;
+}
+
+/**
+ * A supply pod as a planet's card on the map says it (`drop` of the match's `events`), in the words
+ * of `t`: on its way, or there and for how long - with the short name of what is in it: a card is narrow.
+ */
+export function dropMapText(t, drop) {
+    const item = t(`mp.equipment.${drop.item}.short`);
+    return drop.in > 0 ? t('mp.drop.map.coming', { item, seconds: drop.in }) : t('mp.drop.map.here', { item, seconds: drop.left });
+}
 
 /**
  * A dock that is taken (`busy`: whose ship is clamped on), in the words of `t`, for a pilot of

@@ -19,6 +19,7 @@ import Singularity from './Singularity.jsx';
 import ShipsLayer from './ShipsLayer.jsx';
 import { PlayerShipLoader, ShipModelPreloader } from './models/ShipModel.jsx';
 import SpaceDust from './SpaceDust.jsx';
+import SupplyPodLayer from './SupplyPodLayer.jsx';
 import WarpArrivalsLayer from './WarpArrivalsLayer.jsx';
 import VRCameraRig from '../xr/VRCameraRig.jsx';
 import { getXRStore, useVRActive } from '../xr/vrState.js';
@@ -74,6 +75,7 @@ export default function GameScene({ game, markerCanvasRef, radarCanvasRef }) {
                 <RepairWavesLayer session={session} />
                 <WarpArrivalsLayer session={session} />
                 <CaptureMarksLayer session={session} />
+                <SupplyPodLayer session={session} />
                 <SpaceDust session={session} />
                 <HudCanvasBridge game={game} markerCanvasRef={markerCanvasRef} radarCanvasRef={radarCanvasRef} />
                 {!vrActive && <PostEffects session={session} />}

@@ -1,4 +1,4 @@
-import { Vector3 } from 'three';
+import { Quaternion, Vector3 } from 'three';
 import { BATTLE_ROYALE, NPC_FACTIONS, STAR_SYSTEM } from '../../config/battleRoyale.js';
 import { FACTION, WORLD } from '../../config/gameConfig.js';
 import { SECTORS } from '../../config/sectors.js';
@@ -7,7 +7,7 @@ import { GAME_EVENTS } from '../../core/EventBus.js';
 import { destroyShip } from '../../core/systems/damage.js';
 import { t } from '../../i18n/index.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
-import { sanitizeBattleRoyaleState } from './battleRoyaleState.js';
+import { sanitizeBattleRoyaleState, watchedPilot } from './battleRoyaleState.js';
 import { BR_EVENT, BR_REQUEST } from './battleRoyaleProtocol.js';
 import { PLANET_STATUS } from './collapse.js';
 import { isEquipment } from './equipment.js';
@@ -26,8 +26,11 @@ export const MATCH_PANEL = Object.freeze({ MAP: 'map', EQUIPMENT: 'equipment' })
 /** The two acts of the ending, in order: through the gate, then the system's fall. */
 export const OUTRO_ACT = Object.freeze({ GATE: 'gate', FALL: 'fall' });
 
-/** Sounds of the match's ceremonies (audio/SoundEngine.js playCue). `SWALLOWED`: the planet the player is at goes into the black hole. */
-export const CUE = Object.freeze({ INTRO: 'matchIntro', VICTORY: 'victory', DEFEAT: 'defeat', SWALLOWED: 'swallowed' });
+/**
+ * Sounds of the match's ceremonies (audio/SoundEngine.js playCue). `SWALLOWED`: the planet the player is at goes into
+ * the black hole. `FLARE`: a solar flare breaks over the system. `SUPPLY`: word of a supply pod - coming, there, or the player's.
+ */
+export const CUE = Object.freeze({ INTRO: 'matchIntro', VICTORY: 'victory', DEFEAT: 'defeat', SWALLOWED: 'swallowed', FLARE: 'flare', SUPPLY: 'supply' });
 
 /** The sector each planet is fought over in, by planet id. */
 const SECTOR_OF = Object.freeze(Object.fromEntries(STAR_SYSTEM.planets.map((planet) => [planet.id, planet.sectorId])));
@@ -45,6 +48,7 @@ const FIRE_SIZE = Object.freeze([0.03, 0.08]);
 /** Names as the player reads them (the ids come from the host: an unknown one is shown as it came). */
 export const planetName = (planetId) => t(`mp.planet.${String(planetId)}`);
 export const factionName = (faction) => t(`mp.faction.${String(faction)}`);
+const equipmentName = (item) => t(`mp.equipment.${String(item)}.name`);
 
 const scratchOffset = new Vector3();
 
@@ -58,6 +62,13 @@ const playerClass = (classId) => (SHIP_CLASSES[classId]?.behavior === 'player' ?
 
 /** Seconds the warp streaks take to fade once the ship has arrived. */
 const WARP_EXIT_SECONDS = 1.4;
+
+/** What marks a waypoint as the supply pod's (the dock's is known by its anchor). */
+const POD_WAYPOINT = 'supplyPod';
+/** How strongly a solar flare shows (World `flare.glare`) while only its alarm is up, and how fast the glare comes and goes (1/s). */
+const FLARE_WARNING_GLARE = 0.3;
+const GLARE_RATE = 2.5;
+const NO_TURN = Object.freeze(new Quaternion());
 
 /**
  * The battle royale on a player's device (the "presenter" half of a game mode, see
@@ -177,8 +188,10 @@ export class BattleRoyalePresenter {
         this.refitOpen = false;
         this.decided = true;
         session.world.spectating = null;
-        // Whatever the black hole was doing where the player was: the ending has its own.
+        // Whatever the black hole was doing where the player was: the ending has its own. Nor is there a flare or a pod in it.
         Object.assign(session.world.tide, NO_TIDE);
+        Object.assign(session.world.flare, { shieldRegen: 1, sensorRange: Infinity, glare: 0 });
+        session.world.supplyPod = null;
         session.setWaypoint(null);
         session.ui.set({ refit: null, matchOutro: { winner: state.winner, won, act: OUTRO_ACT.GATE } });
         this.warp = null;
@@ -436,6 +449,38 @@ export class BattleRoyalePresenter {
             case BR_EVENT.BEACON_SET:
                 session.showToast('mp.equipment.beaconSet', { planet: planetName(data?.planet) });
                 break;
+            case BR_EVENT.FLARE_WARNING:
+                session.showToast('mp.flare.warning', { seconds: Number(data?.seconds) || 0 });
+                session.playCue('alarm');
+                break;
+            case BR_EVENT.FLARE_START:
+                session.showToast('mp.flare.start', { seconds: Number(data?.seconds) || 0 });
+                session.playCue(CUE.FLARE);
+                break;
+            case BR_EVENT.FLARE_END:
+                session.showToast('mp.flare.end');
+                session.playCue('power');
+                break;
+            case BR_EVENT.DROP_WARNING:
+                session.showToast('mp.drop.warning', { planet: planetName(data?.planet), item: equipmentName(data?.item), seconds: Number(data?.seconds) || 0 });
+                session.playCue(CUE.SUPPLY);
+                break;
+            case BR_EVENT.DROP_LANDED:
+                session.showToast(data?.planet === here ? 'mp.drop.landedHere' : 'mp.drop.landed', { planet: planetName(data?.planet), item: equipmentName(data?.item) });
+                // Whoever is there sees it drop out of warp; the rest only read about it.
+                if (data?.planet === here) this.landPod();
+                break;
+            case BR_EVENT.DROP_TAKEN:
+                if (data?.you) {
+                    session.showToast(data.picked ? 'mp.drop.takenPick' : 'mp.drop.takenYou', { item: equipmentName(data.item) });
+                    session.playCue(CUE.SUPPLY);
+                } else {
+                    session.showToast('mp.drop.taken', { name: String(data?.name ?? '').slice(0, 40), faction: factionName(data?.faction), planet: planetName(data?.planet) });
+                }
+                break;
+            case BR_EVENT.DROP_LOST:
+                session.showToast(`mp.drop.lost.${String(data?.reason)}`, { planet: planetName(data?.planet) });
+                break;
             default:
         }
     }
@@ -611,9 +656,56 @@ export class BattleRoyalePresenter {
         this.session.onWarp('arrive');
     }
 
+    // ---- The system's events: a solar flare, a supply pod (events.js) --------------------------
+
+    /**
+     * What the host says is happening to the whole system, as it shows where the player is.
+     * A flare: its glare on the HUD - faint from the alarm, full while it is on - and, while it
+     * is on, the short sight every device's markers and radar keep to (World `flare`; the host
+     * has its own, for the locks). A supply pod at this planet: its mark, then the pod itself
+     * (World `supplyPod`, scene/SupplyPodLayer.jsx), and the waypoint to it, which comes before
+     * the dock's for as long as the pod is there.
+     */
+    followEvents(dt) {
+        const { session } = this;
+        const { world } = session;
+        const state = this.client?.state;
+        const { flare = null, drop = null } = state?.events ?? {};
+        const on = Boolean(flare) && flare.in === 0;
+        world.flare.sensorRange = on ? BATTLE_ROYALE.events.flare.sensorRange : Infinity;
+        const glare = on ? 1 : flare ? FLARE_WARNING_GLARE : 0;
+        world.flare.glare += (glare - world.flare.glare) * Math.min(1, GLARE_RATE * dt);
+        if (world.flare.glare < 0.002 && glare === 0) world.flare.glare = 0;
+
+        // (Shot down and watching a comrade: the pod at the planet they fly at - it is their sky on the screen.)
+        const at = (watchedPilot(state) ?? state?.you)?.planet;
+        const here = drop && drop.planet === at ? drop : null;
+        if (!here) {
+            world.supplyPod = null;
+            if (session.waypoint?.kind === POD_WAYPOINT) session.setWaypoint(null);
+            return;
+        }
+        const { size, beam } = BATTLE_ROYALE.events.drop;
+        const pod = world.supplyPod ?? { position: new Vector3(), landed: false, size, beam };
+        pod.position.fromArray(here.at);
+        pod.landed = here.in === 0;
+        world.supplyPod = pod;
+        const labelKey = pod.landed ? 'mp.waypoint.pod' : 'mp.waypoint.podComing';
+        if (session.waypoint?.kind !== POD_WAYPOINT || session.waypoint.labelKey !== labelKey || !session.waypoint.position.equals(pod.position)) {
+            session.setWaypoint({ placement: [...here.at], labelKey, kind: POD_WAYPOINT });
+        }
+    }
+
+    /** The pod drops out of warp where the player is: a flash at its mark, and the sound of an arrival. */
+    landPod() {
+        const drop = this.client.state?.events?.drop;
+        if (!drop) return;
+        this.session.world.events.emit(GAME_EVENTS.WARP_FLASH, { position: new Vector3().fromArray(drop.at), size: BATTLE_ROYALE.events.drop.size, quaternion: NO_TURN.clone() });
+    }
+
     /**
      * Keeps the marker on the dock of the station here for as long as it is worth flying
-     * to: until the player's own side holds it.
+     * to: until the player's own side holds it. (A supply pod here has the marker first: `followEvents`.)
      */
     markDock() {
         const { session } = this;
@@ -659,6 +751,7 @@ export class BattleRoyalePresenter {
         }
         // Once the match is decided the picture is the ending's stage, and stays as it left it.
         if (this.session && !this.decided) {
+            this.followEvents(dt);
             this.markDock();
             this.followGate();
             this.followWatched();
@@ -761,6 +854,8 @@ export class BattleRoyalePresenter {
             Object.assign(this.session.world.gateField, { charge: 0, open: 0, shut: 0, pulse: 0, faction: null });
             this.session.world.singularity.size = 0;
             Object.assign(this.session.world.tide, NO_TIDE);
+            Object.assign(this.session.world.flare, { shieldRegen: 1, sensorRange: Infinity, glare: 0 });
+            this.session.world.supplyPod = null;
             this.session.world.spectating = null;
             this.session.setWaypoint(null);
         }

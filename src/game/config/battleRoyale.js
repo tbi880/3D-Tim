@@ -497,6 +497,55 @@ export const BATTLE_ROYALE = Object.freeze({
     }),
 
     /**
+     * Things that happen to the whole system while a match is fought (modes/battleRoyale/events.js):
+     * every so often the host draws one, warns every device of it, and plays it - the same
+     * moment for everybody, whichever side they are on. Nothing happens for `firstAfter`
+     * seconds ([least, most]) after the ships enter the system - a new pilot finds their feet
+     * first - and from the end of one event to the warning of the next it is `interval`
+     * seconds; the match's pace scales both. The two kinds are drawn in turns, in an order of
+     * chance. A room set to `events: 'none'` has none.
+     */
+    events: Object.freeze({
+        firstAfter: Object.freeze([90, 130]),
+        interval: Object.freeze([100, 160]),
+        /**
+         * A solar flare: the dying sun throws off a storm that sweeps every planet at once.
+         * `warning` seconds after the alarm it is there, and for `seconds` every shield in the
+         * system - pilots', the fleets', friend and foe - recharges at `shieldRegen` of its rate,
+         * and nothing sees further than `sensorRange` metres: no lock is taken or kept beyond it,
+         * the fleets' gunners pick nothing beyond it (whoever is shooting at them they still
+         * find), and a HUD shows no hostile contact beyond it.
+         */
+        flare: Object.freeze({ warning: 8, seconds: 15, shieldRegen: 0.25, sensorRange: 1500 }),
+        /**
+         * A supply pod: the quartermaster's last stores, thrown clear of the collapse. It is
+         * announced `warning` seconds before it drops out of warp - which planet, and what is in
+         * it - and waits there `seconds`; the first pilot within `range` metres of it has it: the
+         * piece of equipment it holds (one of `cargo`, by chance; a pilot who can carry no more
+         * of that piece chooses one instead) and `score` points. It drops at a planet that is
+         * not falling in and will not start to for `safeFor` seconds after it lands - of those,
+         * the one whose distance in jumps differs least between the sides still flying, so no
+         * side is handed it - high over the far end of the station's approach lane (`at`, the
+         * station's own axes, give or take `scatter`), as far from one garrison as from the other
+         * and out of reach of both, at a spot with no rock within `clearance` metres if one is found.
+         */
+        drop: Object.freeze({
+            warning: 25,
+            seconds: 75,
+            range: 150,
+            score: 300,
+            safeFor: 30,
+            cargo: Object.freeze(['nanoCoating', 'memoryMetal', 'emergencyShield', 'gravityShield', 'overdrive']),
+            at: Object.freeze([0, 2400, -3200]),
+            scatter: Object.freeze([900, 500, 900]),
+            clearance: 140,
+            /** How big the pod is drawn (metres across), and the light that stands over it so it is found from across the place (metres tall). */
+            size: 46,
+            beam: 1400,
+        }),
+    }),
+
+    /**
      * Ships that answer a call for reinforcements, and where they drop out of warp: in front of
      * the caller, where its pilot sees them streak in (garrisons.js reinforcementSpots: `ahead`
      * metres along its nose, on an arc of `arc` radians above its line of sight `ring` metres out,
@@ -621,6 +670,16 @@ export const BATTLE_ROYALE = Object.freeze({
          * (Reinforcements do the same.)
          */
         fleeAhead: 45,
+        /**
+         * A supply pod (events, above) at the planet a bot is at: it starts for the pod's mark
+         * `podAhead` seconds before the pod drops, and goes for it before anything but running
+         * for its life - unless something hostile is in reach, when it leaves the fight only for
+         * a pod within `podReach` metres. A bot with nothing to do where it is - its side's
+         * station, nobody about - jumps to a pod one orbit away, `podJumpChance` of the time.
+         */
+        podAhead: 12,
+        podReach: 1500,
+        podJumpChance: 0.5,
         /** With its shield down to this share a bot runs - afterburner, away from whoever is nearest - until it is back to `recoverShield`. */
         retreatShield: 0.2,
         recoverShield: 0.6,

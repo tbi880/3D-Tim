@@ -1,6 +1,6 @@
 import { LOYALTY } from '../../modes/battleRoyale/allegiance.js';
 import { MATCH_ACTION } from '../../modes/battleRoyale/BattleRoyalePresenter.js';
-import { GEAR_STATE, describeLoadout, dockBusyText, gearStateText, jumpStatusText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { GEAR_STATE, describeLoadout, dockBusyText, eventAlerts, gearStateText, jumpStatusText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT_ORDER } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -244,7 +244,11 @@ export function DockPrompt({ session }) {
     );
 }
 
-/** The collapse and the pilot's own side shouting at them: lines for GameHud's alert stack. */
+/**
+ * The collapse and the pilot's own side shouting at them, and what is happening to the whole
+ * system - a solar flare, a supply pod (battleRoyaleState.js eventAlerts), each in a colour of
+ * its own: lines for GameHud's alert stack.
+ */
 export function MatchAlerts() {
     const match = useGameStore((state) => state.match);
     const t = useT();
@@ -262,8 +266,13 @@ export function MatchAlerts() {
     if (you.loyalty === LOYALTY.WARNED) alerts.push(t('mp.alert.warned'));
     // (Shot down, the choice of where to come back says so: RespawnPrompt.)
     if (!you.alive && !you.respawn) alerts.push(t('mp.hud.dead'));
-    if (alerts.length === 0) return null;
-    return alerts.map((text) => <span key={text} className="eod-alert">{text}</span>);
+    const events = eventAlerts(t, match, flying?.planet ?? null);
+    if (alerts.length === 0 && events.length === 0) return null;
+    return [
+        ...alerts.map((text) => <span key={text} className="eod-alert">{text}</span>),
+        // (Keyed by its kind, not its words: the seconds in it count down, and the line is the same line.)
+        ...events.map(({ text, tone }) => <span key={tone} className={`eod-alert eod-alert--${tone}`}>{text}</span>),
+    ];
 }
 
 /**

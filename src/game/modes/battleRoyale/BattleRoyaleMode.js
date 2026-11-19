@@ -13,11 +13,12 @@ import { cleanUpgrades } from '../../net/match/matchInfo.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { WORLD_EVENT } from '../../net/protocol.js';
 import { LOYALTY, LoyaltyRecord, dealSides, isPirate } from './allegiance.js';
-import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, JUMP_REFUSAL, RESPAWN_REFUSAL } from './battleRoyaleProtocol.js';
+import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, DROP_END, JUMP_REFUSAL, RESPAWN_REFUSAL } from './battleRoyaleProtocol.js';
 import { BotPilot, seatBots } from './bots.js';
 import { Hangar, berthCarrier, restoreHangars } from './carriers.js';
 import { CollapseClock, PLANET_STATUS } from './collapse.js';
 import { EQUIPMENT, Inventory } from './equipment.js';
+import { EventDirector, dropPoint, fairestOrbits } from './events.js';
 import { dragOf, holeDirection } from './planetFall.js';
 import { callReinforcements, planGarrisons, stationGarrison } from './garrisons.js';
 import { StarMap } from './starMap.js';
@@ -74,6 +75,9 @@ class Contestant {
     }
 }
 
+/** What the points for a supply pod are shown as on the pilot's HUD (`ship.supplyPod` in the i18n files). */
+const DROP_SCORE_CLASS = 'supplyPod';
+
 /** True for ships nothing in the match touches - the stations, the stargate: the black hole drains and sweeps everything else. */
 const isScenery = (ship) => ship.invulnerable || ship.faction === FACTION.NEUTRAL;
 
@@ -119,7 +123,8 @@ class Place {
  * Tuning is in config/battleRoyale.js. The pieces: StarMap (who can jump where), CollapseClock
  * (what falls in when), allegiance (sides and treason), station (the docks, and where the
  * stargate stands), garrisons (the computer-flown ships), carriers (the Umbra's motherships
- * and their hangars), equipment (what pilots carry),
+ * and their hangars), equipment (what pilots carry), events (the flares and supply pods that
+ * come to the whole system: when; what they do is here, under "The system's events"),
  * bots (the computer-flown players), strategy (where each side's bots and reinforcements go)
  * and squads (reinforcements on the move). The ending is the presenter's (gateCeremony.js, then systemFall.js): the rules only say who won.
  * So is the story before the match (introShow.js, introStage.js): the rules only count its seconds - or end it when every player has asked.
@@ -128,7 +133,8 @@ export class BattleRoyaleMode {
     /**
      * @param {object} info the match as normalizeMatchInfo returns it. `settings.pace` picks its
      *        length; `settings.intro = 'skip'` starts without the introduction (tests, mostly).
-     *        (Players skip it together, by asking: `skipIntro`.)
+     *        (Players skip it together, by asking: `skipIntro`.) `settings.events = 'none'` plays
+     *        it without flares and supply pods.
      */
     constructor(info) {
         this.info = info;
@@ -161,6 +167,10 @@ export class BattleRoyaleMode {
         this.carrierSerial = 0;
         /** @type {Map<string, WarCouncil>} by side: where its bots and reinforcements go (strategy.js) */
         this.councils = new Map();
+        /** When the system's events come - a solar flare, a supply pod (events.js) - with random numbers of their own. */
+        this.events = new EventDirector({
+            timing: BATTLE_ROYALE.events, timeScale: this.pace.timeScale, seed: (info.seed ^ 0x5eed1e57) >>> 0, enabled: info.settings.events !== 'none',
+        });
     }
 
     get jumpCooldown() {
@@ -302,6 +312,7 @@ export class BattleRoyaleMode {
                 chooseIn: contestant.chooseUntil === null ? null : contestant.chooseUntil - time,
             })),
             squads: this.squads.filter((squad) => squad.alive).map((squad) => squad.save(time)),
+            events: this.events.save(),
         };
     }
 
@@ -329,6 +340,8 @@ export class BattleRoyaleMode {
         this.clock = CollapseClock.resume(data.clock, map.count, BATTLE_ROYALE.collapse)
             ?? new CollapseClock({ planets: map.count, rng, timing: BATTLE_ROYALE.collapse, timeScale: this.pace.timeScale });
         this.clock.advanceTo(Math.max(0, time - this.startedAt));
+        // (A flare that was on is on again from this device's first frame: `updateEvents` puts it on every place.)
+        this.events.restore(data.events, this.clock.time, (id) => map.has(id));
 
         const savedPlaces = new Map((Array.isArray(data.places) ? data.places : []).map((place) => [place?.id, place]));
         map.planets.forEach((planet, orbit) => {
@@ -478,6 +491,7 @@ export class BattleRoyaleMode {
             this.updateCollapse(place, dt);
             this.updateHangars(place, dt);
         }
+        this.updateEvents();
         for (const contestant of this.contestants.values()) {
             contestant.loyalty.update(dt);
             this.updateJump(contestant, dt);
@@ -618,6 +632,121 @@ export class BattleRoyaleMode {
     strands(place) {
         const left = this.clock.secondsToSwallowed(place.orbit);
         return left !== null && left <= this.respawnJumpCooldown + BATTLE_ROYALE.jump.spool;
+    }
+
+    // ---- The system's events: solar flares and supply pods (events.js) -------------------------
+
+    /** Tells every pilot still in the match, wherever they are. */
+    tellAll(name, data) {
+        for (const contestant of this.contestants.values()) {
+            if (!contestant.pilot.gone) this.tellMode(contestant.pilot, name, data);
+        }
+    }
+
+    /**
+     * Moves the events' timetable on, tells everybody of each turn of it, and does what the
+     * event that is on does: a flare is on every place at once (World `flare`: slow shields,
+     * short sight - for every ship there, whoever flies it), a pod is taken by the first pilot to reach it.
+     */
+    updateEvents() {
+        const { events } = this;
+        const time = this.clock.time;
+        const news = events.update(time, (rng) => this.chooseDropSite(rng));
+        for (const { name, data } of news) this.tellAll(name, data);
+        const { shieldRegen, sensorRange } = BATTLE_ROYALE.events.flare;
+        for (const place of this.places.values()) {
+            const { flare } = place.zone.world;
+            flare.shieldRegen = events.flareOn ? shieldRegen : 1;
+            flare.sensorRange = events.flareOn ? sensorRange : Infinity;
+        }
+        const turned = this.updateDrop(time);
+        if (news.length > 0 || turned) this.server.publishState();
+    }
+
+    /**
+     * Where a supply pod would drop right now: `{ planet, at }`, or null when no planet will
+     * stand long enough for one. Of the planets that are safe - and stay so a while after the
+     * pod lands - the one that is as far, in jumps, for one side's pilots in the air as for
+     * another's (events.js fairestOrbits; chance among equals), at a spot high over the far
+     * end of its station's approach lane (dropPoint).
+     */
+    chooseDropSite(rng) {
+        const layout = BATTLE_ROYALE.events.drop;
+        const open = [...this.places.values()].filter((place) => {
+            if (place.status !== PLANET_STATUS.SAFE) return false;
+            const wait = this.clock.secondsToChange(place.orbit);
+            return wait === null || wait > layout.warning + layout.safeFor;
+        });
+        if (open.length === 0) return null;
+        const sides = PLAYER_FACTIONS.map((faction) => [...this.contestants.values()]
+            .filter((contestant) => contestant.faction === faction && contestant.alive && !contestant.pilot.gone && this.placeOf(contestant))
+            .map((contestant) => this.placeOf(contestant).orbit));
+        const fair = fairestOrbits(open.map((place) => place.orbit), sides);
+        const orbit = fair[Math.floor(rng() * fair.length)];
+        const place = open.find((candidate) => candidate.orbit === orbit);
+        return { planet: place.planet.id, at: dropPoint(place.station, layout, rng, place.zone.world.obstacles).toArray() };
+    }
+
+    /**
+     * The supply pod at a planet, if one is there - or will be within `ahead` seconds:
+     * `{ planet, item, at, landsAt, landed }` (events.js), else null.
+     */
+    dropAt(place, ahead = 0) {
+        const { drop } = this.events;
+        return drop && place && drop.planet === place.planet.id && drop.landsAt - this.clock.time <= ahead ? drop : null;
+    }
+
+    /**
+     * A pod that has dropped: gone with its planet if that is swallowed, else taken by the
+     * pilot nearest to it of those within reach.
+     * @returns {boolean} whether anything came of it
+     */
+    updateDrop(time) {
+        const drop = this.events.landedDrop;
+        if (!drop) return false;
+        const place = this.places.get(drop.planet);
+        if (place.status === PLANET_STATUS.SWALLOWED) {
+            const lost = this.events.endDrop(time, DROP_END.SWALLOWED);
+            this.tellAll(lost.name, lost.data);
+            return true;
+        }
+        const { range } = BATTLE_ROYALE.events.drop;
+        const point = scratchOffset.fromArray(drop.at);
+        let taker = null;
+        let nearest = range;
+        for (const contestant of this.contestants.values()) {
+            const ship = contestant.pilot.ship;
+            if (!contestant.alive || contestant.pilot.gone || !ship?.alive || ship.arriving || contestant.pilot.zone !== place.zone) continue;
+            const distance = ship.distanceToPoint(point, range);
+            if (distance <= nearest) {
+                nearest = distance;
+                taker = contestant;
+            }
+        }
+        if (!taker) return false;
+        this.takeDrop(taker, drop, time);
+        return true;
+    }
+
+    /**
+     * A pilot has the pod: the piece in it goes straight into what they carry - or, if they can
+     * carry no more of that piece, they choose one instead - with points for getting there
+     * first. Everybody hears who got it.
+     */
+    takeDrop(taker, drop, time) {
+        this.events.endDrop(time, null);
+        const picked = !taker.inventory.give(drop.item);
+        if (picked) taker.inventory.grant(1);
+        this.armEmergencyShield(taker);
+        const { score } = BATTLE_ROYALE.events.drop;
+        taker.score += score;
+        taker.pilot.tell(WORLD_EVENT.SCORE, score, DROP_SCORE_CLASS, taker.score);
+        for (const contestant of this.contestants.values()) {
+            if (contestant.pilot.gone) continue;
+            this.tellMode(contestant.pilot, BR_EVENT.DROP_TAKEN, {
+                planet: drop.planet, item: drop.item, faction: taker.faction, name: taker.pilot.name, you: contestant === taker, picked,
+            });
+        }
     }
 
     // ---- Jumping between planets -------------------------------------------------------------
@@ -1493,6 +1622,7 @@ export class BattleRoyaleMode {
             skip: this.describeSkips(pilot),
             finalStand: this.clock.finalStandLeft === null ? null : Math.ceil(this.clock.finalStandLeft),
             out: [...this.outSides],
+            events: this.events.describe(this.clock.time),
             you: you && {
                 faction: you.faction,
                 planet: here?.planet.id ?? null,

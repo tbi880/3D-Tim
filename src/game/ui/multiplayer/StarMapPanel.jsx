@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BATTLE_ROYALE, PLAYER_FACTIONS, STAR_SYSTEM } from '../../config/battleRoyale.js';
-import { isBattle, jumpChoice } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { dropMapText, isBattle, jumpChoice } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -39,7 +39,7 @@ function Intel({ planet }) {
     );
 }
 
-function PlanetCard({ planet, you, presenter }) {
+function PlanetCard({ planet, you, presenter, drop }) {
     const t = useT();
     const here = planet.id === you.planet;
     const orbits = Math.abs(orbitOf(planet.id) - orbitOf(you.planet));
@@ -57,6 +57,8 @@ function PlanetCard({ planet, you, presenter }) {
             <span className="eod-map-status">{gate && planet.status === PLANET_STATUS.SAFE ? t('mp.map.gate') : t(`mp.hud.status.${planet.status}`)}</span>
             {timer && <span className="eod-map-timer">{timer}</span>}
             {planet.known ? <Intel planet={planet} /> : <span className="eod-map-unknown">{t('mp.map.unknown')}</span>}
+            {/* A supply pod is everybody's news (events.js): it is on the card whether the planet is watched or not. */}
+            {drop && <span className="eod-map-pod">{dropMapText(t, drop)}</span>}
             {planet.beacon && <span className="eod-map-watched">{EQUIPMENT_ICONS[EQUIPMENT.BEACON]} {t('mp.map.watched')}</span>}
             {planet.comrades.length > 0 && <span className="eod-map-comrades">{t('mp.map.comrades', { names: planet.comrades.join(', ') })}</span>}
             {here && <span className="eod-map-here">{t('mp.map.here')}</span>}
@@ -205,16 +207,18 @@ export default function StarMapPanel({ session }) {
     const t = useT();
     const presenter = session.match?.presenter;
     if (!match?.you || !presenter) return null;
+    const { flare = null, drop = null } = match.events ?? {};
+    const headline = match.finalStand !== null ? t('mp.map.finalStand', { seconds: match.finalStand })
+        : flare ? t(flare.in > 0 ? 'mp.flare.mapComing' : 'mp.flare.map', { seconds: flare.in > 0 ? flare.in : flare.left })
+            : t('mp.map.hint');
 
     return (
         <div className="eod-screen eod-screen--overlay eod-map">
             <h2 className="eod-screen-heading eod-refit-title">{t('mp.map.title')}</h2>
-            <p className="eod-screen-text">
-                {match.finalStand !== null ? t('mp.map.finalStand', { seconds: match.finalStand }) : t('mp.map.hint')}
-            </p>
+            <p className={`eod-screen-text ${flare && match.finalStand === null ? 'eod-map-flare' : ''}`}>{headline}</p>
             <ol className="eod-map-orbits" aria-label={t('mp.map.order')}>
                 <li className="eod-map-sun" aria-hidden="true"><SystemBackdrop planets={match.planets} clock={presenter.fallClock} /></li>
-                {match.planets.map((planet) => <PlanetCard key={planet.id} planet={planet} you={match.you} presenter={presenter} />)}
+                {match.planets.map((planet) => <PlanetCard key={planet.id} planet={planet} you={match.you} presenter={presenter} drop={drop?.planet === planet.id ? drop : null} />)}
             </ol>
             <div className="eod-menu">
                 <button type="button" className="eod-button" onClick={() => presenter.setPanel(null)}>{t('mp.map.close')}</button>

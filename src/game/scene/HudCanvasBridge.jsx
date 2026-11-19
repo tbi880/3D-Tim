@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { PHASE } from '../state/GameSession.js';
-import { drawMarkers, drawRadar } from '../ui/markerRenderer.js';
+import { drawFlareGlare, drawMarkers, drawRadar } from '../ui/markerRenderer.js';
 import { vr } from '../xr/vrState.js';
 
 const MAX_CANVAS_DPR = 2;
@@ -42,6 +42,7 @@ export default function HudCanvasBridge({ game, markerCanvasRef, radarCanvasRef 
         camera.updateMatrixWorld();
         camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
         drawMarkers(ctx, session, camera, size.width, size.height, input.controls);
+        drawFlareGlare(ctx, session.world.flare, size.width, size.height);
 
         frame.current += 1;
         const radarCanvas = radarCanvasRef.current;

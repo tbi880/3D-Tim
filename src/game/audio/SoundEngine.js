@@ -529,6 +529,16 @@ export class SoundEngine {
                 this.tone({ from: 300, to: 28, duration: 3.2, gain: 0.34, type: 'sawtooth', delay: 0.05 });
                 this.noise({ duration: 3.6, frequency: 140, gain: 0.5, delay: 0.2 });
                 break;
+            case 'flare':
+                // A solar flare breaks over the ship: a hiss across every band, and the instruments sagging under it.
+                this.noise({ duration: 1.6, frequency: 5200, gain: 0.3 });
+                this.noise({ duration: 2.4, frequency: 700, gain: 0.22, delay: 0.1 });
+                this.tone({ from: 880, to: 140, duration: 1.3, gain: 0.14, type: 'sawtooth', delay: 0.05 });
+                break;
+            case 'supply':
+                // Word of a supply pod: three bright rising notes.
+                [660, 880, 1320].forEach((pitch, index) => this.tone({ from: pitch, to: pitch, duration: 0.16, gain: 0.1, type: 'triangle', delay: index * 0.13 }));
+                break;
             case 'defeat':
                 // The star going out: a long fall and a rumble.
                 this.tone({ from: 220, to: 36, duration: 4.5, gain: 0.3, type: 'sawtooth' });

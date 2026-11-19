@@ -70,6 +70,29 @@ export const BR_EVENT = Object.freeze({
     EQUIPMENT_LOST: 'equipmentLost',
     /** { planet } - the player's beacon has reached a planet */
     BEACON_SET: 'beaconSet',
+    // The system's events (events.js), told to every pilot wherever they are:
+    /** { seconds } - a solar flare will be here in so many seconds */
+    FLARE_WARNING: 'flareWarning',
+    /** { seconds } - it is here, for so many seconds */
+    FLARE_START: 'flareStart',
+    /** {} - and has passed */
+    FLARE_END: 'flareEnd',
+    /** { planet, item, seconds } - a supply pod with that piece of equipment in it will drop at a planet in so many seconds */
+    DROP_WARNING: 'dropWarning',
+    /** { planet, item, seconds } - it has dropped, and waits so many seconds */
+    DROP_LANDED: 'dropLanded',
+    /** { planet, item, faction, name, you, picked } - a pilot has it (`you`: the receiving player; `picked`: they could carry no more of that piece, and choose one instead) */
+    DROP_TAKEN: 'dropTaken',
+    /** { planet, reason: DROP_END } - nobody took it */
+    DROP_LOST: 'dropLost',
+});
+
+/** Why a supply pod is gone with nobody having taken it. */
+export const DROP_END = Object.freeze({
+    /** Its time ran out. */
+    EXPIRED: 'expired',
+    /** The planet it was at was swallowed, and the pod with it. */
+    SWALLOWED: 'swallowed',
 });
 
 export const JUMP_REFUSAL = Object.freeze({

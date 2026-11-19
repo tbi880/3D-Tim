@@ -5,7 +5,7 @@ import { BATTLE_ROYALE } from '../config/battleRoyale.js';
 import { CHARACTERS } from '../config/characters.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { translate } from '../i18n/index.js';
-import { HEAD_UP_EFFECTS, describeLoadout, jumpStatusText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
+import { EVENT_TONE, HEAD_UP_EFFECTS, describeLoadout, eventAlerts, jumpStatusText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
 import { CABIN_SCALE } from '../scene/CockpitCabin.jsx';
 import layout from '../scene/cockpitLayout.json';
 import { isHullHitOnPlayer, playerFeedback } from '../scene/effects/playerFeedback.js';
@@ -88,6 +88,10 @@ const TYPE_SPEED = 55;
  * centre), where no other text of this pane ever is, and shows the last few kills only.
  */
 const SCORE_POPUP_SECONDS = 3.8;
+/** Warnings over the reticle at once: the nearest to it is the first. More would climb into the middle of the view. */
+const MAX_WARNINGS = 3;
+/** The colours of a match's event lines (battleRoyaleState.js eventAlerts), as ui/hud.css has them. */
+const EVENT_COLORS = Object.freeze({ [EVENT_TONE.FLARE]: '#ffb347', [EVENT_TONE.SUPPLY]: '#d6ff7d' });
 const MAX_SCORE_POPUPS = 3;
 const SCORE_FEED_OFFSET = 54;
 const SCORE_ROW_HEIGHT = 22;
@@ -376,15 +380,19 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
             if (watched) toastY += 16;
         }
         const warnings = [];
+        const warn = (text, color = '#ffb648') => warnings.push({ text, color });
         // (Holding the planet's station is no shelter: the collapse is everybody's.)
         if ((you.alive || watched) && here) {
-            if (here.status === 'collapsing') warnings.push(t('mp.alert.collapsing', { seconds: here.changesIn ?? 0 }));
-            if (here.status === 'swallowed') warnings.push(t('mp.alert.swallowed'));
+            if (here.status === 'collapsing') warn(t('mp.alert.collapsing', { seconds: here.changesIn ?? 0 }));
+            if (here.status === 'swallowed') warn(t('mp.alert.swallowed'));
         }
-        if (you.loyalty === 'warned') warnings.push(t('mp.alert.warned'));
-        if (!you.alive && !you.respawn) warnings.push(t('mp.hud.dead'));
+        if (you.loyalty === 'warned') warn(t('mp.alert.warned'));
+        if (!you.alive && !you.respawn) warn(t('mp.hud.dead'));
+        // What is happening to the whole system - a solar flare, a supply pod - last: one short line each, in the
+        // colours they have on a screen. (No glare is laid over the view in a headset: the line and the radar say it.)
+        for (const { text, tone } of eventAlerts(t, state.match, you.alive || watched ? pilot.planet : null)) warn(text, EVENT_COLORS[tone]);
         ctx.font = `700 12px ${FONT}`;
-        warnings.slice(0, 2).forEach((text, index) => drawShadowedText(ctx, text, centre, height / 2 - 104 - index * 17, '#ffb648'));
+        warnings.slice(0, MAX_WARNINGS).forEach(({ text, color }, index) => drawShadowedText(ctx, text, centre, height / 2 - 104 - index * 17, color));
 
         // The comrades, always (top left, clear of the objective and the alerts).
         drawTeam(ctx, state.match, t);

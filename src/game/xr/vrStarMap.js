@@ -46,6 +46,9 @@ export const MARK_STYLES = Object.freeze({
     [RESPAWN_MARK.FALLING]: Object.freeze({ key: 'mp.respawn.mapFalling', color: '#ffb648', solid: false }),
 });
 
+/** A supply pod's mark on the map: the colour its line has on the HUD. */
+const POD_COLOR = '#d6ff7d';
+
 /**
  * The marks for the menu of a pilot who is down, by planet id: the stations they may come back
  * to (the first one offered is where they are sent), and the ones their side holds that cannot
@@ -185,6 +188,18 @@ export function drawStarMap(ctx, x, y, width, match, t, { marks = null, focus = 
                 ctx.font = `600 14px ${MAP_FONT}`;
                 ctx.fillText(note, cx, centreY + 119);
             }
+        }
+        // A supply pod here, or on its way (events.js): a crate on the other shoulder of the planet from the
+        // beacon's mark, and the seconds until it drops, or leaves. Everybody's news: on a planet nobody watches too.
+        const pod = match.events?.drop;
+        if (pod?.planet === planet.id) {
+            ctx.strokeStyle = POD_COLOR;
+            ctx.fillStyle = POD_COLOR;
+            ctx.lineWidth = 2;
+            ctx.strokeRect(cx - 42, centreY - 36, 14, 14);
+            ctx.fillRect(cx - 38, centreY - 32, 6, 6);
+            ctx.font = `700 13px ${MAP_FONT}`;
+            ctx.fillText(`${pod.in > 0 ? pod.in : pod.left}s`, cx - 35, centreY - 8);
         }
         if (planet.comrades.length > 0) {
             ctx.fillStyle = SIDE_COLORS[you.faction];

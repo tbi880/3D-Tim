@@ -21,8 +21,12 @@ export const NET = Object.freeze({
      *    older device would drop its events and show a cloak that never comes. Two more pieces of
      *    battle royale equipment (memory metal, the nano coating: modes/battleRoyale/equipment.js)
      *    and a hull seen mending (WORLD_EVENT.MEND): an older host would refuse to hand them out.
+     * 10: things happen to the whole system during a battle royale - a solar flare, a supply pod
+     *    (modes/battleRoyale/events.js; `events` of the match state, BR_EVENT.FLARE_*, DROP_*): an
+     *    older device would fly through a flare it is never told of and lock what its host says it
+     *    cannot see, and an older host's checkpoint has no timetable for them.
      */
-    protocolVersion: 9,
+    protocolVersion: 10,
 
     /** World snapshots the host sends each client per second. */
     snapshotHz: 30,

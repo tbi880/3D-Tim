@@ -76,6 +76,13 @@ export class Inventory {
         return true;
     }
 
+    /** Puts one `item` straight in the bag (out of a supply pod: no choice is spent). False - and nothing changes - if there is no room for it. */
+    give(item) {
+        if (!isEquipment(item) || this.counts[item] >= this.stack) return false;
+        this.counts[item] += 1;
+        return true;
+    }
+
     /** Uses one `item` up. False if the pilot has none. */
     use(item) {
         if (!this.has(item)) return false;

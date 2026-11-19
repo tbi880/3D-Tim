@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { FACTION } from '../config/gameConfig.js';
 import { WEAPONS } from '../config/weapons.js';
 import { areHostile } from '../core/systems/damage.js';
+import { isInSensorRange } from '../core/systems/targeting.js';
 import { t } from '../i18n/index.js';
 
 /**
@@ -16,6 +17,7 @@ const COLORS = Object.freeze({
     [FACTION.NEUTRAL]: '#d8dde6',
     waypoint: '#ffd36b',
     torpedo: '#b6ff3d',
+    flare: '#ffb347',
     reticle: 'rgba(160, 225, 255, 0.85)',
     reticleDim: 'rgba(160, 225, 255, 0.22)',
 });
@@ -28,9 +30,13 @@ function contactColor(player, ship) {
     return areHostile(player, ship) ? COLORS.hostile : COLORS.friendly;
 }
 
-/** A cloaked ship (config/abilities.js) shows on nobody's markers or radar but its own side's. */
-function isHiddenFrom(player, ship) {
-    return ship.cloaked && areHostile(player, ship);
+/**
+ * A cloaked ship (config/abilities.js) shows on nobody's markers or radar but its own side's;
+ * and in a solar flare (World `flare`) nothing hostile shows from further off than the sensors
+ * reach - one's own side still does: they say where they are.
+ */
+function isHiddenFrom(world, player, ship) {
+    return areHostile(player, ship) && (ship.cloaked || !isInSensorRange(world, player, ship));
 }
 
 /** A torpedo worth warning about: an enemy's, or anybody's that is locked on the pilot (a pirate's on a pirate). */
@@ -270,7 +276,7 @@ function drawShipMarkers(ctx, session, camera, width, height) {
     let locked = null;
 
     for (const ship of world.ships) {
-        if (ship === player || !ship.alive || !ship.targetable || ship.arriving || isHiddenFrom(player, ship)) continue;
+        if (ship === player || !ship.alive || !ship.targetable || ship.arriving || isHiddenFrom(world, player, ship)) continue;
         const isLocked = player.target === ship;
         const isEscort = escortTag && ship.tags.has(escortTag);
         const hostile = areHostile(player, ship);
@@ -372,6 +378,48 @@ export function drawMarkers(ctx, session, camera, width, height, stick) {
 }
 
 /**
+ * A solar flare's light on a flat screen (World `flare.glare`, 0..1): a glow in from the edges
+ * of the picture that wavers a little - the middle, where the fight is, stays clear. Drawn
+ * over the markers. (A headset has none: nothing is laid over the pilot's eyes there.)
+ */
+export function drawFlareGlare(ctx, flare, width, height) {
+    if (flare.glare <= 0) return;
+    const waver = 0.85 + 0.15 * Math.sin(performance.now() / 90) * Math.sin(performance.now() / 37);
+    const reach = Math.hypot(width, height) / 2;
+    const glow = ctx.createRadialGradient(width / 2, height / 2, reach * 0.45, width / 2, height / 2, reach);
+    glow.addColorStop(0, 'rgba(255, 170, 60, 0)');
+    glow.addColorStop(1, `rgba(255, 170, 60, ${(0.34 * flare.glare * waver).toFixed(3)})`);
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, width, height);
+}
+
+/**
+ * A solar flare on the radar (World `flare`): snow all over the dish, thicker as the flare
+ * comes on, and while it is on a ring at the distance the sensors still reach.
+ */
+function drawRadarFlare(ctx, flare, centre, radius) {
+    if (flare.glare <= 0) return;
+    ctx.fillStyle = COLORS.flare;
+    ctx.globalAlpha = 0.35 + 0.4 * flare.glare;
+    const flecks = Math.round(10 + 50 * flare.glare);
+    for (let fleck = 0; fleck < flecks; fleck++) {
+        const angle = Math.random() * Math.PI * 2;
+        const reach = Math.sqrt(Math.random()) * radius;
+        ctx.fillRect(centre + Math.cos(angle) * reach, centre + Math.sin(angle) * reach, 1.5, 1.5);
+    }
+    if (flare.sensorRange < RADAR_RANGE) {
+        ctx.strokeStyle = COLORS.flare;
+        ctx.globalAlpha = 0.8;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(centre, centre, (flare.sensorRange / RADAR_RANGE) * radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+    }
+    ctx.globalAlpha = 1;
+}
+
+/**
  * Top-down radar: the player is at the centre, straight ahead is up. A short stalk shows
  * whether a contact is above or below the player's wings. (The player, or the pilot they watch: world.hudShip.)
  */
@@ -423,13 +471,14 @@ export function drawRadar(ctx, session, size) {
     };
 
     for (const ship of world.ships) {
-        if (ship === player || !ship.alive || !ship.targetable || ship.arriving || isHiddenFrom(player, ship)) continue;
+        if (ship === player || !ship.alive || !ship.targetable || ship.arriving || isHiddenFrom(world, player, ship)) continue;
         plot(ship.position, contactColor(player, ship), ship.cls.kind === 'capital' ? 6 : 3.5, player.target === ship);
     }
     for (const projectile of world.projectiles) {
         if (projectile.kind === 'torpedo' && isIncoming(player, projectile)) plot(projectile.position, COLORS.torpedo, 2, false);
     }
     if (session.waypoint) plot(session.waypoint.position, COLORS.waypoint, 4, true);
+    drawRadarFlare(ctx, world.flare, centre, radius);
 
     // The player's own ship.
     ctx.fillStyle = '#ffffff';

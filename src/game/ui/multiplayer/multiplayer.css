@@ -200,6 +200,9 @@
 .eod-map-owner { font-weight: 700; color: rgba(225, 240, 255, 0.6); }
 .eod-map-docking { font-weight: 700; animation: eod-blink 0.8s steps(2) infinite; }
 .eod-map-watched { color: var(--eod-green); }
+/* What is happening to the whole system (StarMapPanel.jsx): a supply pod on its planet's card, a solar flare in the line over the map - the colours their lines have on the HUD. */
+.eod-map-pod { color: #d6ff7d; font-weight: 700; }
+.eod-screen-text.eod-map-flare { color: #ffb347; font-weight: 700; }
 .eod-map-beacon { box-sizing: border-box; margin-top: auto; padding: 6px 4px; width: 100%; font-size: 10px; letter-spacing: 0.06em; }
 .eod-map-beacon + .eod-map-jump { margin-top: 0; }
 .eod-map-here { font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--eod-cyan); }

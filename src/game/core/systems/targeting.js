@@ -13,6 +13,19 @@ export function isValidTarget(target) {
 }
 
 /**
+ * False when `target` is further from `ship` than anything can be seen while a solar flare has
+ * the sensors (World `flare.sensorRange`, hull to hull: a big ship is seen by its nearest plate).
+ * Always true otherwise.
+ */
+export function isInSensorRange(world, ship, target) {
+    const { sensorRange } = world.flare;
+    if (sensorRange === Infinity) return true;
+    // (A torpedo that is locked on to be shot down has no hull to measure to.)
+    const distance = target.isProjectile ? target.position.distanceTo(ship.position) : target.distanceToPoint(ship.position, sensorRange);
+    return distance <= sensorRange;
+}
+
+/**
  * The point on a target that a gunner looking along `forward` from `origin` would aim at.
  * For small targets this is their centre; for capital ships it is the point of the hull
  * nearest to the line of sight, so "aiming at the stern" works.
@@ -45,7 +58,7 @@ export function getLockCandidates(world, player = world.player) {
     for (const ship of world.ships) {
         if (!isValidTarget(ship) || !areHostile(player, ship)) continue;
         const distance = ship.position.distanceTo(player.position);
-        if (distance > TARGETING.lockRange) continue;
+        if (distance > TARGETING.lockRange || !isInSensorRange(world, player, ship)) continue;
         candidates.push({ ship, distance });
     }
     candidates.sort((a, b) => a.distance - b.distance);
@@ -90,7 +103,7 @@ export function findFriendlyUnderCrosshair(world, forward = null, player = world
     let bestAngle = maxAngle;
     for (const ship of world.ships) {
         if (ship === player || !isValidTarget(ship) || areHostile(player, ship) || !mayAttack(world, player, ship)) continue;
-        if (ship.position.distanceTo(player.position) > TARGETING.lockRange) continue;
+        if (ship.position.distanceTo(player.position) > TARGETING.lockRange || !isInSensorRange(world, player, ship)) continue;
         aimPointOn(ship, player.position, scratchForward, aimPoint);
         const angle = angleOffAxis(ship, player.position, scratchForward, aimPoint);
         if (angle < bestAngle) {
