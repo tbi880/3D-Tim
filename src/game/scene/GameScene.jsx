@@ -20,6 +20,7 @@ import ShipsLayer from './ShipsLayer.jsx';
 import { PlayerShipLoader, ShipModelPreloader } from './models/ShipModel.jsx';
 import SpaceDust from './SpaceDust.jsx';
 import SupplyPodLayer from './SupplyPodLayer.jsx';
+import TidalPlume from './TidalPlume.jsx';
 import WarpArrivalsLayer from './WarpArrivalsLayer.jsx';
 import VRCameraRig from '../xr/VRCameraRig.jsx';
 import { getXRStore, useVRActive } from '../xr/vrState.js';
@@ -63,6 +64,7 @@ export default function GameScene({ game, markerCanvasRef, radarCanvasRef }) {
                 </PlayerCamera>
                 <SectorBackdrop session={session} />
                 <Singularity session={session} />
+                <TidalPlume session={session} />
                 <AsteroidField session={session} />
                 {/* Late-loading models must never bring the full-screen loader back. */}
                 <Suspense fallback={null}>

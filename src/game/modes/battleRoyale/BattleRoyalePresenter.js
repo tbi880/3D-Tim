@@ -35,7 +35,7 @@ export const CUE = Object.freeze({ INTRO: 'matchIntro', VICTORY: 'victory', DEFE
 /** The sector each planet is fought over in, by planet id. */
 const SECTOR_OF = Object.freeze(Object.fromEntries(STAR_SYSTEM.planets.map((planet) => [planet.id, planet.sectorId])));
 /** Nothing of a black hole to be seen (World `tide`). */
-const NO_TIDE = Object.freeze({ strain: 0, falling: 0, ripped: 0, flash: 0 });
+const NO_TIDE = Object.freeze({ strain: 0, falling: 0, ripped: 0, stream: 0, drained: 0, flash: 0 });
 /**
  * A place falling in comes apart as one watches: fires break out on the station and the big
  * hulls there, this many a second at full strain (none on a hull smaller than `FIRE_HULL`
@@ -785,8 +785,8 @@ export class BattleRoyalePresenter {
         const was = this.fall.phase;
         const fall = here ? this.fallClock.momentOf(here, BATTLE_ROYALE.collapse.show, this.fall) : Object.assign(this.fall, NO_TIDE, { phase: FALL_PHASE.SAFE, size: 0, gone: 0 });
         world.singularity.size = fall.size;
-        const { strain, falling, ripped, flash } = fall;
-        Object.assign(world.tide, { strain, falling, ripped, flash });
+        const { strain, falling, ripped, stream, drained, flash } = fall;
+        Object.assign(world.tide, { strain, falling, ripped, stream, drained, flash });
         if (fall.phase === FALL_PHASE.SAFE) {
             this.fallPlace = null;
             return;

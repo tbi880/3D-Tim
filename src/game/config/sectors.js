@@ -21,6 +21,8 @@
  *                 likes: the spiral star (606 k triangles) is one for that reason.
  *   pictureSize - pixels along that picture's side, whatever the body's size in the sky
  *                 (otherwise it follows that size): for a body the eye flies right past
+ *   atmosphere  - the colour of what a black hole draws off the body - its air, its cloud, its
+ *                 dust - while the place is falling into one (multiplayer: scene/TidalPlume.jsx)
  *
  * light.ambient is deliberately small: most fill light is the sky itself, reflected off the
  * hulls (SectorBackdrop renders the nebula colours and the sun into an environment map).
@@ -61,11 +63,11 @@ export const SECTORS = Object.freeze({
         light: { sunDirection: [0.7, 0.35, 0.4], sunColor: '#f3d6ff', sunIntensity: 3.3, ambient: 0.2 },
         backdrop: [
             {
-                model: 'planets/purplePlanet-transformed.glb', modelSize: 2.07, direction: [0.55, -0.2, -1], radiusKm: 9_000, distanceKm: 22_000, brightness: 0.5,
+                model: 'planets/purplePlanet-transformed.glb', modelSize: 2.07, direction: [0.55, -0.2, -1], radiusKm: 9_000, distanceKm: 22_000, brightness: 0.5, atmosphere: '#c9a2ff',
                 rotation: [0.2, 0.5, 0], animation: 'Take 01', animationSpeed: 0.015,
             },
             {
-                model: 'planets/jupiter-transformed.glb', modelSize: 3.85, direction: [-1, 0.45, 0.6], radiusKm: 70_000, distanceKm: 670_000, brightness: 0.6,
+                model: 'planets/jupiter-transformed.glb', modelSize: 3.85, direction: [-1, 0.45, 0.6], radiusKm: 70_000, distanceKm: 670_000, brightness: 0.6, atmosphere: '#ecd0a6',
                 rotation: [0.1, 0, 0.3],
             },
         ],
@@ -82,7 +84,7 @@ export const SECTORS = Object.freeze({
         light: { sunDirection: [0.3, 0.6, 0.7], sunColor: '#e6f4ff', sunIntensity: 3.2, ambient: 0.19 },
         backdrop: [
             {
-                model: 'planets/jupiter-transformed.glb', modelSize: 3.85, direction: [-0.8, -0.5, -1], radiusKm: 70_000, distanceKm: 140_000, brightness: 0.42,
+                model: 'planets/jupiter-transformed.glb', modelSize: 3.85, direction: [-0.8, -0.5, -1], radiusKm: 70_000, distanceKm: 140_000, brightness: 0.42, atmosphere: '#ecd0a6',
                 rotation: [0.25, 0.4, 0.15],
             },
         ],
@@ -99,7 +101,7 @@ export const SECTORS = Object.freeze({
         light: { sunDirection: [-0.5, 0.4, 0.6], sunColor: '#ffe0cc', sunIntensity: 3.2, ambient: 0.19 },
         backdrop: [
             {
-                model: 'planets/mars-transformed.glb', modelSize: 5.5, direction: [0.8, -0.2, -1], radiusKm: 3_390, distanceKm: 8_000,
+                model: 'planets/mars-transformed.glb', modelSize: 5.5, direction: [0.8, -0.2, -1], radiusKm: 3_390, distanceKm: 8_000, atmosphere: '#e0a47c',
                 rotation: [0, 0.6, 0.2], brightness: 0.8,
             },
         ],
@@ -113,7 +115,7 @@ export const SECTORS = Object.freeze({
         light: { sunDirection: [-0.6, 0.25, 0.5], sunColor: '#ffd2a8', sunIntensity: 2.8, ambient: 0.2 },
         backdrop: [
             {
-                model: 'planets/lavaPlanet-transformed.glb', modelSize: 3.0, direction: [0.3, -0.75, -1], radiusKm: 7_000, distanceKm: 11_500, brightness: 0.55,
+                model: 'planets/lavaPlanet-transformed.glb', modelSize: 3.0, direction: [0.3, -0.75, -1], radiusKm: 7_000, distanceKm: 11_500, brightness: 0.55, atmosphere: '#ffa55e',
                 rotation: [0.3, 0.8, 0], animation: 'clouds|cloudsAction.001', animationSpeed: 0.02,
             },
         ],
@@ -153,11 +155,11 @@ export const SECTORS = Object.freeze({
         light: { sunDirection: [0.55, 0.45, -0.7], sunColor: '#ffd9b0', sunIntensity: 2.6, ambient: 0.17 },
         backdrop: [
             {
-                model: 'planets/jupiter-transformed.glb', modelSize: 3.85, direction: [-0.9, -0.35, -0.6], radiusKm: 52_000, distanceKm: 260_000, brightness: 0.35,
+                model: 'planets/jupiter-transformed.glb', modelSize: 3.85, direction: [-0.9, -0.35, -0.6], radiusKm: 52_000, distanceKm: 260_000, brightness: 0.35, atmosphere: '#ecd0a6',
                 rotation: [0.4, 1.2, 0.2],
             },
             {
-                model: 'planets/mars-transformed.glb', modelSize: 5.5, direction: [0.7, -0.5, 0.9], radiusKm: 2_100, distanceKm: 9_500,
+                model: 'planets/mars-transformed.glb', modelSize: 5.5, direction: [0.7, -0.5, 0.9], radiusKm: 2_100, distanceKm: 9_500, atmosphere: '#e0a47c',
                 rotation: [0.2, 2.1, 0.1], brightness: 0.45,
             },
         ],
@@ -175,7 +177,7 @@ export const SECTORS = Object.freeze({
                 rotation: [0.2, 0.4, 0],
             },
             {
-                model: 'planets/purplePlanet-transformed.glb', modelSize: 2.07, direction: [0.8, -0.45, -0.5], radiusKm: 6_000, distanceKm: 26_000, brightness: 0.4,
+                model: 'planets/purplePlanet-transformed.glb', modelSize: 2.07, direction: [0.8, -0.45, -0.5], radiusKm: 6_000, distanceKm: 26_000, brightness: 0.4, atmosphere: '#c9a2ff',
                 rotation: [0.5, 0.2, 0.1], animation: 'Take 01', animationSpeed: 0.012,
             },
         ],
@@ -189,7 +191,7 @@ export const SECTORS = Object.freeze({
         light: { sunDirection: [0.8, 0.4, 0.5], sunColor: '#ffffff', sunIntensity: 3.3, ambient: 0.24 },
         backdrop: [
             {
-                model: 'planets/earth-transformed.glb', modelSize: 12.9, direction: [0.25, -0.55, -1], radiusKm: 6_371, distanceKm: 11_000,
+                model: 'planets/earth-transformed.glb', modelSize: 12.9, direction: [0.25, -0.55, -1], radiusKm: 6_371, distanceKm: 11_000, atmosphere: '#bfe2ff',
                 rotation: [0.4, 2.4, 0], animation: 'Take 001', animationSpeed: 0.015,
             },
         ],

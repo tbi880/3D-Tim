@@ -44,51 +44,75 @@ const scratchToward = new THREE.Vector3();
 const scratchTurn = new THREE.Quaternion();
 
 /**
- * A body being pulled into a black hole (`tear`): how far it is drawn out towards the hole when
- * it has fallen all the way (in its own radii), and how many times the picture's size the sheet
- * is then - room for the body's point and the stream of matter leaving it.
+ * A body being pulled into a black hole (`tear`). Tides do not break a planet into pieces: they
+ * draw it out along the line to the hole - an egg at first, the end towards the hole longer than
+ * the other, then a tear - while the air and cloud over it lift off towards the hole (the stream
+ * itself is scene/TidalPlume.jsx: here only the glow of what is leaving the body's edge). Once
+ * the hole has it, it is drawn out into a thread and goes down that stream.
+ *
+ * `TORN_STRETCH`: how much longer than itself the end towards the hole is when the body has
+ * fallen all the way (the far end: `TORN_FAR` of that). `TORN_THREAD`: how many times its own
+ * length it is drawn out as it goes. `TORN_SWELL`: a hole dead ahead or astern of the body
+ * pulls no way a flat picture could show, so the body swells instead, towards the eye.
+ * `TORN_ROOM`: how many times the picture's size the sheet is while this goes on.
+ *
+ * The shader must know where the body's edge is in its picture (`tornBody`, from the picture's
+ * middle, the picture being 1 across): the owner says how much of the pictured sphere the body
+ * itself fills (`bodyShare`, see `globeShare`).
  */
-const TORN_STRETCH = 1.1;
-const TORN_ROOM = 2.6;
+const TORN_STRETCH = 0.85;
+const TORN_FAR = 0.3;
+const TORN_THREAD = 9;
+const TORN_SWELL = 0.3;
+const TORN_ROOM = 2.2;
+/** What leaves a body that has no colour of its own for it (config/sectors.js `atmosphere`). */
+const TORN_TINT = '#cfd8ff';
 
 /**
- * The sheet's texture lookup (three.js's `map_fragment`), bent: the side of the picture
- * towards the hole is drawn out to a point, the whole of it goes dark and red, a stream of
- * its matter runs off towards the hole - and, once the hole has it, what is left slides down
- * that stream and shrinks to nothing. With every `torn*` at rest this is the plain lookup.
+ * The sheet's texture lookup (three.js's `map_fragment`), bent: the picture is read where each
+ * point of the body was before it was drawn out, so the body's own surface stretches with it.
+ * With every `torn*` at rest this is the plain lookup.
  */
 const TORN_MAP = /* glsl */ `
     #ifdef USE_MAP
         // In the picture's own measure: the picture is -0.5..0.5, the sheet tornRoom times that.
         vec2 tornPoint = ( vMapUv - 0.5 ) * tornRoom;
-        float tornOut = dot( tornPoint, tornToward );
-        vec2 tornAcross = tornPoint - tornOut * tornToward;
-        float tornLeft = max( 1.0 - tornGone, 0.001 );
-        float tornAlong = tornOut - tornGone * 0.26 * tornRoom;
-        float tornNear = max( tornAlong, 0.0 );
-        vec2 tornSource = ( tornToward * ( tornAlong - tornNear * tornAmount / ( 1.0 + tornAmount ) )
-            + tornAcross * ( 1.0 + 2.2 * tornAmount * tornNear ) ) / tornLeft + 0.5;
+        float tornOut = dot( tornPoint, tornToward ) - tornSlide;
+        vec2 tornAcross = tornPoint - dot( tornPoint, tornToward ) * tornToward;
+        // Drawn out along the line to the hole, the near end more than the far one...
+        float tornSide = smoothstep( -tornBody, tornBody, tornOut / ( 1.0 + 0.6 * tornAmount ) );
+        float tornFrom = tornOut / ( 1.0 + mix( tornFar, tornAmount, tornSide ) );
+        // ...and thinner for it, most of all at the end that leads: an egg, then a tear, then a thread.
+        float tornLead = max( tornFrom, 0.0 ) / tornBody;
+        float tornThin = sqrt( 1.0 + 0.5 * tornAmount ) * ( 1.0 + 1.6 * tornAmount * tornLead * tornLead / ( tornLead + 0.6 ) ) * tornPinch;
+        vec2 tornSource = ( tornToward * tornFrom + tornAcross * tornThin ) / tornSwell + 0.5;
         float tornInside = step( 0.0, tornSource.x ) * step( tornSource.x, 1.0 ) * step( 0.0, tornSource.y ) * step( tornSource.y, 1.0 );
         vec4 sampledDiffuseColor = texture2D( map, clamp( tornSource, 0.0, 1.0 ) ) * tornInside;
-        sampledDiffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.5, 0.17, 0.13 ), tornDark );
-        sampledDiffuseColor *= 1.0 - tornGone;
-        // The stream: thin where it has furthest to go, with clots running down it. Light only (no alpha).
-        float tornReach = 0.5 * tornRoom;
-        float tornWidth = 0.004 + 0.032 * ( 1.15 - tornOut / tornReach );
-        float tornFlow = exp( -pow( length( tornAcross ) / tornWidth, 2.0 ) ) * smoothstep( 0.05, 0.4, tornOut ) * smoothstep( tornReach, tornReach * 0.5, tornOut )
-            * ( 0.72 + 0.28 * sin( tornOut * 95.0 - tornTime * 6.0 ) );
-        sampledDiffuseColor.rgb += vec3( 1.0, 0.5, 0.22 ) * tornFlow * tornStream * 0.8;
+        // The side the hole is on is lit by what is being torn off it; the rest goes dull.
+        sampledDiffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 0.72, 0.5, 0.44 ), tornDark ) * ( 1.0 + 0.7 * tornLift * tornSide );
+        // Its air, lifting off: a glow along its edge, deepest on the side the hole is on. Light only (no alpha).
+        float tornRadius = length( tornSource - 0.5 ) / tornBody;
+        float tornDepth = tornRadius < 0.97 ? 0.06 : 0.03 + 0.07 * tornLift * tornSide;
+        float tornHaze = exp( -pow( ( tornRadius - 0.97 ) / tornDepth, 2.0 ) ) * ( 0.25 + 0.75 * tornSide ) * tornLift;
+        sampledDiffuseColor.rgb += tornTint * tornHaze * 0.22;
+        // It fades as it goes, and before the sheet's own edge.
+        sampledDiffuseColor *= tornLeft * smoothstep( 0.5 * tornRoom, 0.36 * tornRoom, length( tornPoint ) );
         diffuseColor *= sampledDiffuseColor;
     #endif
 `;
 const TORN_UNIFORMS = /* glsl */ `
     uniform vec2 tornToward;
     uniform float tornAmount;
+    uniform float tornFar;
+    uniform float tornPinch;
+    uniform float tornSwell;
+    uniform float tornSlide;
     uniform float tornDark;
-    uniform float tornGone;
-    uniform float tornStream;
+    uniform float tornLift;
+    uniform float tornLeft;
     uniform float tornRoom;
-    uniform float tornTime;
+    uniform float tornBody;
+    uniform vec3 tornTint;
 `;
 
 export class Impostor {
@@ -120,9 +144,14 @@ export class Impostor {
         });
         /** How the body is being torn by a black hole (see `tear`); at rest, the picture is shown as it is. */
         this.torn = {
-            tornToward: { value: new THREE.Vector2(1, 0) }, tornAmount: { value: 0 }, tornDark: { value: 0 }, tornGone: { value: 0 },
-            tornStream: { value: 0 }, tornRoom: { value: 1 }, tornTime: { value: 0 },
+            tornToward: { value: new THREE.Vector2(1, 0) }, tornAmount: { value: 0 }, tornFar: { value: 0 }, tornPinch: { value: 1 }, tornSwell: { value: 1 }, tornSlide: { value: 0 },
+            tornDark: { value: 0 }, tornLift: { value: 0 }, tornLeft: { value: 1 }, tornRoom: { value: 1 }, tornBody: { value: 0.5 / MARGIN }, tornTint: { value: new THREE.Color(TORN_TINT) },
         };
+        /** Nothing is drawn of a body that has been torn away altogether. */
+        this.gone = false;
+        /** How much of the pictured sphere's radius the body itself fills (the owner sets it: `globeShare`). */
+        this.bodyShare = 1;
+        this.bodyEdge = 0.5 / MARGIN;
         this.material.onBeforeCompile = (shader) => {
             Object.assign(shader.uniforms, this.torn);
             shader.fragmentShader = shader.fragmentShader
@@ -168,8 +197,10 @@ export class Impostor {
         parent.worldToLocal(mesh.position);
         mesh.quaternion.copy(camera.quaternion);
         // (Bigger than the picture while the body is being torn: see `tear`. Nothing of it once it is gone.)
-        mesh.scale.setScalar(this.torn.tornGone.value >= 1 ? 0 : 2 * distance * Math.tan(halfAngle) * this.torn.tornRoom.value);
+        mesh.scale.setScalar(this.gone ? 0 : 2 * distance * Math.tan(halfAngle) * this.torn.tornRoom.value);
         this.halfAngle = halfAngle;
+        // Where the body's own edge is in the picture, from the picture's middle (the picture is 1 across; it is flat, so angles go by their tangents).
+        this.bodyEdge = (0.5 * Math.tan(Math.asin(Math.min(0.999, (radius * this.bodyShare) / distance)))) / Math.tan(halfAngle);
     }
 
     /**
@@ -178,22 +209,32 @@ export class Impostor {
      * @param {THREE.Vector3} toHole unit direction of the hole in the sky (world)
      * @param {number} falling 0..1 how far the body has been drawn out towards it
      * @param {number} gone 0..1 how far it has been torn away altogether (1: nothing is drawn)
-     * @param {number} time seconds, for the stream's flow
+     * @param {string | null} [tint] the colour of what the hole draws off it (its air, its cloud)
      */
-    tear(toHole, falling, gone, time) {
+    tear(toHole, falling, gone, tint = null) {
         const { torn, mesh } = this;
         const atRest = falling <= 0 && gone <= 0;
         if (atRest && torn.tornRoom.value === 1) return;
-        // The hole's direction as the sheet sees it: across its face. A hole dead ahead or dead astern of the body pulls no way one could draw.
+        // The hole's direction as the sheet sees it: across its face.
         const across = scratchToward.copy(toHole).applyQuaternion(scratchTurn.copy(mesh.quaternion).invert());
         const length = Math.hypot(across.x, across.y);
         if (length > 0.02) torn.tornToward.value.set(across.x / length, across.y / length);
         const sideways = Math.min(1, length * 2.5);
-        torn.tornAmount.value = TORN_STRETCH * falling ** 1.3 * sideways;
-        torn.tornDark.value = 0.85 * falling;
-        torn.tornStream.value = falling * sideways * (1 - gone);
-        torn.tornGone.value = gone;
-        torn.tornTime.value = time;
+        // Falling in, it is drawn out slowly at first; once the hole has it, faster and faster, into a thread that slides away.
+        const going = gone * gone;
+        const egg = TORN_STRETCH * falling ** 1.6;
+        torn.tornAmount.value = (egg + TORN_THREAD * going) * sideways;
+        // (The end away from the hole is drawn out too, but is not what goes first: it follows.)
+        torn.tornFar.value = TORN_FAR * egg * (1 - gone) * sideways;
+        torn.tornPinch.value = 1 + 5 * going * sideways;
+        torn.tornSwell.value = 1 + TORN_SWELL * (falling + 4 * going) * (1 - sideways);
+        torn.tornSlide.value = 0.5 * TORN_ROOM * going * sideways;
+        torn.tornDark.value = 0.4 * falling;
+        torn.tornLift.value = falling * (1 - gone);
+        torn.tornLeft.value = (1 - gone) ** 1.5;
+        torn.tornTint.value.set(tint ?? TORN_TINT);
+        torn.tornBody.value = this.bodyEdge;
+        this.gone = gone >= 1;
         const room = atRest ? 1 : TORN_ROOM;
         if (room !== torn.tornRoom.value) {
             mesh.scale.multiplyScalar(room / torn.tornRoom.value);
@@ -311,6 +352,27 @@ export function localBoundingSphere(root, out = new THREE.Sphere()) {
     out.radius = 0;
     for (const sphere of spheres) out.radius = Math.max(out.radius, sphere.center.distanceTo(out.center) + sphere.radius);
     return out;
+}
+
+const scratchSize = new THREE.Vector3();
+
+/**
+ * How much of `sphere` (localBoundingSphere of `root`) the body under `root` really fills, 0..1,
+ * taking the body for a globe: the widest of its meshes' boxes. (A mesh's bounding sphere, as
+ * a model file gives it, reaches the corners of that box - well outside a globe.)
+ */
+export function globeShare(root, sphere) {
+    root.updateWorldMatrix(true, true);
+    const rootScale = root.matrixWorld.getMaxScaleOnAxis();
+    let radius = 0;
+    root.traverse((node) => {
+        if (!node.isMesh) return;
+        if (!node.geometry.boundingBox) node.geometry.computeBoundingBox();
+        // The box as the mesh has it, whichever way the mesh is turned: only its size matters.
+        node.geometry.boundingBox.getSize(scratchSize);
+        radius = Math.max(radius, (Math.max(scratchSize.x, scratchSize.y, scratchSize.z) / 2) * (node.matrixWorld.getMaxScaleOnAxis() / rootScale));
+    });
+    return radius > 0 && sphere.radius > 0 ? Math.min(1, radius / sphere.radius) : 1;
 }
 
 /** `sphere` (in `object`'s frame) in world space. Assumes `object` is scaled evenly. */

@@ -94,10 +94,12 @@ export class World {
          * nothing here is simulated), driven by the game mode: `strain` 0..1 how hard hulls are
          * shaken and drawn out towards it (not those that are `tideProof`), `falling` 0..1 how far
          * the place's planet has been drawn out in the sky, `ripped` 0..1 how far it has been torn
-         * away, `flash` 1 -> 0 the flash of the moment it is swallowed. The hole is where
+         * away, `stream` 0..1 how far towards the hole the stream of what is drawn off the planet
+         * has got and `drained` 0..1 how much of it has gone into the hole for good, `flash`
+         * 1 -> 0 the flash of the moment it is swallowed. The hole is where
          * `singularity.direction` says.
          */
-        this.tide = { strain: 0, falling: 0, ripped: 0, flash: 0 };
+        this.tide = { strain: 0, falling: 0, ripped: 0, stream: 0, drained: 0, flash: 0 };
         /**
          * How far the eye has travelled across the star system, in metres, beyond where it is in
          * this place - for the distant bodies of the sky only (scene/SectorBackdrop.jsx). A show
@@ -147,7 +149,7 @@ export class World {
         this.screenFade = 0;
         Object.assign(this.gateField, { charge: 0, open: 0, shut: 0, pulse: 0, faction: null });
         this.singularity.size = 0;
-        Object.assign(this.tide, { strain: 0, falling: 0, ripped: 0, flash: 0 });
+        Object.assign(this.tide, { strain: 0, falling: 0, ripped: 0, stream: 0, drained: 0, flash: 0 });
         this.skyTravel.set(0, 0, 0);
         this.captureMarks.length = 0;
         Object.assign(this.flare, { shieldRegen: 1, sensorRange: Infinity, glare: 0 });

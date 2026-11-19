@@ -22,6 +22,9 @@ const LARGEST = 78;
 /** How many horizon radii the halo reaches (the quad is this many times the horizon across). */
 const HALO = 2.3;
 
+/** The horizon's radius in the sky, in radians, for a hole of World `singularity.size`. */
+export const horizonOf = (size) => THREE.MathUtils.degToRad(SMALLEST + (LARGEST - SMALLEST) * Math.min(1, size));
+
 const vertexShader = /* glsl */ `
     #include <common>
     #include <logdepthbuf_pars_vertex>
@@ -105,7 +108,7 @@ export default function Singularity({ session }) {
         const { size, direction } = session.world.singularity;
         mesh.visible = size > 0;
         if (!mesh.visible) return;
-        const horizon = THREE.MathUtils.degToRad(SMALLEST + (LARGEST - SMALLEST) * Math.min(1, size));
+        const horizon = horizonOf(size);
         mesh.position.copy(viewPose.position).addScaledVector(direction, DISTANCE);
         mesh.quaternion.copy(viewPose.quaternion);
         mesh.lookAt(viewPose.position);

@@ -5,7 +5,8 @@ import * as THREE from 'three';
 import { SECTORS } from '../config/sectors.js';
 import { createRng } from '../core/math.js';
 import { useGameStore } from '../state/gameStore.js';
-import { Impostor, localBoundingSphere, sphereToWorld } from './effects/Impostor.js';
+import { Impostor, globeShare, localBoundingSphere, sphereToWorld } from './effects/Impostor.js';
+import { drawnRadiusKm } from './effects/tidalPlume.js';
 import { viewPose } from './viewPose.js';
 import GltfModel from './models/GltfModel.jsx';
 
@@ -251,7 +252,8 @@ function takeDuePicture(gl, scene) {
  * one draw call however detailed its model is. `active` is whether its sector is the current one.
  *
  * While a black hole is pulling the place in (multiplayer: `world.tide`) the body is drawn out
- * towards it, darkens, and is finally torn away (Impostor `tear`).
+ * towards it, its air lifting off, and is finally drawn away altogether (Impostor `tear`; what
+ * leaves it is TidalPlume.jsx).
  *
  * A show may carry the eye across the whole star system (`world.skyTravel`: metres travelled
  * that only the sky knows of): the bodies then go by as they would, growing and falling behind.
@@ -305,10 +307,15 @@ function BackdropObject({ config, layer, active, world }) {
         group.updateWorldMatrix(true, false);
 
         const state = local.current;
-        state.bounds ??= localBoundingSphere(group);
+        if (!state.bounds) {
+            state.bounds = localBoundingSphere(group);
+            impostor.bodyShare = globeShare(group, state.bounds);
+            // (The sphere is in the model's own measure, in which the model is `modelSize` across and stands for `radiusKm`.)
+            drawnRadiusKm.set(config, (2 * config.radiusKm * state.bounds.radius * impostor.bodyShare) / config.modelSize);
+        }
         const sphere = sphereToWorld(state.bounds, group);
         impostor.aim(viewPose.position, sphere.center, sphere.radius, group.parent);
-        if (world) impostor.tear(world.singularity.direction, world.tide.falling, world.tide.ripped, clock.elapsedTime);
+        if (world) impostor.tear(world.singularity.direction, world.tide.falling, world.tide.ripped, config.atmosphere ?? null);
 
         // Ask for the picture to be retaken when it is due - straight away the first time,
         // otherwise only while the sheet is in view. Whose turn it is: `takeDuePicture`.

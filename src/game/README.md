@@ -66,8 +66,13 @@ and everything seen is a function of it (`fallMoment`) - so whoever comes to the
 or opens the map late, sees what is left of the fall. On the star map (page and headset:
 `ui/systemChart.js` `paintPlanetFall`) the planet shakes, is drawn out towards the sun and
 streams away while a red ring closes on it; a flash as it goes; then its husk. At the planet
-itself (`world.singularity`, `world.tide`): the hole grows where the sun was, the planet in the
-sky is drawn out and torn away (`scene/effects/Impostor.js` `tear`), hulls shudder and stretch
+itself (`world.singularity`, `world.tide`): the hole grows where the sun was; the planet in the
+sky is not broken up but drawn out by the tide - an egg, then a tear with its point to the
+hole, and once swallowed a thread that goes down its own stream (`scene/effects/Impostor.js`
+`tear`); its air, cloud and dust leave it in one stream across the sky to the hole
+(`scene/TidalPlume.jsx`, its course from where the planet and the hole really stand:
+`scene/effects/tidalPlume.js`), and the dust round the ship runs the same way
+(`scene/SpaceDust.jsx`); hulls shudder and stretch
 towards the hole (`scene/ShipsLayer.jsx` `applyTide`; not a pilot's whose gravity shield is on),
 fires break out on the station and the big ships, and the cockpit shakes (in a headset only the
 cabin does). All of that is picture only while the planet is falling in. Once it is swallowed

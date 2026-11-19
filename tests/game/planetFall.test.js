@@ -93,6 +93,35 @@ test('while a planet falls in the hole grows and the pull shows harder, steadily
     assert.ok(last.size < SHOW.size[1] && last.strain < SHOW.strain);
 });
 
+test('what the hole draws off a planet sets out as the fall starts, is at the hole well before the planet goes, and follows it in', () => {
+    const at = (seconds) => fallMoment(TIMETABLE.fallsAt + seconds, TIMETABLE, SHOW);
+    const lasts = TIMETABLE.goneAt - TIMETABLE.fallsAt;
+    assert.deepEqual([at(-1).stream, at(-1).drained], [0, 0], 'nothing before the fall');
+    assert.equal(at(0).stream, 0);
+    let last = at(0);
+    let step = 0;
+    for (let seconds = 1; seconds < lasts * SHOW.stream.reaches; seconds += 1) {
+        const now = at(seconds);
+        assert.ok(now.stream > last.stream && now.stream < 1, `its head is further on at ${seconds} s`);
+        assert.ok(now.stream - last.stream > step, 'and it gathers speed as it goes');
+        assert.equal(now.drained, 0);
+        step = now.stream - last.stream;
+        last = now;
+    }
+    assert.equal(at(lasts * SHOW.stream.reaches).stream, 1, 'it has reached the hole');
+    assert.deepEqual([at(lasts - 0.01).stream, at(lasts - 0.01).drained], [1, 0], 'and runs whole for as long as the planet is there to feed it');
+
+    // Swallowed: the planet goes down the stream, then the stream's tail does.
+    const fed = lasts + SHOW.rip * SHOW.stream.lingers;
+    assert.equal(at(fed).drained, 0, 'the stream is still fed while the planet is being drawn into it');
+    assert.ok(at(fed).ripped < 1, 'which it is not yet done with');
+    const draining = at(fed + SHOW.stream.drains / 2);
+    assert.ok(draining.drained > 0.4 && draining.drained < 0.6);
+    assert.equal(at(fed + SHOW.stream.drains).drained, 1, 'the last of it is in the hole');
+    assert.ok(fed + SHOW.stream.drains < lasts + SHOW.fills, 'before the hole has taken the whole sky');
+    assert.deepEqual([at(9999).stream, at(9999).drained], [1, 1], 'whoever comes later finds no stream');
+});
+
 test('the moment a planet is swallowed there is a flash; then it is torn away, the pull is at its hardest and the hole takes the sky', () => {
     const moment = fallMoment(TIMETABLE.goneAt, TIMETABLE, SHOW);
     assert.equal(moment.phase, FALL_PHASE.GONE);

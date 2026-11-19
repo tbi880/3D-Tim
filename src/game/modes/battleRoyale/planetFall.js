@@ -33,6 +33,8 @@ const smooth = (value) => {
 
 /** How fast the hole grows while the planet falls in: 1 would be steadily, more is slow at first. */
 const GROWTH = 1.5;
+/** How the head of the stream drawn off the planet makes its way to the hole: 1 would be steadily, more is slow at first. */
+const STREAM_GATHERS = 1.5;
 /** The map's warning ring closes on the planet this many times a second at first, and this many more by the end. */
 const BEAT = 0.7;
 const BEAT_GAIN = 1.5;
@@ -50,6 +52,8 @@ const BEAT_GAIN = 1.5;
  *   size: number,       0..1 how much of its sky the black hole has
  *   strain: number,     0..1 how hard the pull shows on hulls there
  *   ripped: number,     0..1 how far the planet itself has been torn away
+ *   stream: number,     0..1 how far towards the hole the stream of what is drawn off the planet has got
+ *   drained: number,    0..1 how much of that stream has left the planet's place for the hole, once nothing feeds it
  *   flash: number,      1 -> 0 the flash of the moment it is swallowed
  *   beat: number,       0..1 round and round: the map's warning ring closing on it, faster as the end comes
  * }}
@@ -57,7 +61,7 @@ const BEAT_GAIN = 1.5;
 export function fallMoment(time, timetable, show, out = {}) {
     const started = timetable && Number.isFinite(time) ? time - timetable.fallsAt : -1;
     if (started < 0) {
-        return Object.assign(out, { phase: FALL_PHASE.SAFE, falling: 0, gone: 0, size: 0, strain: 0, ripped: 0, flash: 0, beat: 0 });
+        return Object.assign(out, { phase: FALL_PHASE.SAFE, falling: 0, gone: 0, size: 0, strain: 0, ripped: 0, stream: 0, drained: 0, flash: 0, beat: 0 });
     }
     const [first, swallowed, full] = show.size;
     const falling = clamp01(started / Math.max(1e-6, timetable.goneAt - timetable.fallsAt));
@@ -69,6 +73,9 @@ export function fallMoment(time, timetable, show, out = {}) {
     out.size = isGone ? swallowed + (full - swallowed) * smooth(gone / show.fills) : first + (swallowed - first) * falling ** GROWTH;
     out.strain = isGone ? show.strain + (1 - show.strain) * clamp01(gone / show.grip) : show.strain * falling;
     out.ripped = isGone ? clamp01(gone / show.rip) : 0;
+    // What is drawn off the planet speeds up as it goes; the last of it leaves as the planet itself does.
+    out.stream = isGone ? 1 : clamp01(falling / show.stream.reaches) ** STREAM_GATHERS;
+    out.drained = isGone ? smooth((gone - show.rip * show.stream.lingers) / show.stream.drains) : 0;
     out.flash = isGone ? (1 - clamp01(gone / show.flash)) ** 2 : 0;
     const beats = Math.min(started, timetable.goneAt - timetable.fallsAt) * BEAT + falling * falling * BEAT_GAIN * 4;
     out.beat = isGone ? 0 : beats - Math.floor(beats);

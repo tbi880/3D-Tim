@@ -404,9 +404,19 @@ export const BATTLE_ROYALE = Object.freeze({
             /** How hard the pull shows on hulls (0..1) the moment the planet is swallowed; it is at 1 `grip` seconds later. */
             strain: 0.55,
             grip: 4,
-            /** Seconds the planet in the sky takes to be torn away once it is swallowed, and seconds the flash of that moment lasts. */
-            rip: 2.6,
+            /**
+             * Seconds the planet in the sky takes to go once it is swallowed - drawn out into a thread
+             * and down the stream, not broken up - and seconds the flash of that moment lasts.
+             */
+            rip: 4,
             flash: 1.4,
+            /**
+             * The stream of air, cloud and dust the hole draws off the planet, across the sky to the
+             * hole (scene/TidalPlume.jsx): its head is at the hole when the planet is `reaches` of
+             * the way through falling in. Once the planet is swallowed the stream is fed for
+             * `lingers` of `rip` more, and `drains` seconds after that the last of it is in the hole.
+             */
+            stream: Object.freeze({ reaches: 0.5, lingers: 0.55, drains: 5 }),
             /** Metres per second per second each kind of hull is dragged at once the planet is swallowed (pilots' ships: not at all). */
             drag: Object.freeze({ station: 16, capital: 30, other: 48 }),
             /** Seconds after the planet is swallowed at which its station breaks up. */
