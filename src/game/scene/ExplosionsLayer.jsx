@@ -7,7 +7,7 @@ import { TIDE_STRESS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { areHostile } from '../core/systems/damage.js';
 import { burnsInPull, burningPlaces } from '../core/systems/tidalStress.js';
-import { breakupPose, breakupSeconds } from './effects/breakup.js';
+import { breakupPose, breakupSeconds, breaksApartAt } from './effects/breakup.js';
 import { DebrisSystem } from './effects/DebrisSystem.js';
 import { FireballSystem } from './effects/FireballSystem.js';
 import { Flare } from './effects/Flare.js';
@@ -39,7 +39,7 @@ import { viewPose } from './viewPose.js';
  */
 
 const MAX_SPARKS = 2400;
-const MAX_PUFFS = 240;
+const MAX_PUFFS = 320;
 const MAX_CHUNKS = 420;
 const MAX_FLASHES = 12;
 const MAX_RINGS = 10;
@@ -63,6 +63,14 @@ const LIGHT_INDICES = Array.from({ length: MAX_LIGHTS }, (_, index) => index);
  */
 const MAX_FIREBALL = 420;
 const MAX_FLASH = 520;
+/**
+ * The one exception: the explosion a great hull ends in. That must be seen to take the whole
+ * hull - a mothership gone behind a fireball a tenth its size looks as if it had only vanished -
+ * so its fire may be as large as this share of the distance to the eye (it never fills the
+ * picture, however near), up to this many metres.
+ */
+const GREAT_FIREBALL_SHARE = 0.3;
+const GREAT_FIREBALL = 1900;
 /** Largest flash (metres) a ship leaves when it drops out of warp; the ring still scales with the hull. */
 const MAX_WARP_FLASH = 220;
 
@@ -245,12 +253,13 @@ function Effects({ session, textures }) {
 
         /**
          * One blast of radius `size` metres: flash, fire, sparks, and wreckage if `chunks` is given.
-         * `tint` colours the fire (torpedoes burn in their faction's colour).
+         * `tint` colours the fire (torpedoes burn in their faction's colour). `largest`: the
+         * biggest its fire may be, where that is not the usual `MAX_FIREBALL`.
          */
-        const blast = (position, size, { tint = WHITE, chunks = null, lit = true, drift = ZERO } = {}) => {
-            const radius = Math.min(size, MAX_FIREBALL);
+        const blast = (position, size, { tint = WHITE, chunks = null, lit = true, drift = ZERO, largest = MAX_FIREBALL } = {}) => {
+            const radius = Math.min(size, largest);
             // A short, tight glow (the bloom does the rest), and for anything of size the flare of the first instant.
-            startFlash(position, Math.min(size * 2.4, MAX_FLASH), 0.16 + Math.min(0.2, size / 900), scratchColor.copy(FIRE).lerp(tint, 0.5));
+            startFlash(position, Math.min(size * 2.4, MAX_FLASH * (largest / MAX_FIREBALL)), 0.16 + Math.min(0.2, size / 900), scratchColor.copy(FIRE).lerp(tint, 0.5));
             if (size >= FLARE_FROM) startFlare(position, Math.min(size * 11, 2600), 0.3 + Math.min(0.45, size / 500), Math.min(1.5, 0.55 + size / 220));
             if (lit && size > 6) startLight(position, radius, FIRE);
 
@@ -294,8 +303,9 @@ function Effects({ session, textures }) {
         /**
          * The slow death of a capital ship. For a few seconds the powerless hull drifts and
          * starts to tumble (see effects/breakup.js) while it burns: fires that stay with the
-         * hull, blasts that walk along it, showers of sparks. Then the main explosion replaces
-         * it with wreckage.
+         * hull, blasts that walk along it, showers of sparks. Part of the way through it comes
+         * apart (ShipsLayer draws the pieces): a blast at its heart and along the breaks. Then
+         * the main explosion, big enough to take the whole hull, and wreckage.
          */
         const breakUp = (ship, size) => {
             const huge = size > EFFECTS.hugeExplosionSize;
@@ -309,7 +319,7 @@ function Effects({ session, textures }) {
                 at: (index / blastCount) ** 0.8 * seconds * 0.96 + Math.random() * 0.15,
                 local: randomHullPoint(ship, new THREE.Vector3()), size: size * (0.09 + Math.random() * 0.13) * (0.7 + 0.6 * index / blastCount),
             }));
-            breakups.current.push({ ship, size, huge, seconds, elapsed: 0, fires, blasts, nextFlame: 0, colors: wreckageColors(ship) });
+            breakups.current.push({ ship, size, huge, seconds, elapsed: 0, fires, blasts, nextFlame: 0, colors: wreckageColors(ship), breaksAt: breaksApartAt(ship), broken: false });
         };
 
         /** Runs one dying hull for a frame; returns false once it has exploded. */
@@ -321,6 +331,16 @@ function Effects({ session, textures }) {
             const drift = ship.velocity;
 
             if (state.elapsed < state.seconds) {
+                // The hull comes apart: a blast at its heart (heard, too), more along the breaks, and plating thrown off.
+                if (!state.broken && state.elapsed >= state.breaksAt) {
+                    state.broken = true;
+                    world.events.emit(GAME_EVENTS.EXPLOSION, { position: scratchHullPosition.clone(), size: size * 0.16, capital: false, color: '#ffb070' });
+                    for (let i = 0; i < (huge ? 5 : 3); i++) {
+                        const at = toWorld(randomHullPoint(ship, scratchVector), new THREE.Vector3());
+                        pending.current.push({ delay: 0.05 + i * 0.11, run: () => blast(at.addScaledVector(drift, 0.05 + i * 0.11), size * (0.1 + Math.random() * 0.08), { drift, lit: false }) });
+                    }
+                    debris.emit(scratchHullPosition, { count: huge ? 16 : 10, size: Math.min(120, size * 0.06), speed: size * 0.07, life: 16, shapes: HULL_WRECKAGE, colors, heat: 0.7, spread: size * 0.3, drift });
+                }
                 // Fires: a steady stream of small flames from each burning point.
                 state.nextFlame -= dt;
                 if (state.nextFlame <= 0) {
@@ -354,13 +374,20 @@ function Effects({ session, textures }) {
             const wide = huge ? Array.from({ length: 6 }, () => toWorld(randomHullPoint(ship, scratchVector), new THREE.Vector3())) : [];
             const carried = drift.clone();
             startFlare(centre, Math.min(size * 16, 5200), huge ? 1.1 : 0.8, 1.8);
-            blast(centre, size * 0.6, { drift: carried });
-            // (A hull kilometres long does not go in one place: it goes all along its length, one blast after another for a second and more.)
-            const chain = huge ? 16 : 4;
+            // The fire of it takes the whole hull, as far as the eye's distance lets it (`GREAT_FIREBALL_SHARE`).
+            const largest = Math.max(MAX_FIREBALL, Math.min(GREAT_FIREBALL, centre.distanceTo(viewPose.position) * GREAT_FIREBALL_SHARE));
+            blast(centre, size * 0.75, { drift: carried, largest });
+            // (A hull kilometres long does not go in one place: it goes all along its length, one blast after another for a
+            // second and more - the first of them great ones, where its pieces are.)
+            const chain = huge ? 12 : 4;
             for (let i = 0; i < chain; i++) {
                 const at = toWorld(randomHullPoint(ship, scratchVector), new THREE.Vector3());
-                const delay = 0.07 + i * 0.09 + Math.random() * 0.05;
-                pending.current.push({ delay, run: () => blast(at.addScaledVector(carried, delay), size * (0.2 + Math.random() * 0.16), { drift: carried, lit: false }) });
+                const delay = 0.07 + i * 0.1 + Math.random() * 0.05;
+                const great = huge && i < 5;
+                pending.current.push({
+                    delay,
+                    run: () => blast(at.addScaledVector(carried, delay), size * (great ? 0.34 + Math.random() * 0.14 : 0.2 + Math.random() * 0.16), { drift: carried, lit: false, largest: great ? largest * 0.7 : MAX_FIREBALL }),
+                });
             }
             // The shock wave leaves as the flare peaks, in the plane of the decks.
             pending.current.push({ delay: 0.05, run: () => startWave(centre, size * 4.2, huge ? 4.6 : 3, hull, carried) });

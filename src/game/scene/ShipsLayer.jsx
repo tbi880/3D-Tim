@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { FACTION } from '../config/gameConfig.js';
@@ -6,14 +6,15 @@ import { TIDE_STRESS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { forwardOf } from '../core/math.js';
 import { areHostile } from '../core/systems/damage.js';
-import { breakupPose, breakupSeconds } from './effects/breakup.js';
+import { BREAK_APART, breakupPose, breakupSeconds, breaksApartAt, pieceCount, wreckTurn } from './effects/breakup.js';
 import { ExhaustPlume } from './effects/ExhaustPlume.js';
 import { seenFromInside } from './effects/impactPoint.js';
 import { INSIDE_SCALE, ShieldShell, shieldShells } from './effects/ShieldShell.js';
 import { WARP_IN_DISTANCE, WARP_STRETCH, warpDisplacement } from './effects/warpPath.js';
 import { useGameStore } from '../state/gameStore.js';
 import GatePortal from './models/GatePortal.jsx';
-import ShipModel, { getModelInfo } from './models/ShipModel.jsx';
+import BrokenHull from './models/BrokenHull.jsx';
+import ShipModel, { ModelErrorBoundary, getModelInfo } from './models/ShipModel.jsx';
 import { cameraModeOf } from '../xr/vrState.js';
 
 const HALF_PI = Math.PI / 2;
@@ -27,6 +28,7 @@ const FACTION_COLORS = Object.freeze({
 
 const scratchForward = new THREE.Vector3();
 const scratchQuaternion = new THREE.Quaternion();
+const scratchInverse = new THREE.Quaternion();
 
 /**
  * A black hole bearing down on the place (World `tide`, multiplayer): every hull there is
@@ -307,23 +309,32 @@ function PlayerShipView({ session }) {
 
 /**
  * The hull of a capital ship that has just been destroyed. The simulation has already
- * removed it; the picture lingers - powerless, drifting, starting to tumble - while
- * ExplosionsLayer sets it on fire, and disappears in the main explosion (effects/breakup.js).
- * Where a black hole is bearing down on the place it is still drawn out towards it, as it was
- * alive (`applyTide`): being destroyed does not put a hull back in shape.
+ * removed it; the picture lingers - powerless, drifting, turning over - while ExplosionsLayer
+ * sets it on fire. Part of the way to the main explosion it comes apart: its pieces go on
+ * turning the same way, each at its own rate, and draw away from one another; in the main
+ * explosion they are thrown out and burnt up, rather than gone in an instant
+ * (effects/breakup.js, models/BrokenHull.jsx). Where a black hole is bearing down on the
+ * place it is still drawn out towards it, as it was alive (`applyTide`): being destroyed does
+ * not put a hull back in shape.
  */
 function DyingHull({ ship, session, onGone }) {
     const groupRef = useRef(null);
     const hullRef = useRef(null);
+    const wholeRef = useRef(null);
     const elapsed = useRef(0);
+    /** What BrokenHull is told of the wreck each frame. */
+    const wreck = useRef({ apart: -1, after: 0, axis: new THREE.Vector3(0, 1, 0), ready: false });
     const seconds = breakupSeconds(ship);
+    const breaksAt = breaksApartAt(ship);
 
     useFrame(() => {
         const group = groupRef.current;
         const dt = session.effectsDelta;
         if (!group || dt <= 0) return;
         elapsed.current += dt;
-        if (elapsed.current >= seconds) {
+        const state = wreck.current;
+        // In pieces it outlasts the explosion by a little: they are burnt up inside it.
+        if (elapsed.current >= seconds + (state.ready ? BREAK_APART.linger : 0)) {
             group.visible = false;
             onGone(ship);
             return;
@@ -332,12 +343,28 @@ function DyingHull({ ship, session, onGone }) {
         group.quaternion.copy(scratchQuaternion);
         group.scale.setScalar(1);
         applyTide(group, hullRef.current, ship, session.world, session.world.time, scratchQuaternion);
+
+        const inPieces = state.ready && elapsed.current >= breaksAt;
+        if (wholeRef.current) wholeRef.current.visible = !inPieces;
+        state.apart = inPieces ? elapsed.current - breaksAt : -1;
+        state.after = Math.max(0, elapsed.current - seconds);
+        // The pieces turn about the axis the hull was turning about: here, in the axes they are drawn in.
+        wreckTurn(ship, state.axis);
+        state.axis.applyQuaternion(scratchInverse.copy(group.quaternion).multiply(hullRef.current.quaternion).invert());
     });
 
     return (
         <group ref={groupRef} position={ship.position} quaternion={ship.quaternion}>
           <group ref={hullRef}>
-            <ShipModel modelId={ship.cls.model} faction={ship.faction} />
+            <group ref={wholeRef}>
+              <ShipModel modelId={ship.cls.model} faction={ship.faction} />
+            </group>
+            {/* (A model that never loaded has no pieces: its stand-in goes whole.) */}
+            <ModelErrorBoundary fallback={null}>
+              <Suspense fallback={null}>
+                <BrokenHull ship={ship} wreck={wreck} count={pieceCount(ship)} />
+              </Suspense>
+            </ModelErrorBoundary>
           </group>
         </group>
     );
