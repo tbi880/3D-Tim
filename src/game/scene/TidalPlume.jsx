@@ -11,14 +11,14 @@ import { viewPose } from './viewPose.js';
 /**
  * What the black hole draws off the planet the player is at (World `tide`, multiplayer): the
  * planet's air and cloud, and the dust of its ground, in one stream across the sky from the
- * planet to the hole. Tides do not shatter a planet; they strip it, and what they strip goes
- * the one way. The stream's head sets out as the planet starts to fall in and speeds up
+ * planet to the hole - and, once the planet's crust has come apart (`tide.broken`), lumps of
+ * its rock with them. The stream's head sets out as the planet starts to fall in and speeds up
  * (`tide.stream`); what is in it runs faster the nearer the hole it is, and glows as it gets
  * there; once the planet has been swallowed the last of the stream follows it in (`tide.drained`).
  *
  * Like the hole it is a picture in the sky, not a thing in the world: a ribbon along the
  * stream's course (effects/tidalPlume.js), kept at one distance from the eye, behind every
- * ship and station. One draw call, a few hundred triangles, four reads of the shared noise
+ * ship and station. One draw call, a few hundred triangles, four or five reads of the shared noise
  * texture for each pixel of it - and nothing at all while no planet is falling in.
  */
 
@@ -59,6 +59,7 @@ const fragmentShader = /* glsl */ `
     uniform float taper;
     uniform float cut;
     uniform float density;
+    uniform float rubble;
     uniform vec3 tint;
     varying vec2 vFlow;
     ${NOISE_GLSL}
@@ -83,6 +84,9 @@ const fragmentShader = /* glsl */ `
         float combed = smoothstep( 0.0, lift * 3.0, along );
         float cloud = body * ( 0.04 + mix( 1.2, 0.45, combed ) * wisps * wisps + mix( 0.3, 1.0, combed ) * lines * lines ) * ( 0.35 + 1.3 * slow.g );
         float clots = body * smoothstep( 0.88, 0.99, grain ) * ( 0.2 + wisps ) * smoothstep( lift * 0.6, lift * 2.2, along );
+        // Once the planet's crust has come apart its pieces go the same way: lumps of rock, still glowing dully.
+        float rock = rubble > 0.0 ? noise( vec2( run * 24.0 + 5.0, across * 13.0 - 13.0 ) ) : 0.0;
+        float lumps = middle * smoothstep( 0.8, 0.83, rock ) * rubble;
         // From where it lifts off the planet, as far as its head has got, without what has already gone in (its
         // end is a point: the middle of the stream is the last to go), up to the hole's edge.
         // (It comes up off the half of the planet that faces the hole: over that face it is thin, and whole just beyond the planet's edge.)
@@ -93,8 +97,9 @@ const fragmentShader = /* glsl */ `
         float amount = cloud * present * density;
         vec3 light = mix( tint, vec3( 1.0, 0.68, 0.38 ), hot ) * amount * ( 0.75 + 0.7 * hot )
             + mix( tint, vec3( 1.0, 0.9, 0.7 ), 0.6 ) * clots * present * density * 0.8;
-        // Mostly light, and a little in the way of what is behind it.
-        gl_FragColor = vec4( light, min( 0.6, amount * 0.5 ) );
+        light = mix( light, vec3( 0.34, 0.12, 0.04 ) * ( 0.5 + wisps ), lumps * present );
+        // Mostly light, and a little in the way of what is behind it - the rock wholly so.
+        gl_FragColor = vec4( light, max( min( 0.6, amount * 0.5 ), lumps * present * 0.9 ) );
     }
 `;
 
@@ -152,7 +157,7 @@ export default function TidalPlume({ session }) {
     const meshRef = useRef(null);
     const material = useMemo(() => new THREE.ShaderMaterial({
         uniforms: {
-            time: { value: 0 }, sweep: { value: 1 }, lift: { value: 0.1 }, head: { value: 0 }, tail: { value: 0 }, taper: { value: 0 }, cut: { value: 1 }, density: { value: 0 },
+            time: { value: 0 }, sweep: { value: 1 }, lift: { value: 0.1 }, head: { value: 0 }, tail: { value: 0 }, taper: { value: 0 }, cut: { value: 1 }, density: { value: 0 }, rubble: { value: 0 },
             tint: { value: new THREE.Color(PLAIN) }, noiseMap: { value: noiseTexture() },
         },
         vertexShader,
@@ -201,6 +206,7 @@ export default function TidalPlume({ session }) {
         // The stream ends where the dark of the hole begins, however big the hole has grown.
         uniforms.cut.value = 1 - horizonOf(singularity.size) / stream.sweep;
         uniforms.density.value = THIN_AT_FIRST + (1 - THIN_AT_FIRST) * tide.falling;
+        uniforms.rubble.value = tide.broken;
         uniforms.tint.value.set(stream.tint);
     });
 

@@ -113,13 +113,44 @@ test('what the hole draws off a planet sets out as the fall starts, is at the ho
 
     // Swallowed: the planet goes down the stream, then the stream's tail does.
     const fed = lasts + SHOW.rip * SHOW.stream.lingers;
-    assert.equal(at(fed).drained, 0, 'the stream is still fed while the planet is being drawn into it');
+    assert.ok(at(fed).drained < 1e-9, 'the stream is still fed while the planet is being drawn into it');
     assert.ok(at(fed).ripped < 1, 'which it is not yet done with');
     const draining = at(fed + SHOW.stream.drains / 2);
     assert.ok(draining.drained > 0.4 && draining.drained < 0.6);
     assert.equal(at(fed + SHOW.stream.drains).drained, 1, 'the last of it is in the hole');
     assert.ok(fed + SHOW.stream.drains < lasts + SHOW.fills, 'before the hole has taken the whole sky');
     assert.deepEqual([at(9999).stream, at(9999).drained], [1, 1], 'whoever comes later finds no stream');
+});
+
+test('a planet cracks as it falls in, starts to come apart before it is swallowed, and is in pieces soon after', () => {
+    const at = (seconds) => fallMoment(TIMETABLE.fallsAt + seconds, TIMETABLE, SHOW);
+    const lasts = TIMETABLE.goneAt - TIMETABLE.fallsAt;
+    const { cracks, breaks, loose, apart } = SHOW.crust;
+    assert.deepEqual([at(-1).cracked, at(-1).broken], [0, 0], 'whole before the fall');
+    assert.deepEqual([at(lasts * cracks).cracked, at(lasts * cracks).broken], [0, 0], 'and for the first of it');
+
+    let last = at(lasts * cracks);
+    for (let seconds = lasts * cracks + 1; seconds < lasts * breaks; seconds += 1) {
+        const now = at(seconds);
+        assert.ok(now.cracked > last.cracked && now.cracked < 1, `the cracks are wider at ${seconds} s`);
+        assert.equal(now.broken, 0, 'but nothing has let go yet');
+        last = now;
+    }
+    assert.equal(at(lasts * breaks).cracked, 1, 'the cracks are fully open');
+
+    last = at(lasts * breaks);
+    for (let seconds = lasts * breaks + 0.5; seconds < lasts; seconds += 0.5) {
+        const now = at(seconds);
+        assert.ok(now.broken > last.broken && now.broken < loose, `more of the crust is loose at ${seconds} s`);
+        last = now;
+    }
+    const before = at(lasts - 1e-6);
+    const after = at(lasts);
+    assert.ok(Math.abs(before.broken - after.broken) < 1e-3 && Math.abs(after.broken - loose) < 1e-9, 'no jump at the moment it is swallowed');
+    assert.ok(at(lasts + apart / 2).broken > loose && at(lasts + apart / 2).broken < 1);
+    assert.equal(at(lasts + apart).broken, 1, 'all apart');
+    assert.ok(apart < SHOW.rip, 'while its pieces are still there to be seen');
+    assert.deepEqual([at(9999).cracked, at(9999).broken], [1, 1]);
 });
 
 test('the moment a planet is swallowed there is a flash; then it is torn away, the pull is at its hardest and the hole takes the sky', () => {

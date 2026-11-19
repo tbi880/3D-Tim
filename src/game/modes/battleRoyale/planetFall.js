@@ -51,7 +51,9 @@ const BEAT_GAIN = 1.5;
  *   gone: number,       seconds since it was swallowed (0 before)
  *   size: number,       0..1 how much of its sky the black hole has
  *   strain: number,     0..1 how hard the pull shows on hulls there
- *   ripped: number,     0..1 how far the planet itself has been torn away
+ *   cracked: number,    0..1 how far the cracks across the planet have opened
+ *   broken: number,     0..1 how far its crust has come apart, piece from piece
+ *   ripped: number,     0..1 how far the planet itself - by now its pieces - has been drawn away
  *   stream: number,     0..1 how far towards the hole the stream of what is drawn off the planet has got
  *   drained: number,    0..1 how much of that stream has left the planet's place for the hole, once nothing feeds it
  *   flash: number,      1 -> 0 the flash of the moment it is swallowed
@@ -61,7 +63,7 @@ const BEAT_GAIN = 1.5;
 export function fallMoment(time, timetable, show, out = {}) {
     const started = timetable && Number.isFinite(time) ? time - timetable.fallsAt : -1;
     if (started < 0) {
-        return Object.assign(out, { phase: FALL_PHASE.SAFE, falling: 0, gone: 0, size: 0, strain: 0, ripped: 0, stream: 0, drained: 0, flash: 0, beat: 0 });
+        return Object.assign(out, { phase: FALL_PHASE.SAFE, falling: 0, gone: 0, size: 0, strain: 0, cracked: 0, broken: 0, ripped: 0, stream: 0, drained: 0, flash: 0, beat: 0 });
     }
     const [first, swallowed, full] = show.size;
     const falling = clamp01(started / Math.max(1e-6, timetable.goneAt - timetable.fallsAt));
@@ -72,6 +74,10 @@ export function fallMoment(time, timetable, show, out = {}) {
     out.gone = gone;
     out.size = isGone ? swallowed + (full - swallowed) * smooth(gone / show.fills) : first + (swallowed - first) * falling ** GROWTH;
     out.strain = isGone ? show.strain + (1 - show.strain) * clamp01(gone / show.grip) : show.strain * falling;
+    // The planet breaks: cracks first; then the crust starts to come apart, before the planet is swallowed, and is all apart soon after.
+    const { cracks, breaks, loose, apart } = show.crust;
+    out.cracked = smooth((falling - cracks) / (breaks - cracks));
+    out.broken = isGone ? loose + (1 - loose) * clamp01(gone / apart) : loose * clamp01((falling - breaks) / (1 - breaks)) ** 2;
     out.ripped = isGone ? clamp01(gone / show.rip) : 0;
     // What is drawn off the planet speeds up as it goes; the last of it leaves as the planet itself does.
     out.stream = isGone ? 1 : clamp01(falling / show.stream.reaches) ** STREAM_GATHERS;

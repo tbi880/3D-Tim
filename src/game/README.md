@@ -67,9 +67,12 @@ or opens the map late, sees what is left of the fall. On the star map (page and 
 `ui/systemChart.js` `paintPlanetFall`) the planet shakes, is drawn out towards the sun and
 streams away while a red ring closes on it; a flash as it goes; then its husk. At the planet
 itself (`world.singularity`, `world.tide`): the hole grows where the sun was; the planet in the
-sky is not broken up but drawn out by the tide - an egg, then a tear with its point to the
-hole, and once swallowed a thread that goes down its own stream (`scene/effects/Impostor.js`
-`tear`); its air, cloud and dust leave it in one stream across the sky to the hole
+sky is drawn out by the tide into an egg with its point to the hole (`scene/effects/Impostor.js`
+`tear`) and breaks up as it goes (`scene/effects/planetBreakup.js`, made by hand from the
+planet's own model - no file holds it): cracks open across it and glow, then its crust comes
+apart in pieces over a molten core, the side the hole is on first, and the pieces are drawn
+away down the stream; its air, cloud and dust - and then its rock - leave it in one stream
+across the sky to the hole
 (`scene/TidalPlume.jsx`, its course from where the planet and the hole really stand:
 `scene/effects/tidalPlume.js`), and the dust round the ship runs the same way
 (`scene/SpaceDust.jsx`); hulls shudder and stretch

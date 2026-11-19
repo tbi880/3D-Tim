@@ -405,10 +405,17 @@ export const BATTLE_ROYALE = Object.freeze({
             strain: 0.55,
             grip: 4,
             /**
-             * Seconds the planet in the sky takes to go once it is swallowed - drawn out into a thread
-             * and down the stream, not broken up - and seconds the flash of that moment lasts.
+             * The planet breaks up (scene/effects/planetBreakup.js). Cracks open across it from
+             * `cracks` of the way through falling in; at `breaks` of the way its crust starts to come
+             * apart, piece from piece - it is `loose` of the way apart at the moment the planet is
+             * swallowed, and wholly so `apart` seconds later.
              */
-            rip: 4,
+            crust: Object.freeze({ cracks: 0.2, breaks: 0.8, loose: 0.3, apart: 3 }),
+            /**
+             * Seconds the planet in the sky - by then its pieces - takes to go once it is swallowed,
+             * drawn out along the stream to the hole, and seconds the flash of that moment lasts.
+             */
+            rip: 5.5,
             flash: 1.4,
             /**
              * The stream of air, cloud and dust the hole draws off the planet, across the sky to the

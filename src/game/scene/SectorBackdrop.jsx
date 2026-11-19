@@ -6,7 +6,8 @@ import { SECTORS } from '../config/sectors.js';
 import { createRng } from '../core/math.js';
 import { useGameStore } from '../state/gameStore.js';
 import { Impostor, globeShare, localBoundingSphere, sphereToWorld } from './effects/Impostor.js';
-import { drawnRadiusKm } from './effects/tidalPlume.js';
+import { PlanetBreakup } from './effects/planetBreakup.js';
+import { drawnRadiusKm, nearestBody } from './effects/tidalPlume.js';
 import { viewPose } from './viewPose.js';
 import GltfModel from './models/GltfModel.jsx';
 
@@ -223,6 +224,9 @@ const BODY_RENDER_ORDER = -8;
  */
 const ANIMATED_PICTURE_RATE = 8;
 const STILL_PICTURE_ANGLE = 5e-4;
+/** A planet that is breaking up (effects/planetBreakup.js) moves: pictures a second while its cracks open, and while its pieces fly. */
+const CRACKING_PICTURE_RATE = 6;
+const BREAKING_PICTURE_RATE = 24;
 const pictures = { frame: 0, claims: [] };
 
 /** Takes the picture of whichever body has waited longest for one, and forgets the other requests: they ask again. */
@@ -253,20 +257,28 @@ function takeDuePicture(gl, scene) {
  *
  * While a black hole is pulling the place in (multiplayer: `world.tide`) the body is drawn out
  * towards it, its air lifting off, and is finally drawn away altogether (Impostor `tear`; what
- * leaves it is TidalPlume.jsx).
+ * leaves it is TidalPlume.jsx). The body that is the place's own planet (`falls`) breaks up
+ * as it goes: cracks, then its crust in pieces (effects/planetBreakup.js).
  *
  * A show may carry the eye across the whole star system (`world.skyTravel`: metres travelled
  * that only the sky knows of): the bodies then go by as they would, growing and falling behind.
  */
-function BackdropObject({ config, layer, active, world }) {
+function BackdropObject({ config, layer, active, world, falls = false }) {
     const groupRef = useRef(null);
     const truePosition = useMemo(
         () => new THREE.Vector3().fromArray(config.direction).normalize().multiplyScalar(config.distanceKm * KM),
         [config],
     );
     const impostor = useMemo(() => new Impostor(layer, config.pictureSize ?? null), [layer, config]);
-    const local = useRef({ bounds: null, nextPicture: 0, pictureEye: new THREE.Vector3(), takenAt: -1, askedFrom: new THREE.Vector3(), askedAt: 0, take: null, active: false });
+    const local = useRef({ bounds: null, nextPicture: 0, pictureEye: new THREE.Vector3(), takenAt: -1, askedFrom: new THREE.Vector3(), askedAt: 0, take: null, active: false, breakup: null, rate: null });
     useEffect(() => () => impostor.dispose(), [impostor]);
+    useEffect(() => {
+        const state = local.current;
+        return () => {
+            state.breakup?.dispose();
+            state.breakup = null;
+        };
+    }, [impostor]);
     // How this body's picture is taken when its turn comes (`takeDuePicture`): as it was asked for, a frame ago.
     useEffect(() => {
         const state = local.current;
@@ -274,7 +286,7 @@ function BackdropObject({ config, layer, active, world }) {
             // (Asked for while this was the place, and it no longer is: nothing to take.)
             if (!state.active) return;
             state.takenAt = pictures.frame;
-            state.nextPicture = state.askedAt + 1 / (config.pictureRate ?? ANIMATED_PICTURE_RATE);
+            state.nextPicture = state.askedAt + 1 / (state.rate ?? config.pictureRate ?? ANIMATED_PICTURE_RATE);
             state.pictureEye.copy(state.askedFrom);
             impostor.refresh(gl, scene);
         };
@@ -289,6 +301,7 @@ function BackdropObject({ config, layer, active, world }) {
     useEffect(() => {
         local.current.active = active;
         if (active) return;
+        local.current.breakup?.end();
         impostor.release();
         local.current.takenAt = -1;
     }, [active, impostor]);
@@ -317,9 +330,24 @@ function BackdropObject({ config, layer, active, world }) {
         impostor.aim(viewPose.position, sphere.center, sphere.radius, group.parent);
         if (world) impostor.tear(world.singularity.direction, world.tide.falling, world.tide.ripped, config.atmosphere ?? null);
 
+        // The place's own planet breaks up as it falls in: the broken globe stands in for the model for as long as that lasts.
+        const tide = world?.tide;
+        const breaking = Boolean(falls && tide && tide.falling > 0 && tide.ripped < 1);
+        if (breaking) {
+            state.breakup ??= new PlanetBreakup(group, layer);
+            state.breakup.begin();
+            state.breakup.update(tide.cracked, tide.broken, world.singularity.direction, clock.elapsedTime);
+            state.rate = tide.broken > 0 ? BREAKING_PICTURE_RATE : CRACKING_PICTURE_RATE;
+        } else if (state.rate !== null) {
+            state.breakup?.end();
+            state.rate = null;
+            // (The picture of it in pieces must not outlast the fall.)
+            state.pictureEye.setScalar(Infinity);
+        }
+
         // Ask for the picture to be retaken when it is due - straight away the first time,
         // otherwise only while the sheet is in view. Whose turn it is: `takeDuePicture`.
-        const stale = config.animation
+        const stale = config.animation || breaking
             ? clock.elapsedTime >= state.nextPicture
             : state.pictureEye.distanceTo(eye) > STILL_PICTURE_ANGLE * offset.length();
         if (!impostor.ready || (stale && impostor.seen)) {
@@ -435,7 +463,14 @@ export default function SectorBackdrop({ session = null }) {
                 {Object.values(SECTORS).map((other) => (
                     <group key={other.id} visible={other.id === sectorId}>
                         {other.backdrop.map((config, index) => (
-                            <BackdropObject key={`${index}:${config.model}`} config={config} layer={FIRST_BODY_LAYER + index} active={other.id === sectorId} world={session?.world ?? null} />
+                            <BackdropObject
+                                key={`${index}:${config.model}`}
+                                config={config}
+                                layer={FIRST_BODY_LAYER + index}
+                                active={other.id === sectorId}
+                                world={session?.world ?? null}
+                                falls={config === nearestBody(other.backdrop)}
+                            />
                         ))}
                     </group>
                 ))}

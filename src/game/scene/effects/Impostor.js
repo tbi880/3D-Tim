@@ -44,11 +44,12 @@ const scratchToward = new THREE.Vector3();
 const scratchTurn = new THREE.Quaternion();
 
 /**
- * A body being pulled into a black hole (`tear`). Tides do not break a planet into pieces: they
- * draw it out along the line to the hole - an egg at first, the end towards the hole longer than
- * the other, then a tear - while the air and cloud over it lift off towards the hole (the stream
- * itself is scene/TidalPlume.jsx: here only the glow of what is leaving the body's edge). Once
- * the hole has it, it is drawn out into a thread and goes down that stream.
+ * A body being pulled into a black hole (`tear`). The tide draws it out along the line to the
+ * hole - an egg, the end towards the hole longer than the other and coming to a point - while
+ * the air and cloud over it lift off towards the hole (the stream itself is
+ * scene/TidalPlume.jsx: here only the glow of what is leaving the body's edge). Once the hole
+ * has it, what is left of it - the picture may by then be of a planet in pieces:
+ * effects/planetBreakup.js - is drawn out into a thread and goes down that stream.
  *
  * `TORN_STRETCH`: how much longer than itself the end towards the hole is when the body has
  * fallen all the way (the far end: `TORN_FAR` of that). `TORN_THREAD`: how many times its own
@@ -60,11 +61,13 @@ const scratchTurn = new THREE.Quaternion();
  * middle, the picture being 1 across): the owner says how much of the pictured sphere the body
  * itself fills (`bodyShare`, see `globeShare`).
  */
-const TORN_STRETCH = 0.85;
+const TORN_STRETCH = 0.5;
 const TORN_FAR = 0.3;
 const TORN_THREAD = 9;
 const TORN_SWELL = 0.3;
 const TORN_ROOM = 2.2;
+/** The share of its going during which the body is not yet drawn into a thread. */
+const TORN_HELD = 0.3;
 /** What leaves a body that has no colour of its own for it (config/sectors.js `atmosphere`). */
 const TORN_TINT = '#cfd8ff';
 
@@ -221,7 +224,9 @@ export class Impostor {
         if (length > 0.02) torn.tornToward.value.set(across.x / length, across.y / length);
         const sideways = Math.min(1, length * 2.5);
         // Falling in, it is drawn out slowly at first; once the hole has it, faster and faster, into a thread that slides away.
-        const going = gone * gone;
+        // (Not at once: for the first of that time it is seen coming apart where it is - effects/planetBreakup.js.)
+        const late = Math.max(0, (gone - TORN_HELD) / (1 - TORN_HELD));
+        const going = late * late;
         const egg = TORN_STRETCH * falling ** 1.6;
         torn.tornAmount.value = (egg + TORN_THREAD * going) * sideways;
         // (The end away from the hole is drawn out too, but is not what goes first: it follows.)
@@ -230,8 +235,8 @@ export class Impostor {
         torn.tornSwell.value = 1 + TORN_SWELL * (falling + 4 * going) * (1 - sideways);
         torn.tornSlide.value = 0.5 * TORN_ROOM * going * sideways;
         torn.tornDark.value = 0.4 * falling;
-        torn.tornLift.value = falling * (1 - gone);
-        torn.tornLeft.value = (1 - gone) ** 1.5;
+        torn.tornLift.value = falling * Math.max(0, 1 - gone / TORN_HELD);
+        torn.tornLeft.value = (1 - late) ** 1.5;
         torn.tornTint.value.set(tint ?? TORN_TINT);
         torn.tornBody.value = this.bodyEdge;
         this.gone = gone >= 1;
