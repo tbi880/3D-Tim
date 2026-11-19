@@ -21,10 +21,22 @@ const MUSIC_FADE_SECONDS = 1.5;
 const HEARING_RANGE = 2600;
 /**
  * A hull in a black hole's pull (hullStrain.js): the sound of metal being bent, heard from
- * inside it. The sounds themselves are made in metalStress.js, once, a little between frames
- * (`HULL_WORK_MS` milliseconds of each); here they are played. How loud the steady strain is at
- * its worst, and a groan at its least and at its worst.
+ * inside it. Tim's choice for it is a recording of metal under stress (`HULL_RECORDING`, in the
+ * asset bucket): each groan of the hull is that recording, a little lower or higher, bending as
+ * it goes, now and then joined part of the way in - and they overlap, so the strain never stops.
+ * Where the recording cannot be had (not in the bucket, no network) the hull's sounds are made
+ * instead (metalStress.js, once, `HULL_WORK_MS` milliseconds of it a frame): a steady strain
+ * and groans over it. How loud the made strain is at its worst, and a groan at its least and worst.
  */
+const HULL_RECORDING = 'game/sound/metal-stress.mp3';
+/** However loud the recording is, it is played as loud as a made groan is (this root-mean-square level, before `GROAN_GAIN`). */
+const RECORDING_LEVEL = 0.2;
+/** The recording is played anywhere between these speeds, bending by up to `RECORDING_BEND` of that; this often it is joined part of the way in - between these seconds - coming up over `RECORDING_FADE`. */
+const RECORDING_RATE = Object.freeze([0.9, 1.1]);
+const RECORDING_BEND = 0.04;
+const RECORDING_JOINED = 0.3;
+const RECORDING_JOIN = Object.freeze([0.5, 2.2]);
+const RECORDING_FADE = 0.25;
 const HULL_WORK_MS = 2;
 const STRAIN_GAIN = 1;
 const TEXTURE_GAIN = 0.15;
@@ -84,7 +96,7 @@ export class SoundEngine {
         this.beamVoice = this.createBeamVoice();
         this.engineVoice = this.createEngineVoice();
         this.strainVoice = this.createStrainVoice();
-        this.hullWorks = new HullSoundWorks();
+        this.loadHullRecording();
         if (this.musicTrackId) this.startMusic(this.musicTrackId);
     }
 
@@ -271,7 +283,40 @@ export class SoundEngine {
         const gain = context.createGain();
         gain.gain.value = 0;
         gain.connect(bus);
-        return { gain, bus, loop: null, groans: [], lastGroan: -1 };
+        // The recording is heard as it is: it brings its own hull with it.
+        const direct = context.createGain();
+        direct.gain.value = 0;
+        direct.connect(this.master);
+        return { gain, bus, direct, loop: null, groans: [], lastGroan: -1, recording: null, recordingGain: 1 };
+    }
+
+    /**
+     * Fetches the recording of metal under stress and makes it the hull's groan. If it cannot be
+     * had, the hull's sounds are made here instead (`hullWorks`).
+     * @param {(url: string) => Promise<Response>} [fetchFile]
+     */
+    async loadHullRecording(fetchFile = (url) => fetch(url)) {
+        const { context } = this;
+        try {
+            const response = await fetchFile(this.assetBaseUrl + HULL_RECORDING);
+            if (!response.ok) throw new Error(`recording: ${response.status}`);
+            const data = await response.arrayBuffer();
+            const buffer = await new Promise((resolve, reject) => { context.decodeAudioData(data, resolve, reject); });
+            // (The game may have been left while it was on its way.)
+            if (this.context === context) this.installHullRecording(buffer);
+        } catch {
+            if (this.context === context) this.hullWorks = new HullSoundWorks();
+        }
+    }
+
+    /** The recording has come: it is what a groan of the hull is from now on, played at one loudness however loud it was made. */
+    installHullRecording(buffer) {
+        const samples = buffer.getChannelData(0);
+        let power = 0;
+        for (let i = 0; i < samples.length; i++) power += samples[i] * samples[i];
+        const level = Math.sqrt(power / Math.max(1, samples.length));
+        this.strainVoice.recording = buffer;
+        this.strainVoice.recordingGain = level > 1e-4 ? RECORDING_LEVEL / level : 1;
     }
 
     /** The hull's sounds are made (metalStress.js): the steady strain starts going round, silently until there is a pull; the groans are kept for when they are due. */
@@ -299,7 +344,12 @@ export class SoundEngine {
      */
     groan(strength) {
         const voice = this.strainVoice;
-        if (!this.context || !voice || voice.groans.length === 0 || strength <= 0.01) return;
+        if (!this.context || !voice || strength <= 0.01) return;
+        if (voice.recording) {
+            this.playHullRecording(strength);
+            return;
+        }
+        if (voice.groans.length === 0) return;
         const { context } = this;
         const start = context.currentTime;
         // Never the same one twice running.
@@ -316,6 +366,30 @@ export class SoundEngine {
         level.gain.value = GROAN_GAIN[0] + (GROAN_GAIN[1] - GROAN_GAIN[0]) * strength;
         source.connect(level).connect(voice.bus);
         source.start(start);
+    }
+
+    /** One groan of the hull from the recording: all of it, or joined part of the way in; lower or higher than the last, and bending. */
+    playHullRecording(strength) {
+        const { context, strainVoice: voice } = this;
+        const start = context.currentTime;
+        const buffer = voice.recording;
+        const rate = RECORDING_RATE[0] + (RECORDING_RATE[1] - RECORDING_RATE[0]) * Math.random();
+        const joined = Math.random() < RECORDING_JOINED;
+        const from = joined ? Math.min(buffer.duration * 0.5, RECORDING_JOIN[0] + (RECORDING_JOIN[1] - RECORDING_JOIN[0]) * Math.random()) : 0;
+        const source = context.createBufferSource();
+        const level = context.createGain();
+        const loud = voice.recordingGain * (GROAN_GAIN[0] + (GROAN_GAIN[1] - GROAN_GAIN[0]) * strength);
+        source.buffer = buffer;
+        source.playbackRate.setValueAtTime(rate, start);
+        source.playbackRate.linearRampToValueAtTime(rate * (1 + RECORDING_BEND * (Math.random() * 2 - 1)), start + (buffer.duration - from) / rate);
+        if (joined) {
+            level.gain.setValueAtTime(0.0001, start);
+            level.gain.exponentialRampToValueAtTime(loud, start + RECORDING_FADE);
+        } else {
+            level.gain.setValueAtTime(loud, start);
+        }
+        source.connect(level).connect(voice.direct);
+        source.start(start, from);
     }
 
     // ---- Event handlers -----------------------------------------------------------------
@@ -558,18 +632,20 @@ export class SoundEngine {
 
     /**
      * The pilot's hull in a black hole's pull (`stress` 0..1, hullStrain.js): the steady strain
-     * swells and climbs with it, and the groans come when their time does. (Until the sounds
-     * are made there is nothing to hear: they are, long before a planet first falls in.)
+     * swells and climbs with it, and the groans come when their time does. (Until the recording
+     * has come, or the sounds are made, there is nothing to hear: long before a planet first falls in.)
      */
     updateStrain(stress, dt, now) {
         if (this.hullWorks?.work(HULL_WORK_MS)) {
             this.installHullSounds(this.hullWorks);
             this.hullWorks = null;
         }
-        const { gain, bus, loop } = this.strainVoice;
+        const { gain, bus, direct, loop, recording } = this.strainVoice;
         // Away from the pull, a groan that had begun is not left to finish: only the hollow of the hull sounds on a moment.
         bus.gain.setTargetAtTime(stress > 0 ? STRAIN_GAIN : 0, now, stress > 0 ? 0.05 : 0.3);
-        gain.gain.setTargetAtTime(stress > 0 ? TEXTURE_GAIN * (0.4 + 0.6 * stress) : 0, now, stress > 0 ? 0.6 : 0.25);
+        direct.gain.setTargetAtTime(stress > 0 ? STRAIN_GAIN : 0, now, stress > 0 ? 0.05 : 0.3);
+        // (With the recording there is no made strain under it: the recording is the whole of the sound.)
+        gain.gain.setTargetAtTime(stress > 0 && !recording ? TEXTURE_GAIN * (0.4 + 0.6 * stress) : 0, now, stress > 0 ? 0.6 : 0.25);
         loop?.playbackRate.setTargetAtTime(TEXTURE_RATE[0] + (TEXTURE_RATE[1] - TEXTURE_RATE[0]) * stress, now, 1.5);
         for (const noise of this.strainNoises.update(dt, stress)) this.groan(noise.strength);
     }

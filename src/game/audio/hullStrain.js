@@ -10,9 +10,9 @@
 
 /** How hard the hull is heard to strain from the moment the pull starts (0..1): the drain is at full rate from the first second. */
 const STRESS_LEAST = 0.3;
-/** Seconds between two of the hull's groans: at the least strain, and with the ship about to come apart (a groan lasts five or six seconds: they overlap then). */
-const GAP_SLACK = 5;
-const GAP_TAUT = 1.5;
+/** Seconds between two of the hull's groans: at the least strain, and with the ship about to come apart (a groan lasts six or seven seconds: one runs into the next, and at the end they lie three deep). */
+const GAP_SLACK = 4;
+const GAP_TAUT = 2;
 /** Each gap is this much shorter or longer than that, by chance. */
 const GAP_SPREAD = 0.4;
 /** The first noise comes this soon after the pull takes hold (seconds). */

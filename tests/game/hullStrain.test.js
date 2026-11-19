@@ -145,8 +145,8 @@ test('the hull\'s groans: none without strain, the first at once, and more and m
 
     const slack = listen(0.3, 120, dice(3));
     const taut = listen(1, 120, dice(3));
-    assert.ok(slack.length >= 20 && slack.length <= 45, `${slack.length} in two minutes at the start`);
-    assert.ok(taut.length > slack.length * 2.3, `${taut.length} in two minutes at the end`);
+    assert.ok(slack.length >= 25 && slack.length <= 50, `${slack.length} in two minutes at the start`);
+    assert.ok(taut.length > slack.length * 1.5, `${taut.length} in two minutes at the end`);
     // A groan lasts five or six seconds: at the end they lie one on top of another, but not a dozen deep.
     assert.ok(taut.length <= 120);
     for (const noise of [...slack, ...taut]) {
@@ -272,7 +272,7 @@ function fakeAudio() {
         exponentialRampToValueAtTime() {},
         setTargetAtTime(to) { this.target = to; },
     });
-    const node = (extra = {}) => ({ connect(next) { this.into = next; return next; }, start() { this.started = true; }, stop() {}, ...extra });
+    const node = (extra = {}) => ({ connect(next) { this.into = next; return next; }, start(when, from = 0) { this.started = true; this.startedAt = from; }, stop() {}, ...extra });
     const context = {
         currentTime: 0,
         sampleRate: 8000,
@@ -282,8 +282,16 @@ function fakeAudio() {
         createBufferSource: () => { made.source += 1; const source = node({ buffer: null, loop: false, playbackRate: param(1) }); made.last = source; return source; },
         createBuffer: (channels, length, sampleRate) => { const data = new Float32Array(length); return { length, sampleRate, duration: length / sampleRate, getChannelData: () => data }; },
         createConvolver: () => node({ buffer: null }),
+        decodeAudioData(data, resolve, reject) { if (data.bad) reject(new Error('not a sound')); else resolve(recordingOf(data.level ?? 0.25)); },
     };
     return { context, made };
+}
+
+/** A recording as a browser hands it over once decoded: seven seconds, steadily as loud as `level` (root mean square). */
+function recordingOf(level, seconds = 7, sampleRate = 8000) {
+    const data = new Float32Array(seconds * sampleRate);
+    for (let i = 0; i < data.length; i++) data[i] = i % 2 ? level : -level;
+    return { length: data.length, sampleRate, duration: seconds, numberOfChannels: 1, getChannelData: () => data };
 }
 
 /** A sound engine with its voices built on the stand-in, as `unlock` builds them in a browser - the hull's sounds already made. */
@@ -321,7 +329,7 @@ test('in a black hole\'s pull the pilot hears the hull strain and groan; out of 
     assert.equal(groans.length, 0);
 
     Object.assign(world.tide, { falling: 0.2, strain: 0.11 });
-    run(30);
+    run(90);
     const early = gain.gain.target;
     const pitch = loop.playbackRate.target;
     assert.ok(early > 0, 'the strain comes up');
@@ -329,9 +337,9 @@ test('in a black hole\'s pull the pilot hears the hull strain and groan; out of 
 
     Object.assign(world.tide, { falling: 1, strain: 1 });
     const before = groans.length;
-    run(30);
+    run(90);
     assert.ok(gain.gain.target > early && loop.playbackRate.target > pitch, 'louder and higher as the ship comes apart');
-    assert.ok(groans.length - before > before * 1.4, 'and groaning far more often');
+    assert.ok(groans.length - before > before * 1.25, 'and groaning more often');
 
     // The menu is open, or the game is otherwise not being played: silence, and no groans saved up for later.
     const paused = groans.length;
@@ -401,3 +409,78 @@ test('until the sounds are made there is nothing to play - and they are made bet
     assert.ok(engine.strainVoice.loop?.started && engine.strainVoice.groans.length >= 3);
     assert.equal(engine.strainVoice.groans[0].sampleRate, HULL_SAMPLE_RATE);
 });
+
+// ---- The recording Tim chose --------------------------------------------------------------------
+
+test('with the recording, a groan of the hull is the recording - as loud as a made one however loud it was recorded - and nothing made plays under it', () => {
+    const audio = fakeAudio();
+    const engine = engineOn(audio);
+    const { made } = audio;
+    const { direct, gain, bus } = engine.strainVoice;
+    const recording = recordingOf(0.25);
+    engine.installHullRecording(recording);
+
+    const levels = [];
+    const joins = [];
+    for (let count = 0; count < 60; count++) {
+        const before = made.source;
+        let from = null;
+        engine.groan(1);
+        const source = made.last;
+        assert.equal(made.source, before + 1, 'one source a groan');
+        assert.equal(source.buffer, recording);
+        assert.equal(source.into.into, direct, 'heard as it is: not through the made hull');
+        assert.ok(source.playbackRate.value >= 0.9 && source.playbackRate.value <= 1.1);
+        levels.push(source.into.gain.value);
+        from = source.startedAt;
+        joins.push(from);
+    }
+    // Mostly all of it; now and then joined part of the way in, coming up from nothing.
+    const whole = joins.filter((from) => from === 0).length;
+    assert.ok(whole > 25 && whole < 60, `${whole} of 60 from the start`);
+    assert.ok(joins.every((from) => from >= 0 && from <= recording.duration / 2));
+    assert.ok(levels.some((level) => level < 0.001), 'a groan joined part of the way in fades up');
+
+    // The same loudness whatever the recording's own: one made twice as loud is played half as hard.
+    const loudOf = (level) => { engine.installHullRecording(recordingOf(level)); return engine.strainVoice.recordingGain * level; };
+    assert.ok(Math.abs(loudOf(0.5) - loudOf(0.05)) < 1e-6);
+    engine.installHullRecording(recordingOf(0));
+    assert.ok(Number.isFinite(engine.strainVoice.recordingGain), 'a silent file does not blow anything up');
+
+    // In the pull: the recording is the whole of the sound.
+    engine.installHullRecording(recording);
+    const world = new World({ seed: 1 });
+    world.setSector('cinder');
+    world.spawnShip('kestrel', { position: [0, 0, 0] });
+    Object.assign(world.tide, { falling: 1, strain: 1 });
+    for (let frame = 0; frame < 60; frame++) { audio.context.currentTime += 1 / 30; engine.update(world, true); }
+    assert.equal(gain.gain.target, 0, 'no made strain under the recording');
+    assert.ok(direct.gain.target > 0 && bus.gain.target > 0);
+    Object.assign(world.tide, { falling: 0, strain: 0 });
+    for (let frame = 0; frame < 30; frame++) { audio.context.currentTime += 1 / 30; engine.update(world, true); }
+    assert.equal(direct.gain.target, 0, 'and it is not left to finish once the pilot is away');
+});
+
+test('the recording is fetched from the assets; where it cannot be had, the hull\'s sounds are made instead', async () => {
+    const asked = [];
+    const fileOf = (response) => (url) => { asked.push(url); return Promise.resolve(response); };
+
+    const there = engineOn(fakeAudio(), { made: false });
+    there.assetBaseUrl = 'https://assets.example/';
+    await there.loadHullRecording(fileOf({ ok: true, arrayBuffer: async () => ({ level: 0.3 }) }));
+    assert.deepEqual(asked, ['https://assets.example/game/sound/metal-stress.mp3']);
+    assert.ok(there.strainVoice.recording, 'the recording is in use');
+    assert.equal(there.hullWorks, null, 'and nothing is made');
+
+    for (const failure of [
+        fileOf({ ok: false, status: 404 }),
+        fileOf({ ok: true, arrayBuffer: async () => ({ bad: true }) }),
+        () => Promise.reject(new Error('offline')),
+    ]) {
+        const without = engineOn(fakeAudio(), { made: false });
+        await without.loadHullRecording(failure);
+        assert.equal(without.strainVoice.recording, null);
+        assert.ok(without.hullWorks, 'the made sounds are on their way instead');
+    }
+});
+
