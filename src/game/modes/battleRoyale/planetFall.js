@@ -158,10 +158,13 @@ export class FallClock {
      * How a planet's fall stands now (fallMoment). Without the host's clock (a host that does not
      * send one) it is read off the planet's `status` alone: a still picture, but the right one.
      * @param {{ id: string, status?: string }} planet a planet of the match state
+     * @param {object} show BATTLE_ROYALE.collapse.show
+     * @param {object} [out] written into and returned
+     * @param {number} [ago] how it stood this many seconds ago instead (a replay)
      */
-    momentOf(planet, show, out = {}) {
+    momentOf(planet, show, out = {}, ago = 0) {
         const { time } = this;
-        if (time !== null) return fallMoment(time, this.timetables.get(planet.id) ?? null, show, out);
+        if (time !== null) return fallMoment(time - ago, this.timetables.get(planet.id) ?? null, show, out);
         const stands = planet.status === PLANET_STATUS.SWALLOWED ? LONG_GONE : planet.status === PLANET_STATUS.COLLAPSING ? 0.5 : -1;
         return fallMoment(stands, STAND_IN, show, out);
     }

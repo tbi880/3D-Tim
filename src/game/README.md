@@ -29,10 +29,19 @@ There is also a multiplayer mode - one "Multiplayer" entry on the title menu, th
 royale across a collapsing star system, where sides take planets by docking at their
 stations - described in `net/README.md` (the machinery) and `modes/battleRoyale/` (the rules,
 starting at `BattleRoyaleMode.js`; tuning in `config/battleRoyale.js`). Its own keys: G star map,
-E dock / let go, I equipment, U refit, B reinforcements. In a headset the star map is a picture
+E dock / let go, I equipment, U refit, B reinforcements, K the death replay. In a headset the star map is a picture
 on the menu panel (`xr/vrStarMap.js`), and a pilot who is shot down chooses where to come back
 on the same picture: the stations they may (or for now may not) come back to are marked on it,
 and the planet of the row the stick is on - a station, or a comrade to watch - is framed.
+
+A pilot who is shot down can watch the last ten seconds of the flight again (the death
+replay: a button under the choice of stations, key K, a row of the headset's menu). Their own
+device kept them - what the host said, as it came (`net/match/FlightTape.js`) - and plays them
+back through the code that showed them the first time (`ClientMatch.beginReplay`; `net/README.md`,
+"The death replay"), seen from outside the ship with the one that destroys it in the picture
+(`scene/PlayerCamera.jsx`, `world.spectatingFoe`) and named on the target panel. The match does
+not stop for it: the wait to come back and the clock to choose a station run on, and the bar
+that says a replay is on (`ui/multiplayer/MatchHud.jsx` `ReplayBar`) says how they stand.
 
 Every kill in a match is news on every device (the message feed, `net/README.md`): "who, with
 what, whom" in the sides' colours, a few lines at a time for a few seconds each - under the

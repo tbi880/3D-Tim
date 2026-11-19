@@ -20,6 +20,8 @@ import { SystemFall } from './systemFall.js';
 /** The mode's own keys and buttons (bound in input/InputController.js, shown by ui/multiplayer). */
 export const MATCH_ACTION = Object.freeze({
     MAP: 'match:map', REFIT: 'match:refit', SUMMON: 'match:summon', DOCK: 'match:dock', EQUIPMENT: 'match:equipment',
+    /** Shot down: shows the end of the flight again, or stops showing it. */
+    REPLAY: 'match:replay',
 });
 export const MATCH_PANEL = Object.freeze({ MAP: 'map', EQUIPMENT: 'equipment' });
 
@@ -32,8 +34,9 @@ export const OUTRO_ACT = Object.freeze({ GATE: 'gate', FALL: 'fall' });
  */
 export const CUE = Object.freeze({ INTRO: 'matchIntro', VICTORY: 'victory', DEFEAT: 'defeat', SWALLOWED: 'swallowed', FLARE: 'flare', SUPPLY: 'supply' });
 
-/** The sector each planet is fought over in, by planet id. */
+/** The sector each planet is fought over in, by planet id; and the planet fought over in each sector. */
 const SECTOR_OF = Object.freeze(Object.fromEntries(STAR_SYSTEM.planets.map((planet) => [planet.id, planet.sectorId])));
+const PLANET_IN = Object.freeze(Object.fromEntries(STAR_SYSTEM.planets.map((planet) => [planet.sectorId, planet.id])));
 /** Nothing of a black hole to be seen (World `tide`). */
 const NO_TIDE = Object.freeze({ strain: 0, falling: 0, cracked: 0, broken: 0, ripped: 0, stream: 0, drained: 0, flash: 0 });
 /**
@@ -109,6 +112,10 @@ export class BattleRoyalePresenter {
         this.fallPlace = null;
         /** Ends the presenter's listening to the world (set by `begin`). */
         this.stopListening = null;
+        /** How many replays of a lost flight have been started on this device: tells one showing from the next. */
+        this.replayRuns = 0;
+        /** When the player's ship was last lost, on the clock the planets' falls are kept by (`fallClock.now`); null before. */
+        this.lostAt = null;
     }
 
     sanitizeState(raw) {
@@ -194,6 +201,7 @@ export class BattleRoyalePresenter {
         session.world.supplyPod = null;
         session.setWaypoint(null);
         session.ui.set({ refit: null, matchOutro: { winner: state.winner, won, act: OUTRO_ACT.GATE } });
+        session.showOnHud({ matchReplay: null });
         this.warp = null;
         this.outro = {
             act: OUTRO_ACT.GATE, elapsed: 0, seconds: BATTLE_ROYALE.outro.seconds, won, state, showResults,
@@ -499,8 +507,14 @@ export class BattleRoyalePresenter {
             this.watchNext(1);
             return true;
         }
+        if (action === MATCH_ACTION.REPLAY) {
+            if (!this.stopReplay()) this.startReplay();
+            return true;
+        }
         switch (action) {
             case MATCH_ACTION.MAP:
+                // A replay on screen: the key (in the headset, A) ends it, and what was there before is back.
+                if (this.stopReplay()) return true;
                 // In the headset, watching with the menu put away: the same button (A) brings the menu back.
                 if (this.watchView) this.setWatchView(false);
                 else this.setPanel(this.panel === MATCH_PANEL.MAP ? null : MATCH_PANEL.MAP);
@@ -596,7 +610,66 @@ export class BattleRoyalePresenter {
 
     /** Shot down: asks to come back at the station of `planetId` (one the player's side holds; the host checks). */
     respawnAt(planetId) {
+        // (Whoever asks to fly again has seen enough of how they stopped.)
+        this.stopReplay();
         this.client.request(BR_REQUEST.RESPAWN, { at: planetId });
+    }
+
+    // ---- The replay of the player's last flight ------------------------------------------------
+
+    /**
+     * Shot down: shows the last seconds of the flight again, from outside the ship, as this
+     * device recorded them (ClientMatch `beginReplay`). Only the picture changes: the wait to
+     * come back runs on, the choice of a station stays open, and the host is told nothing.
+     * Returns false if there is nothing to show.
+     */
+    startReplay() {
+        const you = this.client?.state?.you;
+        if (!you || you.alive || this.outro || this.intro) return false;
+        return this.client.beginReplay();
+    }
+
+    /** Ends the replay, if one is on screen (and says whether one was): the picture is the match's again. */
+    stopReplay() {
+        if (!this.client?.replay) return false;
+        this.client.endReplay();
+        return true;
+    }
+
+    /** A replay has begun on this device (`playing`), or ended (ClientMatch). */
+    onReplay(playing) {
+        if (!playing) return;
+        this.replayRuns += 1;
+        // A window of the mode's would be in front of it; in the headset, so would the menu of a pilot who is down.
+        this.setPanel(null);
+    }
+
+    /**
+     * What the HUD shows of the replay (the store's `matchReplay`): null while there is none to
+     * be had; `{ playing: false, seconds }` while one can be asked for (how many seconds of flight
+     * it shows before the ship is lost); and while one is on screen `{ playing: true, run, seconds,
+     * left, foe }` - which showing this is, how long all of it is and how much is left (seconds),
+     * and whether the ship that destroys the player's is being pointed out (as its target: the HUD names it).
+     */
+    publishReplay() {
+        const { client, session } = this;
+        const { replay } = client;
+        let shown = null;
+        if (replay) {
+            const { clip } = replay;
+            shown = {
+                playing: true,
+                run: this.replayRuns,
+                seconds: Math.round((clip.until - clip.from) * 10) / 10,
+                left: Math.max(0, Math.ceil(clip.until - replay.time)),
+                foe: Boolean(session.world.spectatingFoe),
+            };
+        } else if (client.canReplay && client.state?.you && !client.state.you.alive) {
+            const { lostAt, keyframes, seconds } = client.tape;
+            // (A replay starts at a keyframe, a moment before the seconds the tape keeps: those are what is promised.)
+            shown = { playing: false, seconds: Math.min(seconds, Math.max(1, Math.round(lostAt - keyframes[0].at))) };
+        }
+        session.showOnHud({ matchReplay: shown });
     }
 
     /** Comes back at the first station offered - where the host would send the player anyway - if the wait is over. */
@@ -609,6 +682,8 @@ export class BattleRoyalePresenter {
 
     /** Asks to watch a pilot fly (player id), or to stop (null). The host decides who may be watched. */
     watch(playerId) {
+        // (Asked for while the replay of their own flight is on: that ends, for the comrade's.)
+        if (playerId) this.stopReplay();
         this.client.request(BR_REQUEST.WATCH, { id: playerId });
     }
 
@@ -689,9 +764,10 @@ export class BattleRoyalePresenter {
         world.flare.glare += (glare - world.flare.glare) * Math.min(1, GLARE_RATE * dt);
         if (world.flare.glare < 0.002 && glare === 0) world.flare.glare = 0;
 
-        // (Shot down and watching a comrade: the pod at the planet they fly at - it is their sky on the screen.)
+        // (Shot down and watching a comrade: the pod at the planet they fly at - it is their sky on the screen.
+        // None in the replay of a flight: what is there now was not there then.)
         const at = (watchedPilot(state) ?? state?.you)?.planet;
-        const here = drop && drop.planet === at ? drop : null;
+        const here = drop && drop.planet === at && !this.client.replay ? drop : null;
         if (!here) {
             world.supplyPod = null;
             if (session.waypoint?.kind === POD_WAYPOINT) session.setWaypoint(null);
@@ -766,9 +842,11 @@ export class BattleRoyalePresenter {
             this.followEvents(dt);
             this.markDock();
             this.followGate();
-            this.followWatched();
+            // (In the replay of the player's flight the view is the tape's: ClientMatch `watchReplay`.)
+            if (!this.client.replay) this.followWatched();
             this.followFall(dt);
             this.pullOwnShip();
+            this.publishReplay();
         }
         const { warp } = this;
         const world = this.session?.world;
@@ -789,14 +867,20 @@ export class BattleRoyalePresenter {
      * the planet drawn out towards it and torn away, hulls shaken - but not a pilot's whose
      * gravity shield is on - and fires on the big ones. Whoever comes to the place late finds
      * the fall as far along as it is. The moment the planet is swallowed: a flash, and a sound.
+     *
+     * In the replay of the player's last flight it is the place that flight ended at, and the
+     * fall as far along as it was then: the moment on the tape, as long ago as that was.
      */
     followFall(dt) {
         const { session } = this;
         const { world } = session;
         const you = this.client?.state?.you;
-        const here = you?.planet ? this.client.state.planets.find((planet) => planet.id === you.planet) : null;
+        const replay = this.client?.replay ?? null;
+        const at = replay ? PLANET_IN[replay.clip.start.sectorId] : you?.planet;
+        const here = at ? this.client.state?.planets.find((planet) => planet.id === at) ?? null : null;
+        const ago = replay && this.lostAt !== null ? Math.max(0, this.fallClock.now() - this.lostAt + replay.clip.lostAt - replay.time) : 0;
         const was = this.fall.phase;
-        const fall = here ? this.fallClock.momentOf(here, BATTLE_ROYALE.collapse.show, this.fall) : Object.assign(this.fall, NO_TIDE, { phase: FALL_PHASE.SAFE, size: 0, gone: 0 });
+        const fall = here ? this.fallClock.momentOf(here, BATTLE_ROYALE.collapse.show, this.fall, ago) : Object.assign(this.fall, NO_TIDE, { phase: FALL_PHASE.SAFE, size: 0, gone: 0 });
         world.singularity.size = fall.size;
         const { strain, falling, cracked, broken, ripped, stream, drained, flash } = fall;
         Object.assign(world.tide, { strain, falling, cracked, broken, ripped, stream, drained, flash });
@@ -809,7 +893,7 @@ export class BattleRoyalePresenter {
         if (fall.phase === FALL_PHASE.GONE && was === FALL_PHASE.FALLING && this.fallPlace === here.id) session.playCue(CUE.SWALLOWED);
         this.fallPlace = here.id;
 
-        const shielded = you.shielded;
+        const shielded = you?.shielded ?? [];
         let burning = null;
         let hulls = 0;
         for (const ship of world.ships) {
@@ -850,6 +934,8 @@ export class BattleRoyalePresenter {
      * falling the way it was going.
      */
     onShipDestroyed(ship) {
+        // The player's own: when that was, for the replay of it (`followFall`).
+        if (ship === this.session.world.player) this.lostAt = this.fallClock.now();
         if (this.fall.phase !== FALL_PHASE.GONE || this.outro || this.intro || ship.isPlayer || ship.parent) return;
         const { drag, fills } = BATTLE_ROYALE.collapse.show;
         ship.velocity.addScaledVector(this.session.world.singularity.direction, dragOf(ship, drag) * Math.min(fills, this.fall.gone));
@@ -898,5 +984,7 @@ export class BattleRoyalePresenter {
         this.openPanel = null;
         this.refitOpen = false;
         if (this.watchView) this.setWatchView(false);
+        this.lostAt = null;
+        this.session?.showOnHud({ matchReplay: null });
     }
 }

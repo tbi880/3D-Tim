@@ -17,7 +17,8 @@ import { FEED_TYPE, readFor, sanitizeFeedMessage } from './feed.js';
 import { sanitizeVoiceEvent } from './voice.js';
 import { cleanUpgrades } from './matchInfo.js';
 import { MATCH_PHASE, isMatchOver, sanitizeBasicState } from './matchState.js';
-import { EntityIndex, spawnReplicaProjectile, spawnReplicaShip } from './replication.js';
+import { FlightTape } from './FlightTape.js';
+import { EntityIndex, describeReplicaProjectile, describeShip, spawnReplicaProjectile, spawnReplicaShip } from './replication.js';
 import { ShipPredictor } from './ShipPredictor.js';
 import { SnapshotTimeline, applySnapshotSample } from './SnapshotTimeline.js';
 
@@ -29,6 +30,11 @@ const PROJECTILE_GRACE = 1.5;
 const MAX_UNREAD_SNAPSHOTS = 4;
 /** Events that mean something even while this device has not been sent a zone yet. */
 const PLACELESS_EVENTS = new Set([WORLD_EVENT.MATCH, WORLD_EVENT.MODE, WORLD_EVENT.STAGE, WORLD_EVENT.FEED, WORLD_EVENT.VOICE]);
+/** What is kept of the place on the pilot's flight tape (FlightTape.js): the events that change its picture. */
+const TAPED_EVENTS = new Set([
+    WORLD_EVENT.SPAWN, WORLD_EVENT.REMOVE, WORLD_EVENT.DESTROY, WORLD_EVENT.HIT, WORLD_EVENT.FIRE, WORLD_EVENT.PROJECTILE_GONE,
+    WORLD_EVENT.ROCK, WORLD_EVENT.LANCE, WORLD_EVENT.FACTION, WORLD_EVENT.REFIT, WORLD_EVENT.ABILITY, WORLD_EVENT.MEND,
+]);
 /** Calls the host may make on this device's stage. */
 const STAGE_CALLS = new Set(['showTitleCard', 'setHint', 'playMusic', 'playCue']);
 const FACTIONS = new Set(Object.values(FACTION));
@@ -71,6 +77,13 @@ const scratchEnd = new Vector3();
  * (`onHostLost`) does not end the match when its host falls silent: it stands still, keeps
  * the last checkpoint and order of succession the host sent it, and is given a link to the
  * device that takes the match over (`switchLink`) - see lobby/LanMultiplayer.js.
+ *
+ * While the pilot flies, the last seconds of what the host said are kept on this device
+ * (`tape`, FlightTape.js). Once the ship is lost they can be shown again (`beginReplay`): the
+ * place is built as it was and the tape is played through the same code that showed it the
+ * first time. The match goes on meanwhile - its state, its cues and its messages are heard as
+ * ever; only the picture is the tape's - and when the tape has run out (`endReplay`) the host
+ * is asked for the place as it is now.
  */
 export class ClientMatch {
     /**
@@ -135,6 +148,10 @@ export class ClientMatch {
         this.rtt = null;
         this.session = null;
         this.world = null;
+        /** The last seconds of the pilot's flight, for the death replay. */
+        this.tape = new FlightTape();
+        /** The replay being shown: `{ clip, time, next }` (FlightTape `clip`; where on it the picture is; the next item to play), or null. */
+        this.replay = null;
     }
 
     // ---- GameSession interface ---------------------------------------------------------------
@@ -203,6 +220,8 @@ export class ClientMatch {
         }
         this.link = link;
         this.inbox = { messages: [], states: [] };
+        // (A replay does not outlast the host it was started under: the next welcome is the picture.)
+        this.dropReplay();
         this.migrating = true;
         this.welcomed = false;
         this.epoch = -1;
@@ -245,6 +264,8 @@ export class ClientMatch {
      */
     takeStage(sectorId) {
         const { world } = this;
+        this.dropReplay();
+        this.tape.discard();
         this.staged = true;
         world.clear();
         world.setSector(sectorId);
@@ -273,6 +294,10 @@ export class ClientMatch {
         this.receive();
         this.checkLink();
         this.presenter?.update(dt);
+        if (this.replay && !this.migrating) {
+            this.playReplay(dt);
+            return;
+        }
         if (this.staged) {
             // The mode moves what is on its stage; time still passes for whatever glows there.
             world.time += dt;
@@ -300,6 +325,7 @@ export class ClientMatch {
         this.stepScenery(dt);
         this.rebuildBeams();
         world.prune();
+        this.rollTape(dt, own);
     }
 
     /**
@@ -464,7 +490,8 @@ export class ClientMatch {
                     // Before the player is anywhere (a mode's introduction) there is no world to
                     // change, but the match can already speak: its state, its cues.
                     // The same once the mode has taken the stage: the world on screen is no longer the host's.
-                    const placed = this.welcomed && !this.staged;
+                    // Nor while a replay is on screen: what happens in the place now is not what is being shown.
+                    const placed = this.welcomed && !this.staged && !this.replay;
                     if (placed || (Array.isArray(entry) && PLACELESS_EVENTS.has(entry[0]))) this.applyEvent(entry);
                 }
                 break;
@@ -522,7 +549,19 @@ export class ClientMatch {
             if (!this.staged) this.onWelcome(message);
             return;
         }
-        // A welcome is a whole place: whatever was here before is gone.
+        if (this.replay) {
+            // The tape has the picture. Unless the player has a ship in the place the host speaks of
+            // (sent back out while they watched): then that is what there is to show.
+            const flying = Array.isArray(message.ships) && message.ships.some((ship) => ship?.pilotId === this.localPlayerId);
+            if (!flying) {
+                this.epoch = message.epoch;
+                this.applyMatchState(message.match);
+                return;
+            }
+            this.dropReplay();
+        }
+        // A welcome is a whole place: whatever was here before is gone - the tape of a flight there with it.
+        this.tape.stop();
         world.clear();
         world.setSector(message.sectorId);
         this.epoch = message.epoch;
@@ -561,7 +600,14 @@ export class ClientMatch {
         } catch {
             return;
         }
-        if (snapshot.epoch !== this.epoch || !this.timeline.push(snapshot)) return;
+        if (snapshot.epoch !== this.epoch) return;
+        if (this.replay) {
+            // The host flies a ship for this player again: the tape is over, the place as it is now is asked for.
+            if (snapshot.own) this.endReplay();
+            return;
+        }
+        if (!this.timeline.push(snapshot)) return;
+        this.tape.snapshot(data);
         this.world.controlsLocked = snapshot.controlsLocked || isMatchOver(this.state?.phase);
         this.applyOwnShip(snapshot);
         this.applyWatchedShip(snapshot);
@@ -627,9 +673,11 @@ export class ClientMatch {
         if (!Array.isArray(entry)) return;
         const { world, index, session } = this;
         const [kind, a, b, c, d, e, f] = entry;
+        if (!this.replay && TAPED_EVENTS.has(kind)) this.tape.event(entry);
         switch (kind) {
             case WORLD_EVENT.SPAWN:
-                spawnReplicaShip(world, a, index, this.localPlayerId);
+                // (In a replay nobody is at a helm: the player's own ship is a copy like the others.)
+                spawnReplicaShip(world, a, index, this.replay ? null : this.localPlayerId);
                 break;
             case WORLD_EVENT.REMOVE: {
                 const ship = index.ships.get(a);
@@ -640,8 +688,11 @@ export class ClientMatch {
             case WORLD_EVENT.DESTROY: {
                 const ship = index.ships.get(a);
                 index.ships.delete(a);
+                if (!ship) break;
+                // The pilot's own: the tape of the flight ends here (and runs on a little, for the blast).
+                if (ship === world.player && !this.replay) this.tape.lost(a, Number.isInteger(b) ? b : 0);
                 // The host has worked out what the ship's end did to those around it.
-                if (ship) destroyShip(world, ship, index.ships.get(b) ?? null, { shown: true });
+                destroyShip(world, ship, index.ships.get(b) ?? null, { shown: true });
                 break;
             }
             case WORLD_EVENT.HIT: {
@@ -763,8 +814,178 @@ export class ClientMatch {
         this.world.controlsLocked = true;
         const showResults = () => { if (this.session.match) this.session.showMatchResults(); };
         // A lost link ends things at once; otherwise the mode may have an ending to play first.
+        this.dropReplay();
         if (state.phase === MATCH_PHASE.DISCONNECTED) showResults();
         else if (!wasOver && !this.presenter?.onMatchOver?.(state, showResults)) showResults();
+    }
+
+    // ---- The pilot's flight tape, and the replay of its end ----------------------------------
+
+    /** A frame of the place has been shown: the tape rolls while the pilot has a ship in it. */
+    rollTape(dt, own) {
+        const { tape } = this;
+        if (own && !tape.rolling) tape.start();
+        else if (!own && tape.rolling) tape.stop();
+        tape.advance(dt, () => this.describePlace());
+    }
+
+    /**
+     * The place as this device shows it now, for the tape (a "keyframe"): every ship, every shot
+     * in flight, the rocks still standing - described as the host would describe them in a
+     * welcome, with the host's ids, so that what it said afterwards can be played onto it.
+     */
+    describePlace() {
+        const { world, index } = this;
+        const idOf = new Map();
+        for (const [id, ship] of index.ships) idOf.set(ship, id);
+        const ships = [];
+        for (const [id, ship] of index.ships) {
+            if (!ship.alive) continue;
+            const parentId = ship.parent ? idOf.get(ship.parent) ?? null : null;
+            if (ship.parent && parentId === null) continue;
+            ships.push({ ...describeShip(ship), id, parentId });
+        }
+        // Parents before the turrets and generators that ride on them.
+        ships.sort((a, b) => Number(a.parentId != null) - Number(b.parentId != null));
+        const shots = [];
+        for (const [id, projectile] of index.projectiles) {
+            const ownerId = idOf.get(projectile.owner);
+            if (!projectile.alive || projectile.life <= 0 || ownerId === undefined) continue;
+            const target = projectile.target && !projectile.target.isProjectile ? idOf.get(projectile.target) ?? null : null;
+            shots.push(describeReplicaProjectile(projectile, id, ownerId, target));
+        }
+        const rocks = [];
+        for (const rock of world.obstacles) {
+            if (rock.alive && rock.serial >= 0) rocks.push(rock.serial);
+        }
+        return { sectorId: world.sectorId, ships, shots, rocks };
+    }
+
+    /** True if the pilot's ship is lost and the end of its flight is there to be shown (`beginReplay`). */
+    get canReplay() {
+        return this.tape.hasClip && !this.replay && !this.staged && !this.migrating && this.welcomed
+            && !this.world?.player?.alive && !isMatchOver(this.state?.phase);
+    }
+
+    /**
+     * Shows the end of the pilot's last flight again: the place is built as the tape has it
+     * at its first keyframe, and from there the tape is played (`playReplay`). Nothing is
+     * asked of the host, and nothing changes for it: the pilot is as lost as before, their
+     * wait runs on. Returns false if there is nothing to show, or this is not the time.
+     */
+    beginReplay() {
+        if (!this.canReplay) return false;
+        const { world, index, tape } = this;
+        // (Asked for before the tape had run out: it ends here.)
+        tape.finish();
+        const clip = tape.clip;
+        if (!clip || !SECTORS[clip.start.sectorId]) return false;
+
+        // (The helm is not locked as for a cut-scene: nobody has one here, and the HUD's markers stay up - they show who is where.)
+        world.clear();
+        world.setSector(clip.start.sectorId);
+        index.clear();
+        this.timeline.reset();
+        this.predictor.reset();
+        this.lastReconcileAt = null;
+        const standing = new Set(clip.start.rocks);
+        for (const rock of world.obstacles) {
+            if (!standing.has(rock.serial)) rock.alive = false;
+        }
+        this.replay = { clip, time: clip.from, next: 0 };
+        for (const description of clip.start.ships) spawnReplicaShip(world, description, index, null);
+        for (const description of clip.start.shots) spawnReplicaProjectile(world, description, index, { inFlight: true });
+        // The snapshots from just before the keyframe: ships are moving from the first frame.
+        const { items } = clip;
+        while (this.replay.next < items.length && items[this.replay.next].at < clip.from) {
+            const item = items[this.replay.next++];
+            if (item.snapshot) this.replaySnapshot(item.snapshot);
+        }
+        this.watchReplay();
+        this.presenter?.onReplay?.(true);
+        return true;
+    }
+
+    /** A frame of the replay: what the host said up to this moment of the tape, shown as it was the first time. */
+    playReplay(dt) {
+        const { world, index, timeline, replay } = this;
+        const { clip } = replay;
+        // The host still hears from this device as from any pilot without a ship: nobody at a helm, and the pings.
+        this.sendInput(null, IDLE_CONTROLS, dt);
+
+        const { items } = clip;
+        while (replay.next < items.length && items[replay.next].at <= replay.time) {
+            const item = items[replay.next++];
+            if (item.event) this.applyEvent(item.event);
+            else this.replaySnapshot(item.snapshot);
+        }
+        timeline.advance(dt);
+        const sample = timeline.sample();
+        if (sample) {
+            world.time = timeline.clock;
+            applySnapshotSample(world, index.ships, sample, null);
+        }
+        world.lastStep = dt;
+        this.stepScenery(dt);
+        this.rebuildBeams();
+        world.prune();
+        this.watchReplay();
+
+        replay.time += dt;
+        if (replay.time >= clip.until) this.endReplay();
+    }
+
+    /** A snapshot off the tape: into the timeline as it came, and the pilot's instruments on to the copy of their ship. */
+    replaySnapshot(data) {
+        let snapshot;
+        try {
+            snapshot = decodeSnapshot(data);
+        } catch {
+            return;
+        }
+        if (!this.timeline.push(snapshot)) return;
+        if (snapshot.own) this.applyWatchedShip({ watched: snapshot.own });
+    }
+
+    /**
+     * Whom the replay is about: the view follows the pilot's ship (world.spectating) for as
+     * long as it lasts, and the ship that destroys it is pointed out (world.spectatingFoe, and
+     * as the ship's target - the HUD names it).
+     */
+    watchReplay() {
+        const { world, index } = this;
+        const { clip } = this.replay;
+        const ship = index.ships.get(clip.shipId);
+        world.spectating = ship?.alive ? ship : null;
+        // (What fired may be a turret: it is the hull it rides on that is shown.)
+        let foe = clip.killerId ? index.ships.get(clip.killerId) ?? null : null;
+        while (foe?.parent) foe = foe.parent;
+        world.spectatingFoe = world.spectating && foe?.alive && foe !== ship ? foe : null;
+        if (world.spectatingFoe) world.setPlayerTarget(world.spectatingFoe, ship);
+    }
+
+    /**
+     * The replay is over (it ran out, the pilot had seen enough, or the host has put them
+     * in a ship again): the host is asked for the place as it is now - what happened there
+     * meanwhile was not kept - and until its welcome the last frame of the tape stands.
+     */
+    endReplay() {
+        if (!this.dropReplay()) return;
+        this.welcomed = false;
+        this.lastHelloAt = -Infinity;
+    }
+
+    /** Lets go of a replay without asking for anything: whoever calls has the next picture in hand. */
+    dropReplay() {
+        if (!this.replay) return false;
+        this.replay = null;
+        this.index.clear();
+        this.timeline.reset();
+        this.predictor?.reset();
+        this.world.spectating = null;
+        this.world.spectatingFoe = null;
+        this.presenter?.onReplay?.(false);
+        return true;
     }
 
     // ---- The parts of the world this device moves by itself ----------------------------------

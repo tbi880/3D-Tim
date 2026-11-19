@@ -37,11 +37,12 @@ const RESPAWN_ROWS_WITH_RULES = 6;
 
 /**
  * True while the player's ship is lost and the menu of where to come back (or of whom to
- * watch, once their side is out) is up - not while they have put it away to watch somebody fly.
+ * watch, once their side is out) is up - not while they have put it away to watch somebody fly,
+ * nor while the replay of their own last flight is on (it comes back when that ends; A ends it).
  */
 function isDownMenuOpen(state) {
     const you = state.match?.you;
-    return Boolean(you) && !you.alive && (Boolean(you.respawn) || you.out) && !state.matchWatchView;
+    return Boolean(you) && !you.alive && (Boolean(you.respawn) || you.out) && !state.matchWatchView && !state.matchReplay?.playing;
 }
 
 /** True when a multiplayer panel should be up over the flight view: the story, the map, what to say, where to come back once shot down. */
@@ -97,7 +98,7 @@ export function buildMatchMenu(game, state, t, view) {
     if (state.matchPanel === MATCH_PANEL.EQUIPMENT) return equipment(presenter, match, t);
     // Shot down: the choice of where to come back stays up until the pilot is (the map can be looked at
     // meanwhile, and it is put away to watch a comrade fly).
-    if (isDownMenuOpen(state)) return respawn(session, presenter, match, t);
+    if (isDownMenuOpen(state)) return respawn(session, presenter, match, t, state.matchReplay);
     return null;
 }
 
@@ -481,8 +482,9 @@ function equipment(presenter, match, t) {
  * with the stations the side holds marked on it (the one the pilot is sent to if the clock
  * runs out, those that may be chosen, and those that may not: being taken, or about to be
  * swallowed), then a row for each station that may be chosen - the first is the default -
- * and the comrades to watch. The station or comrade whose row is selected is framed on the
- * map. The station rows are there during the wait too, but cannot be chosen yet. The gear
+ * the replay of the pilot's last flight (`replay`, the store's `matchReplay`, while there is
+ * one to show: choosing it puts the menu away until it is over) and the comrades to watch.
+ * The station or comrade whose row is selected is framed on the map. The station rows are there during the wait too, but cannot be chosen yet. The gear
  * row leads to the equipment (and from there to the whole star map, with what is at the
  * pilot's planet).
  *
@@ -490,15 +492,18 @@ function equipment(presenter, match, t) {
  * line saying what the trigger does moves to the panel's foot, and when there are many rows
  * the rules make room for them.
  */
-function respawn(session, presenter, match, t) {
+function respawn(session, presenter, match, t, replay) {
     const { you } = match;
+    const replayRows = replay ? [{
+        id: 'replay', label: t('mp.replay.watch'), value: t('mp.replay.length', { seconds: replay.seconds }), select: () => presenter.startReplay(),
+    }] : [];
     if (you.out) {
         return {
             key: 'match:out',
             title: t('mp.out.title'),
             lines: [t('mp.out.text')],
             // (No map here: every pilot still flying, of any side, may be watched - up to nine rows.)
-            items: [...watchRows(presenter, match, t), commsRow(session, t), { label: t('mp.map.title'), select: () => presenter.setPanel(MATCH_PANEL.MAP) }],
+            items: [...replayRows, ...watchRows(presenter, match, t), commsRow(session, t), { label: t('mp.map.title'), select: () => presenter.setPanel(MATCH_PANEL.MAP) }],
             tone: 'failure',
         };
     }
@@ -522,7 +527,7 @@ function respawn(session, presenter, match, t) {
             select: () => presenter.respawnAt(planetId),
         };
     });
-    items.push(...watchRows(presenter, match, t), commsRow(session, t), {
+    items.push(...replayRows, ...watchRows(presenter, match, t), commsRow(session, t), {
         label: t('mp.vr.gear'),
         value: you.picks > 0 ? t('mp.equipment.picks', { count: you.picks }) : carriedLine(you, t),
         select: () => presenter.setPanel(MATCH_PANEL.EQUIPMENT),

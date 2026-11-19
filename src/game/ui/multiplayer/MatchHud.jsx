@@ -12,8 +12,8 @@ import { TalkButton } from './VoicePanel.jsx';
  * The battle royale's part of the in-flight HUD: which side the pilot is on, where they
  * are and how long that will last, the jump drive, what they carry and have to spend, the
  * station's dock when the ship is in it, the comrades, where to come back after being shot
- * down and whom to watch meanwhile - and the buttons for the map, the refit window,
- * reinforcements, docking and the equipment (keys G, U, B, E and I), and for talking to the
+ * down, the replay of how that came about and whom to watch meanwhile - and the buttons for the map, the refit window,
+ * reinforcements, docking, the equipment and the replay (keys G, U, B, E, I and K), and for talking to the
  * other players, in writing (Enter; the window itself is ChatPanel.jsx) and aloud (kept
  * down; VoicePanel.jsx).
  *
@@ -75,16 +75,18 @@ export function GearStrip() {
 
 /**
  * Whose instruments the ship panels show while the player watches somebody fly (`pilotId`, the
- * HUD's `watching`): their name in their side's colour, and their ship.
+ * HUD's `watching`): their name in their side's colour, and their ship. In the replay of the
+ * player's own last flight they are their own, as they read then, and it says that instead.
  */
 export function WatchTag({ pilotId }) {
     const match = useGameStore((state) => state.match);
+    const replaying = useGameStore((state) => Boolean(state.matchReplay?.playing));
     const t = useT();
     const pilot = match?.players.find((player) => player.id === pilotId);
     if (!pilot) return null;
     return (
-        <div className="eod-watch-tag">
-            <span className="eod-meter-label">{t('mp.watch.label')}</span>
+        <div className={`eod-watch-tag ${replaying ? 'eod-watch-tag--replay' : ''}`}>
+            <span className="eod-meter-label">{t(replaying ? 'mp.replay.title' : 'mp.watch.label')}</span>
             <strong className={`eod-side--${pilot.faction}`}>{pilot.name}</strong>
             <span>{t(`ship.${pilot.classId}`)}</span>
         </div>
@@ -280,19 +282,26 @@ export function MatchAlerts() {
  * side holds - the first one (key E) is where they are sent if they let the clock run out.
  * During the wait the buttons are there but not yet live, so the choice can be made ahead. A
  * station another side is docked at, taking it, is shown greyed out until that is settled.
- * Once the pilot's side is out, it says so instead. Either way, under it: whom they watch fly.
+ * Once the pilot's side is out, it says so instead. Either way, under it: a button (key K)
+ * that shows the end of their flight again, and whom they watch fly.
+ *
+ * While that replay is on screen all of this makes way for one short bar (ReplayBar), so the
+ * picture can be seen: the wait and the clock to choose run on, and the bar still says how they stand.
  */
 export function RespawnPrompt({ session }) {
     const match = useGameStore((state) => state.match);
+    const replay = useGameStore((state) => state.matchReplay);
     const t = useT();
     const you = match?.you;
     const presenter = session.match?.presenter;
     if (!you || you.alive || !presenter || (!you.respawn && !you.out)) return null;
     if (you.out) {
+        if (replay?.playing) return <ReplayBar replay={replay} status={t('mp.out.title')} presenter={presenter} />;
         return (
             <div className="eod-panel eod-match-respawn">
                 <strong>{t('mp.out.title')}</strong>
                 <p>{t('mp.out.text')}</p>
+                <ReplayButton replay={replay} presenter={presenter} />
                 <WatchBar match={match} presenter={presenter} />
             </div>
         );
@@ -304,6 +313,7 @@ export function RespawnPrompt({ session }) {
     const headline = !ready ? t('mp.respawn.waiting', { seconds: respawn.wait })
         : none ? t('mp.respawn.noStation')
             : !open ? t(respawnBlockedKey(respawn)) : t('mp.respawn.choose', { seconds: respawn.choose ?? 0 });
+    if (replay?.playing) return <ReplayBar replay={replay} status={headline} ready={ready && open} presenter={presenter} />;
     const statusOf = (planetId) => match.planets.find((planet) => planet.id === planetId)?.status ?? PLANET_STATUS.SAFE;
     return (
         <div className={`eod-panel eod-match-respawn ${ready && open ? 'eod-match-respawn--ready' : ''}`}>
@@ -342,7 +352,44 @@ export function RespawnPrompt({ session }) {
                     ))}
                 </div>
             )}
+            <ReplayButton replay={replay} presenter={presenter} />
             <WatchBar match={match} presenter={presenter} />
+        </div>
+    );
+}
+
+/** Shot down, and the end of the flight is there to be seen again (the store's `matchReplay`): the button that shows it (key K). */
+function ReplayButton({ replay, presenter }) {
+    const t = useT();
+    if (!replay) return null;
+    return (
+        <button type="button" className="eod-match-button eod-match-replay-button" onClick={() => presenter.startReplay()}>
+            <span>▶ {t('mp.replay.watch')}</span>
+            <small>{t('mp.replay.length', { seconds: replay.seconds })}</small>
+            <kbd>{t('mp.replay.key')}</kbd>
+        </button>
+    );
+}
+
+/**
+ * The replay is on screen: that it is one, how much of it is left (in seconds, and as a line
+ * that runs out), the button that ends it (key K) - and, since the match has not stopped for
+ * it, how the pilot's comeback stands (`status`; `ready`: a station can be chosen now).
+ */
+function ReplayBar({ replay, status, ready = false, presenter }) {
+    const t = useT();
+    return (
+        <div className="eod-panel eod-match-replay">
+            <div className="eod-match-replay-head">
+                <strong>{t('mp.replay.title')}</strong>
+                <span>{t('mp.replay.left', { seconds: replay.left })}</span>
+                <button type="button" className="eod-match-button" onClick={() => presenter.stopReplay()}>
+                    {t('mp.replay.stop')}<kbd>{t('mp.replay.key')}</kbd>
+                </button>
+            </div>
+            {/* (Keyed by the showing: a second one starts the line again.) */}
+            <div className="eod-match-replay-track"><i key={replay.run} style={{ animationDuration: `${replay.seconds}s` }} /></div>
+            <span className={`eod-match-replay-status ${ready ? 'eod-match-replay-status--ready' : ''}`}>{status}</span>
         </div>
     );
 }

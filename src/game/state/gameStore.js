@@ -54,6 +54,12 @@ export const useGameStore = create(() => ({
     /** VR: a pilot who is down has put their menu away to watch somebody fly (modes/battleRoyale/BattleRoyalePresenter.js setWatchView). */
     matchWatchView: false,
     /**
+     * The replay of the last seconds of the player's flight, for one who has been shot down (BattleRoyalePresenter
+     * `publishReplay`): null while there is none; `{ playing: false, seconds }` while it can be asked for; while it
+     * is on screen `{ playing: true, run, seconds, left, foe }`.
+     */
+    matchReplay: null,
+    /**
      * The story a match is telling before anybody is in the system ({ act, line, sides, skipped }: the act
      * on its stage, the line of the story that is up, whether the sides are shown yet, and whether this
      * player has asked to skip it - modes/battleRoyale/introStage.js), or null.

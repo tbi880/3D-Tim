@@ -105,11 +105,35 @@ export function describeProjectile({ ship, weapon, kind, projectile }) {
     };
 }
 
+const WEAPON_IDS = new Map(Object.entries(WEAPONS).map(([id, def]) => [def, id]));
+
+/**
+ * A copy of a shot (`spawnReplicaProjectile`) as it flies on a client now, described so that
+ * it can be put back later where it is: the flight tape's (FlightTape.js). The ids are the host's.
+ * @param {Projectile} projectile
+ * @param {number} id
+ * @param {number} ownerId
+ * @param {number | null} targetId
+ */
+export function describeReplicaProjectile(projectile, id, ownerId, targetId) {
+    return {
+        id,
+        kind: projectile.kind,
+        weaponId: WEAPON_IDS.get(projectile.def) ?? null,
+        ownerId,
+        position: roundVector(projectile.position),
+        velocity: roundVector(projectile.velocity),
+        life: round(projectile.life),
+        targetId,
+    };
+}
+
 /**
  * Puts a copy of a shot into the world. It only flies and looks the part: on a client shots
- * hit nothing, the host says when each one is gone.
+ * hit nothing, the host says when each one is gone. `inFlight`: it was fired a while ago and
+ * is put back where it had got to (a replay starting), so nothing is seen or heard to fire.
  */
-export function spawnReplicaProjectile(world, description, index) {
+export function spawnReplicaProjectile(world, description, index, { inFlight = false } = {}) {
     const owner = index.ships.get(description?.ownerId);
     const def = WEAPONS[description?.weaponId];
     if (!owner || !def || index.projectiles.has(description.id)) return null;
@@ -124,6 +148,7 @@ export function spawnReplicaProjectile(world, description, index) {
     projectile.target = description.targetId != null ? index.ships.get(description.targetId) ?? null : null;
     world.projectiles.push(projectile);
     index.projectiles.set(description.id, projectile);
+    if (inFlight) return projectile;
     const weapon = owner.weapons.find((state) => state.id === description.weaponId) ?? { id: description.weaponId, def };
     world.events.emit(GAME_EVENTS.WEAPON_FIRED, { ship: owner, weapon, kind: description.kind, projectile });
     return projectile;

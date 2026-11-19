@@ -125,6 +125,33 @@ Remote ships are drawn a moment (45 ms) behind the newest snapshot, blended betw
 the same flight model the server uses and corrected when the server's answer arrives
 (`match/ShipPredictor.js`). Tuning: `netConfig.js`.
 
+### The death replay
+
+Nothing travels for it. While a pilot has a ship their own device keeps the last ten seconds
+of what the host told it anyway (`match/FlightTape.js`): the snapshot packets as they came,
+the batch entries that change the picture of the place (ships arriving and lost, hits, shots,
+abilities...), and twice a second a "keyframe" - the place as the device shows it, described
+the way a welcome describes it, with the host's ids (`ClientMatch.describePlace`). The tape
+starts with the ship, is wiped when the place is left (a welcome), and when the ship is
+destroyed runs on for two and a half seconds - the blast - and then stands still until the
+pilot has a ship again. It costs a few hundred kilobytes and one small description of the
+place twice a second.
+
+`ClientMatch.beginReplay()` builds the place from the tape's first keyframe and plays the
+rest through the same code that showed it the first time - `applyEvent`, `SnapshotTimeline`
+- at the pace it came, so it is the same picture again; the pilot's ship is a copy like the
+others (`world.spectating` follows it, `world.spectatingFoe` is the ship that destroys it).
+Meanwhile the match goes on: its state, its cues, the message feed and the talk are heard as
+ever, the device keeps sending its idle input and its pings, and the host knows nothing of
+it. What happens in the place itself is not kept while the tape plays, so when it is over
+(`endReplay`: it ran out, the pilot ended it, or a snapshot shows the host flying a ship for
+them again) the device asks for the place as it is now - one more `hello`, answered by a
+welcome like any. A welcome that puts the pilot in a ship elsewhere ends the replay by
+itself; so does a new host, and the match being decided. What the mode shows of it - the
+button, the bar, the planet's fall as far along as it was - is its presenter's
+(`modes/battleRoyale/BattleRoyalePresenter.js` `startReplay`, `publishReplay`). Tests:
+`deathReplay.test.js`.
+
 ### The message feed
 
 Short lines every device shows at the side of the screen for a few seconds: who shot whom

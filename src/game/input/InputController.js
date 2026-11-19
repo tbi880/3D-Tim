@@ -65,6 +65,7 @@ const ACTION_KEYS = Object.freeze({
     KeyB: 'match:summon',
     KeyE: 'match:dock',
     KeyI: 'match:equipment',
+    KeyK: 'match:replay',
 });
 
 /** Kept down to speak aloud to the other players of a match: the channel each key speaks on (net/match/chat.js). */

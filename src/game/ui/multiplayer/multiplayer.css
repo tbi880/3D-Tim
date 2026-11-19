@@ -162,6 +162,26 @@
 .eod-match-watch strong { min-width: 90px; font-size: 12px !important; letter-spacing: 0.04em !important; color: var(--eod-cyan) !important; text-transform: none !important; }
 .eod-match-watch .eod-match-button { flex: none; padding: 4px 8px; }
 .eod-match-watch kbd { margin-left: 5px; }
+/* Shot down: the button that shows the end of the flight again, a slim line between the stations and whom to watch. */
+.eod-match-replay-button { display: flex; flex: none; align-items: baseline; justify-content: center; gap: 8px; width: 100%; padding: 5px 10px; border-color: rgba(255, 110, 110, 0.7); color: #ffc9c2; }
+.eod-match-replay-button:not(:disabled):hover { border-color: #ff8a8a; color: #fff; }
+.eod-match-replay-button small { font-size: 10px; letter-spacing: 0.06em; color: rgba(255, 222, 200, 0.75); }
+/* The replay on screen: one short bar where the choice of a station was - what it is, what is left of it, the way out, and how the comeback stands. */
+.eod-match-replay { display: flex; flex-direction: column; gap: 5px; width: min(440px, 100%); padding: 7px 12px; pointer-events: auto; border-color: rgba(255, 110, 110, 0.7); background: rgba(34, 4, 8, 0.6); }
+.eod-match-replay-head { display: flex; align-items: center; gap: 10px; }
+.eod-match-replay-head strong { font-size: 12px; letter-spacing: 0.18em; color: #ff8a8a; white-space: nowrap; }
+.eod-match-replay-head strong::before { content: '●'; margin-right: 8px; color: #ff4b4b; animation: eod-blink 1.2s steps(2) infinite; }
+.eod-match-replay-head span { font-size: 11px; color: rgba(255, 222, 200, 0.85); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.eod-match-replay-head .eod-match-button { flex: none; margin-left: auto; padding: 4px 9px; }
+.eod-match-replay-head kbd { margin-left: 6px; }
+.eod-match-replay-track { height: 3px; background: rgba(255, 150, 140, 0.22); }
+.eod-match-replay-track i { display: block; height: 100%; background: #ff8a8a; transform-origin: left center; animation: eod-replay-run 10s linear forwards; }
+@keyframes eod-replay-run { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.eod-match-replay-status { font-size: 11px; text-align: center; color: rgba(225, 240, 255, 0.8); }
+.eod-match-replay-status--ready { color: var(--eod-amber); }
+.eod-watch-tag--replay .eod-meter-label { color: #ff8a8a; }
+/* In the replay the target panel is about the ship that destroys the player's. */
+.eod-target--foe .eod-meter-label { color: #ff8a8a; }
 /* The comrades: name, where (or how long until they are back), and shield over hull. */
 .eod-match-team { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px; pointer-events: auto; }
 .eod-match-mate { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; padding: 3px 6px; font: inherit; font-size: 12px; text-align: left; color: inherit; background: rgba(10, 30, 50, 0.45); border: 1px solid transparent; }
@@ -298,6 +318,14 @@
 .eod-hud--touch .eod-match-watch strong { min-width: 60px; font-size: 10px !important; }
 .eod-hud--touch .eod-match-watch .eod-match-button { flex: none; padding: 5px 9px; }
 .eod-hud--touch .eod-match-watch kbd { display: none; }
+.eod-hud--touch .eod-match-replay-button { flex: none; padding: 6px 8px; }
+.eod-hud--touch .eod-match-replay-button small { font-size: 8px; }
+.eod-hud--touch .eod-match-replay { width: 100%; gap: 3px; padding: 4px 8px; }
+.eod-hud--touch .eod-match-replay-head { gap: 6px; }
+.eod-hud--touch .eod-match-replay-head strong { font-size: 9px; letter-spacing: 0.12em; }
+.eod-hud--touch .eod-match-replay-head span { font-size: 9px; }
+.eod-hud--touch .eod-match-replay-head .eod-match-button { flex: none; padding: 5px 10px; }
+.eod-hud--touch .eod-match-replay-status { font-size: 9px; }
 /* A narrow phone: no ping in the strip, so the side and the planet share its first line. */
 @media (max-width: 700px) { .eod-hud--touch .eod-match-status--strip .eod-match-ping { display: none; } }
 /* A narrow desktop window: the choice of where to come back in the narrower top-centre column (hud.css). */

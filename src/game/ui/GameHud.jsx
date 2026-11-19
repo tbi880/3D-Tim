@@ -240,12 +240,14 @@ function WeaponsPanel({ ability }) {
     );
 }
 
+/** (In a match's replay of the player's last flight the target shown is the ship that destroys theirs, and the panel says so.) */
 function TargetPanel() {
     const target = useGameStore((state) => state.target);
+    const foe = useGameStore((state) => Boolean(state.matchReplay?.playing && state.matchReplay.foe));
     const t = useT();
     return (
-        <div className={`eod-panel eod-target eod-target--${target?.faction ?? 'none'}`}>
-            <span className="eod-meter-label">{t('hud.target')}</span>
+        <div className={`eod-panel eod-target eod-target--${target?.faction ?? 'none'} ${foe && target ? 'eod-target--foe' : ''}`}>
+            <span className="eod-meter-label">{t(foe && target ? 'mp.replay.foe' : 'hud.target')}</span>
             {target ? (
                 <>
                     <span className="eod-target-name">{shipTitle(t, target)}</span>
@@ -373,9 +375,12 @@ function PlaybackTag() {
     );
 }
 
-/** ...and the picture is framed as a recording's: brackets in its corners and the lines of a screen across it (hud.css). */
+/**
+ * ...and the picture is framed as a recording's: brackets in its corners and the lines of a screen across it (hud.css).
+ * So is a match's replay of the player's last flight (the store's `matchReplay`; what says so there is ui/multiplayer/MatchHud.jsx).
+ */
 function PlaybackFrame() {
-    const playback = useGameStore((state) => state.playback);
+    const playback = useGameStore((state) => Boolean(state.playback) || Boolean(state.matchReplay?.playing));
     return playback ? <div className="eod-playback-frame" /> : null;
 }
 

@@ -424,8 +424,18 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         // Over it, while anybody speaks aloud: who (and the pilot themself, while they hold the key).
         const voiceHeight = drawVoiceStrip(ctx, state.voice, t, { players: state.match.players, side: you.faction, muted: state.chat.muted, font: FONT });
         drawMessageFeed(ctx, state.feed, t, feedTime, { font: FONT, top: FEED_TOP + voiceHeight });
-        // Watching somebody fly with the menu put away: whom (and their ship), how the comeback stands, and B for the menu.
-        if (!you.alive && you.watching && state.matchWatchView) {
+        // The replay of the pilot's own last flight (the menu is away for it): that it is one and what is left of it,
+        // how the comeback stands meanwhile, and A to end it.
+        if (!you.alive && state.matchReplay?.playing) {
+            const comeback = you.out ? t('mp.out.title')
+                : you.respawn?.wait > 0 ? t('mp.respawn.waiting', { seconds: you.respawn.wait })
+                    : you.respawn?.stations.length ? t('mp.respawn.choose', { seconds: you.respawn.choose ?? 0 }) : t('mp.respawn.noStation');
+            ctx.textAlign = 'center';
+            ctx.font = `700 13px ${FONT}`;
+            drawShadowedText(ctx, `● ${t('mp.replay.title')}  ${t('mp.replay.left', { seconds: state.matchReplay.left })}`, centre, height / 2 + 26, '#ff8a8a');
+            ctx.font = `600 11px ${FONT}`;
+            drawShadowedText(ctx, `${comeback} · ${t('mp.replay.vrHint')}`, centre, height / 2 + 41, '#ffb648');
+        } else if (!you.alive && you.watching && state.matchWatchView) {
             const player = state.match.players.find((entry) => entry.id === you.watching);
             const name = player ? `${player.name} · ${t(`ship.${player.classId}`)}` : '';
             const comeback = you.out ? t('mp.out.title')

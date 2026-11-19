@@ -60,6 +60,13 @@ export class World {
          * @type {Ship | null}
          */
         this.spectating = null;
+        /**
+         * Multiplayer, in the replay of the pilot's last flight (net/match/ClientMatch.js `beginReplay`):
+         * the ship that destroys the one being followed, while both fly - the view is turned so
+         * that it is in the picture (scene/PlayerCamera.jsx) - or null.
+         * @type {Ship | null}
+         */
+        this.spectatingFoe = null;
         this.playerControls = IDLE_CONTROLS;
         /** True while the story has the helm (warp jumps, cut-scenes). */
         this.controlsLocked = false;
@@ -145,6 +152,7 @@ export class World {
         this.obstacles = [];
         this.player = null;
         this.spectating = null;
+        this.spectatingFoe = null;
         this.controlsLocked = false;
         this.warpFactor = 0;
         this.screenFade = 0;

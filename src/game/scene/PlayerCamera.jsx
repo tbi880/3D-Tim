@@ -45,6 +45,12 @@ const CHASE_LOOK_AHEAD = 140;
 const CHASE_ROTATION_FOLLOW = 4.5;
 /** A jump this large in one frame (warp, reload) snaps the chase camera instead of easing it. */
 const TELEPORT_DISTANCE = 600;
+/**
+ * The replay of a lost flight (`world.spectatingFoe`): the camera comes round, this quickly (1/s),
+ * to look past the ship at the one that destroys it, from this much further back than the chase view.
+ */
+const FOE_ROTATION_FOLLOW = 2.2;
+const FOE_PULL_BACK = 1.45;
 
 const scratchOffset = new THREE.Vector3();
 const scratchTarget = new THREE.Vector3();
@@ -52,6 +58,7 @@ const scratchUp = new THREE.Vector3();
 const scratchMatrix = new THREE.Matrix4();
 const scratchScale = new THREE.Vector3();
 const scratchRig = new THREE.Quaternion();
+const scratchFacing = new THREE.Quaternion();
 
 /**
  * The player's camera, with two views switched by `settings.cameraMode`:
@@ -69,6 +76,10 @@ const scratchRig = new THREE.Quaternion();
  * A player whose ship is lost in a match may watch a comrade fly (`world.spectating`): the
  * camera then follows that ship, always in the chase view (there is no cockpit of theirs to
  * sit in), and nothing of theirs shakes it - in a headset, rigidly behind it like the chase seat.
+ * The same view shows the replay of the player's own last flight (ClientMatch `beginReplay`);
+ * there, on a flat screen, the camera does not sit behind the ship but comes round to look
+ * past it at the ship that destroys it (`world.spectatingFoe`), so both are in the picture.
+ * Once the ship is gone the camera stays where it was, on the blast.
  */
 export default function PlayerCamera({ session, children }) {
     const cameraRef = useRef(null);
@@ -146,10 +157,12 @@ export default function PlayerCamera({ session, children }) {
         } else {
             // The rig's orientation trails the ship's, so the ship visibly banks and swings.
             const teleported = rig.lastPosition.distanceTo(player.position) > TELEPORT_DISTANCE;
-            if (!rig.ready || teleported) rig.orientation.copy(player.quaternion);
-            else rig.orientation.slerp(player.quaternion, 1 - Math.exp(-CHASE_ROTATION_FOLLOW * dt));
+            const foe = watching && world.spectatingFoe?.alive ? world.spectatingFoe : null;
+            const facing = foe ? facingFoe(player, foe, rig.ready && !teleported ? rig.orientation : player.quaternion) : player.quaternion;
+            if (!rig.ready || teleported) rig.orientation.copy(facing);
+            else rig.orientation.slerp(facing, 1 - Math.exp(-(foe ? FOE_ROTATION_FOLLOW : CHASE_ROTATION_FOLLOW) * dt));
             rig.ready = true;
-            const pullBack = 1 + Math.min(1.2, player.speed / player.cls.maxSpeed) * 0.22;
+            const pullBack = (1 + Math.min(1.2, player.speed / player.cls.maxSpeed) * 0.22) * (foe ? FOE_PULL_BACK : 1);
             // Big hulls (the Bulwark) get a camera a little further back, clear of their exhaust.
             const hullScale = Math.max(1, player.cls.radius / 15);
             scratchOffset.copy(CHASE_OFFSET).multiplyScalar(pullBack * hullScale).applyQuaternion(rig.orientation);
@@ -189,6 +202,20 @@ export default function PlayerCamera({ session, children }) {
             <WarpTunnel session={session} />
         </PerspectiveCamera>
     );
+}
+
+/**
+ * Where the chase rig should face to look from `ship` towards `foe`: the foe dead ahead, and
+ * "up" kept as near as can be to what it is now (`current`, the rig's orientation), so the
+ * picture comes round without rolling. Returns a scratch quaternion.
+ */
+function facingFoe(ship, foe, current) {
+    scratchTarget.subVectors(foe.position, ship.position);
+    if (scratchTarget.lengthSq() < 1) return current;
+    scratchUp.set(0, 1, 0).applyQuaternion(current);
+    // (Straight above or below: any "up" across the line of sight will do.)
+    if (Math.abs(scratchUp.dot(scratchTarget.normalize())) > 0.98) scratchUp.set(1, 0, 0).applyQuaternion(current);
+    return scratchFacing.setFromRotationMatrix(scratchMatrix.lookAt(ship.position, foe.position, scratchUp));
 }
 
 /**
