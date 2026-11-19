@@ -1,6 +1,7 @@
 import { Quaternion, Vector3, Euler } from 'three';
 import { PLAYER, POWER_MODES, WORLD } from '../../config/gameConfig.js';
 import { approach, clamp, forwardOf } from '../math.js';
+import { tidalHandling } from './tidalStress.js';
 
 const scratchEuler = new Euler();
 const scratchDelta = new Quaternion();
@@ -38,6 +39,7 @@ function applyBoundaryAssist(ship, turn) {
 }
 
 const turnCommand = { yaw: 0, pitch: 0 };
+const scratchTide = { helm: 1, quickness: 1, pitch: 0, yaw: 0, roll: 0 };
 
 /**
  * Arcade flight model for the player's ship.
@@ -58,11 +60,15 @@ export function updatePlayerFlight(world, ship, controls, dt) {
 
     // The chosen ship bends the baseline handling (see `handling` in config/shipClasses.js).
     const handling = { ...DEFAULT_HANDLING, ...ship.cls.handling };
-    const response = 1 - Math.exp(-PLAYER.turnResponse * dt);
+    // In a black hole's pull the helm has less and less to give, answers later, and at last
+    // the hull turns over by itself whatever the helm says (tidalStress.js).
+    const tide = tidalHandling(ship, scratchTide);
+    const turn = handling.turn * tide.helm;
+    const response = 1 - Math.exp(-PLAYER.turnResponse * tide.quickness * dt);
     const angular = ship.angularVelocity;
-    angular.x += (turnCommand.pitch * PLAYER.pitchRate * handling.turn - angular.x) * response;
-    angular.y += (-turnCommand.yaw * PLAYER.yawRate * handling.turn - angular.y) * response;
-    angular.z += (-controls.roll * PLAYER.rollRate * handling.turn - angular.z) * response;
+    angular.x += (turnCommand.pitch * PLAYER.pitchRate * turn + tide.pitch - angular.x) * response;
+    angular.y += (-turnCommand.yaw * PLAYER.yawRate * turn + tide.yaw - angular.y) * response;
+    angular.z += (-controls.roll * PLAYER.rollRate * turn + tide.roll - angular.z) * response;
 
     scratchEuler.set(angular.x * dt, angular.y * dt, angular.z * dt, 'YXZ');
     ship.quaternion.multiply(scratchDelta.setFromEuler(scratchEuler)).normalize();

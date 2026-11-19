@@ -25,8 +25,12 @@ export const NET = Object.freeze({
      *    (modes/battleRoyale/events.js; `events` of the match state, BR_EVENT.FLARE_*, DROP_*): an
      *    older device would fly through a flare it is never told of and lock what its host says it
      *    cannot see, and an older host's checkpoint has no timetable for them.
+     * 11: a black hole's pull takes a pilot's helm and tumbles the hull as it goes
+     *    (core/systems/tidalStress.js). Nothing new is sent, but the host and the device that
+     *    flies its own ship ahead of it must fly it by the same rules, or the ship is pulled
+     *    back at every word from the host.
      */
-    protocolVersion: 10,
+    protocolVersion: 11,
 
     /** World snapshots the host sends each client per second. */
     snapshotHz: 30,

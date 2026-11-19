@@ -756,6 +756,7 @@ export class BattleRoyalePresenter {
             this.followGate();
             this.followWatched();
             this.followFall(dt);
+            this.pullOwnShip();
         }
         const { warp } = this;
         const world = this.session?.world;
@@ -805,6 +806,19 @@ export class BattleRoyalePresenter {
             if (ship.alive && !ship.arriving && !ship.parent && ship.boundingRadius >= FIRE_HULL && !ship.cls.portal && Math.random() * ++hulls < 1) burning = ship;
         }
         if (burning && dt > 0 && Math.random() < FIRES_PER_SECOND * strain * dt) this.lightFire(burning);
+    }
+
+    /**
+     * The pilot's own ship is flown on this device ahead of the host (net/match/ShipPredictor.js):
+     * by the same pull the host flies it by (BattleRoyaleMode.updateCollapse), so its helm fails
+     * and it tumbles here as it does there (core/systems/tidalStress.js). None behind a gravity shield.
+     */
+    pullOwnShip() {
+        const own = this.session.world.player;
+        if (!own) return;
+        const shielded = this.client?.state?.you?.shielded;
+        const pulled = this.fall.phase !== FALL_PHASE.SAFE && own.alive && !own.arriving && !shielded?.includes(own.pilotId);
+        own.tidePull = pulled ? this.fall.strain : 0;
     }
 
     /** A fire breaks out somewhere on a hull that the black hole is pulling apart. Only a picture, and a sound. */

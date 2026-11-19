@@ -20,7 +20,7 @@ import { Hangar, berthCarrier, restoreHangars } from './carriers.js';
 import { CollapseClock, PLANET_STATUS } from './collapse.js';
 import { EQUIPMENT, Inventory } from './equipment.js';
 import { EventDirector, dropPoint, fairestOrbits } from './events.js';
-import { dragOf, holeDirection } from './planetFall.js';
+import { dragOf, fallMoment, holeDirection } from './planetFall.js';
 import { callReinforcements, planGarrisons, stationGarrison } from './garrisons.js';
 import { StarMap } from './starMap.js';
 import { Squad, restoreSquads, squadIdOf, squadTag } from './squads.js';
@@ -28,6 +28,7 @@ import { GATE_TAG, buildGate, buildStation, findStation, ghostStation, stationPo
 import { WarCouncil, shipStrength } from './strategy.js';
 
 const scratchOffset = new Vector3();
+const scratchFall = {};
 /** What the match's seed is turned by for the run of chances arrivals are drawn from (`arrivalRng`). */
 const ARRIVAL_SEED = 0x51ed270b;
 /** Metres nearer to a spot ships have just arrived at that a hostile hull may have come before the next ship stops following them there. */
@@ -560,9 +561,14 @@ export class BattleRoyaleMode {
         // The black hole's pull is the same for everybody, whoever holds the station: a share of the whole ship every second.
         const share = status === PLANET_STATUS.COLLAPSING ? BATTLE_ROYALE.collapse.collapsingDrain : 1 / BATTLE_ROYALE.collapse.swallowedSeconds;
         const { world } = place.zone;
+        // How hard it pulls: as every device shows it (planetFall.js), so a pilot's own device flies their ship as this one does.
+        const { strain } = fallMoment(this.clock.time, this.clock.timetableOf(place.orbit), BATTLE_ROYALE.collapse.show, scratchFall);
         if (status === PLANET_STATUS.SWALLOWED) this.dragFleets(place, dt);
         for (const ship of world.ships) {
+            if (ship.isPlayer) ship.tidePull = 0;
             if (!ship.alive || ship.arriving || isScenery(ship) || this.gravityShieldHolds(ship)) continue;
+            // A pilot's ship is not dragged: its helm fails and it tumbles, the more the less hull it has left (core/systems/tidalStress.js).
+            if (ship.isPlayer) ship.tidePull = strain;
             drainShip(world, ship, share * (ship.maxHull + ship.maxShield) * dt);
         }
     }
