@@ -9,7 +9,7 @@ from Captain Tim's flagship. The story runs as one continuous campaign with fift
 
 | Chapter | Sector | What happens |
 | --- | --- | --- |
-| Prologue · The Signal | The Collapse (black hole) | Helm and weapons check, scavenger drones, Tim's log buoy |
+| Prologue · The Signal | The Collapse (black hole) | Helm and weapons check, scavenger drones, Tim's log buoy and the flight log in its black box: the fall of Helion, flown from a lost pilot's seat |
 | 1 · Interdiction | The Veil belt (asteroids) | Pulled out of warp; destroy the Umbra warden; first live contact with Tim |
 | 2 · The Graveyard | The Graveyard (wrecked picket line) | Scan transponders, survive an ambush, keep the frigate Harrier alive while her reactor restarts |
 | 3 · The Forge | The Forge (Umbra shipyard) | Cut the captured Osprey out of the slipway, blow the reactors, get clear |
@@ -428,6 +428,19 @@ what completes them, which HUD element is lit up), their words are `tutorial.<st
 It is the `tutorial` setting: on for a new pilot, switched off by the last step or by Skip,
 and back on from the settings menu. To teach a new control, add a step to `TUTORIAL_STEPS`
 and `TUTORIAL_ORDER`, its texts, and its id to a `tutorial(...)` beat in `story/chapters/prologue.js`.
+
+**The black box's flight log** – at the buoy the prologue plays `flightLog()`
+(`story/flightLog.js`, tuned in `config/flightLog.js`): the last flight of a Federation pilot,
+with the player at that pilot's helm from the first second to the last. It is a battle royale
+pilot's end at a planet the black hole takes (`modes/battleRoyale/planetFall.js` is its
+choreography, on a clock of the log's own): under a gravity shield the planet, its station and
+the ships left there go in; the shield gives out; the pull takes the helm, cracks the canopy,
+fails the instruments (`config/tidalStress.js`) and at last the hull. The beat borrows the one
+World: the present is put away (`World.serialize`), the place of the log is built in the
+sector `helionFall`, and afterwards the present is rebuilt as it was left, with the campaign's
+dice untouched. While it plays the session is in `playback` (`GameSession.beginPlayback`):
+the loss of the ship is not the player's (no game over, no kills, no time on the score clock),
+the view is the cockpit's on a desktop and in a headset, and the HUD says it is a recording.
 
 ## Testing
 

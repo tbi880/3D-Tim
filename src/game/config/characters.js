@@ -9,4 +9,6 @@ export const CHARACTERS = Object.freeze({
     sato: { id: 'sato', color: '#c8b6ff', portrait: { glyph: 'officer' } },
     okoro: { id: 'okoro', color: '#ffd98a', portrait: { glyph: 'officer' } },
     umbra: { id: 'umbra', color: '#ff4f8b', portrait: { glyph: 'unknown' }, glitch: true },
+    /** The Federation pilot whose flight log the prologue's black box holds (story/flightLog.js). */
+    lark: { id: 'lark', color: '#ffe3a8', portrait: { glyph: 'officer' } },
 });

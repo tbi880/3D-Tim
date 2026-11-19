@@ -29,6 +29,8 @@ export const useGameStore = create(() => ({
     refit: null,
     /** The tutorial card on screen ({ id, kind, state, index, total, platform, needsTarget }, state/Tutorial.js) or null. */
     tutorial: null,
+    /** The recording the story is playing back with the player at its helm (its id: GameSession `playback`), or null. */
+    playback: null,
 
     /** The multiplayer match on the HUD and the results screen (net/match/matchState.js), or null in single player. */
     match: null,

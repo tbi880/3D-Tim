@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createXRStore } from '@react-three/xr';
 import { useStore } from 'zustand';
 import { isHeadsetBrowser, noteVRSupported } from '../../utils/headsetBrowser.js';
+import { isTouchDevice } from '../input/device.js';
 import VRFlightStick from './VRFlightStick.jsx';
 import { vrPerformance } from './vrPerformance.js';
 import { createVRStarter } from './vrSession.js';
@@ -127,8 +128,13 @@ export const vr = {
     dynamicResolution: false,
 };
 
-/** The camera mode the scene should use right now. */
+/**
+ * The camera mode the scene should use right now. A recording the story plays back
+ * (GameSession `playback`) is seen from its pilot's seat, wherever there is a cabin to sit
+ * in: a phone outside VR has none (scene/Cockpit.jsx) and keeps its chase view.
+ */
 export function cameraModeOf(session) {
+    if (session.playback && (vr.active || !isTouchDevice())) return 'cockpit';
     return vr.active ? vr.view : session.settings.cameraMode;
 }
 

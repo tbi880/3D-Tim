@@ -357,6 +357,28 @@ function TitleCard() {
     );
 }
 
+/**
+ * The story is playing back a recording that the player flies (GameSession `playback`: the black
+ * box's flight log, story/flightLog.js): a tag at the top of the screen says so for as long as it lasts.
+ */
+function PlaybackTag() {
+    const playback = useGameStore((state) => state.playback);
+    const t = useT();
+    if (!playback) return null;
+    return (
+        <div className="eod-playback">
+            <strong>{t('hud.playback')}</strong>
+            <span>{t('hud.playback.note')}</span>
+        </div>
+    );
+}
+
+/** ...and the picture is framed as a recording's: brackets in its corners and the lines of a screen across it (hud.css). */
+function PlaybackFrame() {
+    const playback = useGameStore((state) => state.playback);
+    return playback ? <div className="eod-playback-frame" /> : null;
+}
+
 /** Hints about controls phones do not have. */
 const TOUCH_HIDDEN_HINTS = new Set(['hint.power']);
 
@@ -575,6 +597,7 @@ function TouchHud({ session, radarCanvasRef }) {
                 <TeamPanel session={session} onlyWhenDown />
             </div>
             <div className="eod-dock eod-dock--centre">
+                <PlaybackTag />
                 <FleetBars />
                 <MatchStatus session={session} buttons={false} />
                 <HintBar touch />
@@ -618,6 +641,7 @@ function DesktopHud({ session, radarCanvasRef }) {
                 <TeamPanel session={session} />
             </div>
             <div className="eod-dock eod-dock--centre">
+                <PlaybackTag />
                 <FleetBars />
                 <HintBar touch={false} />
                 <RespawnPrompt session={session} />
@@ -669,6 +693,7 @@ export default function GameHud({ session, markerCanvasRef, radarCanvasRef }) {
             <WarpFlash session={session} />
             <ScreenFade session={session} />
             <TideVeil session={session} />
+            {inFlight && <PlaybackFrame />}
             {inFlight && touch && <TouchHud session={session} radarCanvasRef={radarCanvasRef} />}
             {inFlight && !touch && <DesktopHud session={session} radarCanvasRef={radarCanvasRef} />}
         </div>

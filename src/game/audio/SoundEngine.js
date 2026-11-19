@@ -634,6 +634,18 @@ export class SoundEngine {
                 this.tone({ from: 210, to: 170, duration: 0.09, gain: 0.13, type: 'square' });
                 this.tone({ from: 170, to: 140, duration: 0.11, gain: 0.13, type: 'square', delay: 0.11 });
                 break;
+            // The black box's flight log (story/flightLog.js): a tape catching, static, and the picture is another's.
+            case 'logOpen':
+                this.noise({ duration: 1.3, frequency: 3200, gain: 0.26 });
+                this.tone({ from: 1500, to: 240, duration: 0.5, gain: 0.1, type: 'square', delay: 0.1 });
+                this.tone({ from: 180, to: 180, duration: 0.7, gain: 0.08, type: 'sine', delay: 0.6 });
+                break;
+            // ...and its end: the signal tearing off, then a carrier tone left on nothing.
+            case 'logLost':
+                this.noise({ duration: 0.4, frequency: 5200, gain: 0.4 });
+                this.noise({ duration: 2.6, frequency: 900, gain: 0.2, delay: 0.3 });
+                this.tone({ from: 1000, to: 1000, duration: 2.4, gain: 0.05, type: 'sine', delay: 2.6 });
+                break;
             case 'tutorialStep':
                 this.tone({ from: 740, to: 740, duration: 0.09, gain: 0.09, type: 'triangle' });
                 this.tone({ from: 1110, to: 1110, duration: 0.14, gain: 0.09, type: 'triangle', delay: 0.09 });

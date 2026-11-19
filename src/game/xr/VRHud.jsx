@@ -314,6 +314,13 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         }
     }
 
+    // A recording being played back with the player at its helm (GameSession `playback`): said above everything, all the while.
+    if (state.playback) {
+        ctx.textAlign = 'center';
+        ctx.font = `700 10px ${FONT}`;
+        drawShadowedText(ctx, `${Math.floor(now * 1.6) % 2 === 0 ? '●' : '○'} ${t('hud.playback')}`, centre, 16, '#ff8a8a');
+    }
+
     // Boss and escort bars, under the objective.
     let barY = 112;
     for (const [ship, tone] of [[state.boss, '#ff4b6e'], [state.escort, '#9dffb0']]) {

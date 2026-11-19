@@ -55,6 +55,25 @@ export const SECTORS = Object.freeze({
             clearings: [[0, -30, -1600, 280], [0, 0, 0, 300]],
         },
     },
+    // ---- The same place, before: the day the black hole took its last planet. Seen only in
+    // the flight log the prologue's buoy plays back (config/flightLog.js, story/flightLog.js).
+    // The sun stands where the black hole stands in the sky of `collapse` (the hole of the log
+    // grows where the sun was: modes/battleRoyale/planetFall.js `holeDirection`), and the
+    // planet - the nearest body: the one that breaks up and is drawn away - is beside it.
+    helionFall: {
+        id: 'helionFall',
+        nameKey: 'sector.helionFall',
+        playerStart: { position: [0, 0, 0], facing: [0, 0, -1] },
+        sky: { nebulaA: '#1b2a6b', nebulaB: '#7a2bd6', intensity: 0.5 },
+        light: { sunDirection: [-0.25, 0.14, -1], sunColor: '#ffd9c2', sunIntensity: 3.0, ambient: 0.22 },
+        backdrop: [
+            {
+                model: 'planets/mars-transformed.glb', modelSize: 5.5, direction: [0.72, -0.16, -1], radiusKm: 6_000, distanceKm: 16_000, brightness: 0.8, atmosphere: '#e0a47c',
+                rotation: [0.1, 1.3, 0.25],
+            },
+        ],
+        asteroids: null,
+    },
     veil: {
         id: 'veil',
         nameKey: 'sector.veil',

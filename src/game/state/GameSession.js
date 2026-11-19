@@ -157,6 +157,13 @@ export class GameSession {
         this.tutorial = new Tutorial(this);
         /** The damage a black hole's pull does to the pilot's own ship, as it is seen and heard (state/TidalDamage.js). */
         this.tidal = new TidalDamage(this.world.events);
+        /**
+         * The recording the story is playing back with the player at its helm (its id, config/flightLog.js
+         * `PLAYBACK`), or null. While one plays the ship being flown is not the player's own: losing it is
+         * how the recording ends, nothing in it scores, and it is seen from its pilot's seat (xr/vrState.js
+         * `cameraModeOf`). The store's `playback`.
+         */
+        this.playback = null;
 
         this.phase = PHASE.TITLE;
         this.stats = emptyStats();
@@ -190,6 +197,8 @@ export class GameSession {
 
     /** Counts a kill by the player and announces the points it was worth. */
     recordKill(ship) {
+        // (Nothing shot down in a recording is the player's kill.)
+        if (this.playback) return;
         this.stats.kills += 1;
         const points = killPoints(ship);
         if (points <= 0) return;
@@ -344,7 +353,8 @@ export class GameSession {
         this.toastTimer = 0;
         this.pendingRefit = null;
         this.tutorial.cancel();
-        this.ui.set({ refit: null, hint: null, titleCard: null, toast: null, gameOverReason: null, stats: null, finalScore: null });
+        this.playback = null;
+        this.ui.set({ refit: null, hint: null, titleCard: null, toast: null, gameOverReason: null, stats: null, finalScore: null, playback: null });
         this.showOnHud({ objective: null, progress: null, escort: null, boss: null, target: null });
     }
 
@@ -390,8 +400,8 @@ export class GameSession {
             return;
         }
         if (action === 'toggleView') {
-            // Phones stay in chase view (saveGame.js loadSettings).
-            if (isTouchDevice()) return;
+            // Phones stay in chase view (saveGame.js loadSettings); a recording is seen from its pilot's seat.
+            if (isTouchDevice() || this.playback) return;
             const next = (CAMERA_MODES.indexOf(this.settings.cameraMode) + 1) % CAMERA_MODES.length;
             this.updateSettings({ cameraMode: CAMERA_MODES[next] });
             if (this.phase === PHASE.PLAYING) this.tutorial.noteAction(action);
@@ -508,6 +518,21 @@ export class GameSession {
         return this.tutorial.begin(stepIds);
     }
 
+    /**
+     * The story starts playing back a recording that the player flies (story/flightLog.js): until
+     * `endPlayback` the ship in the world is the recording's, and its loss is not the player's.
+     * @param {string} id which recording (config/flightLog.js `PLAYBACK`)
+     */
+    beginPlayback(id) {
+        this.playback = id;
+        this.ui.set({ playback: id });
+    }
+
+    endPlayback() {
+        this.playback = null;
+        this.ui.set({ playback: null });
+    }
+
     /** A short notice that fades by itself (`params` fill the text's placeholders). */
     showToast(textKey, params = null) {
         this.toastTimer = TOAST_SECONDS;
@@ -614,7 +639,8 @@ export class GameSession {
         if (this.phase === PHASE.PLAYING) {
             this.director.update(dt);
             this.comms.update(dt);
-            this.stats.time += dt;
+            // (A recording played back is not time the player took: it does not count against the final score.)
+            if (!this.playback) this.stats.time += dt;
             this.checkFailure(dt);
         }
         this.updateWaypoint();
@@ -631,6 +657,8 @@ export class GameSession {
     }
 
     checkFailure(dt) {
+        // The ship lost in a recording was lost long ago: the story goes on from it (story/flightLog.js).
+        if (this.playback) return;
         if (!this.failureReason) {
             const escortTag = this.director.scene.escortTag;
             if (!this.world.player?.alive) this.failureReason = 'player';
