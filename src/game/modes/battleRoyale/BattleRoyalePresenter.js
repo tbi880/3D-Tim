@@ -13,7 +13,7 @@ import { PLANET_STATUS } from './collapse.js';
 import { isEquipment } from './equipment.js';
 import { GateCeremony } from './gateCeremony.js';
 import { IntroStage } from './introStage.js';
-import { FALL_PHASE, FallClock, dragOf, holeDirection } from './planetFall.js';
+import { FALL_PHASE, FallClock, blastHulls, dragOf, holeDirection } from './planetFall.js';
 import { STATION_TAG, buildGate, gatePose, stationPose } from './station.js';
 import { SystemFall } from './systemFall.js';
 
@@ -39,14 +39,6 @@ const SECTOR_OF = Object.freeze(Object.fromEntries(STAR_SYSTEM.planets.map((plan
 const PLANET_IN = Object.freeze(Object.fromEntries(STAR_SYSTEM.planets.map((planet) => [planet.sectorId, planet.id])));
 /** Nothing of a black hole to be seen (World `tide`). */
 const NO_TIDE = Object.freeze({ strain: 0, falling: 0, cracked: 0, broken: 0, ripped: 0, stream: 0, drained: 0, flash: 0 });
-/**
- * A place falling in comes apart as one watches: fires break out on the station and the big
- * hulls there, this many a second at full strain (none on a hull smaller than `FIRE_HULL`
- * metres), each a blast `FIRE_SIZE` of the hull's size.
- */
-const FIRES_PER_SECOND = 2.2;
-const FIRE_HULL = 60;
-const FIRE_SIZE = Object.freeze([0.03, 0.08]);
 
 /** Names as the player reads them (the ids come from the host: an unknown one is shown as it came). */
 export const planetName = (planetId) => t(`mp.planet.${String(planetId)}`);
@@ -864,8 +856,8 @@ export class BattleRoyalePresenter {
     /**
      * What the black hole is doing to the place the player is at (or watches a comrade at), as
      * the host's clock has it this frame (planetFall.js): the hole in the sky where the sun was,
-     * the planet drawn out towards it and torn away, hulls shaken - but not a pilot's whose
-     * gravity shield is on - and fires on the big ones. Whoever comes to the place late finds
+     * the planet drawn out towards it and torn away, small hulls shaken - but not a pilot's whose
+     * gravity shield is on - and explosions on the great ones. Whoever comes to the place late finds
      * the fall as far along as it is. The moment the planet is swallowed: a flash, and a sound.
      *
      * In the replay of the player's last flight it is the place that flight ended at, and the
@@ -894,14 +886,8 @@ export class BattleRoyalePresenter {
         this.fallPlace = here.id;
 
         const shielded = you?.shielded ?? [];
-        let burning = null;
-        let hulls = 0;
-        for (const ship of world.ships) {
-            ship.tideProof = ship.isPlayer && shielded.includes(ship.pilotId);
-            // One big hull, picked evenly among those there, has a fire break out on it.
-            if (ship.alive && !ship.arriving && !ship.parent && ship.boundingRadius >= FIRE_HULL && !ship.cls.portal && Math.random() * ++hulls < 1) burning = ship;
-        }
-        if (burning && dt > 0 && Math.random() < FIRES_PER_SECOND * strain * dt) this.lightFire(burning);
+        for (const ship of world.ships) ship.tideProof = ship.isPlayer && shielded.includes(ship.pilotId);
+        blastHulls(world, strain, dt);
     }
 
     /**
@@ -915,17 +901,6 @@ export class BattleRoyalePresenter {
         const shielded = this.client?.state?.you?.shielded;
         const pulled = this.fall.phase !== FALL_PHASE.SAFE && own.alive && !own.arriving && !shielded?.includes(own.pilotId);
         own.tidePull = pulled ? this.fall.strain : 0;
-    }
-
-    /** A fire breaks out somewhere on a hull that the black hole is pulling apart. Only a picture, and a sound. */
-    lightFire(ship) {
-        const reach = ship.halfExtents ?? scratchOffset.setScalar(ship.radius);
-        const position = new Vector3((Math.random() * 2 - 1) * reach.x, (Math.random() * 2 - 1) * reach.y, (Math.random() * 2 - 1) * reach.z)
-            .multiplyScalar(0.7).applyQuaternion(ship.quaternion).add(ship.position);
-        const [least, most] = FIRE_SIZE;
-        this.session.world.events.emit(GAME_EVENTS.EXPLOSION, {
-            position, size: ship.boundingRadius * (least + (most - least) * Math.random()), capital: false, color: '#ffb070',
-        });
     }
 
     /**

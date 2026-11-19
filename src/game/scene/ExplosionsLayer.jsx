@@ -3,8 +3,10 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { ABILITIES, ABILITY_PHASE, PASSIVES } from '../config/abilities.js';
 import { EFFECTS, FACTION } from '../config/gameConfig.js';
+import { TIDE_STRESS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { areHostile } from '../core/systems/damage.js';
+import { burnsInPull, burningPlaces } from '../core/systems/tidalStress.js';
 import { breakupPose, breakupSeconds } from './effects/breakup.js';
 import { DebrisSystem } from './effects/DebrisSystem.js';
 import { FireballSystem } from './effects/FireballSystem.js';
@@ -177,6 +179,9 @@ function Effects({ session, textures }) {
     /** Capital ships in the middle of breaking up, and the function (made in the effect below) that advances one. */
     const breakups = useRef([]);
     const advanceBreakUpRef = useRef(null);
+    /** The hulls burning in a black hole's pull: the places on each that burn, whose turn it is, and seconds to the next flame. */
+    const hullFires = useRef({ places: new WeakMap(), turn: 0, wait: 0 });
+    const burnHullsRef = useRef(null);
     /** Things that happen a moment later: { delay, run() }. */
     const pending = useRef([]);
     const lastSparkAt = useRef(0);
@@ -389,6 +394,39 @@ function Effects({ session, textures }) {
 
         advanceBreakUpRef.current = advanceBreakUp;
 
+        /**
+         * A black hole is pulling at the place (World `tide`): the great hulls there burn
+         * (core/systems/tidalStress.js `burnsInPull`) - more places on each the harder the pull
+         * shows, and the flames stay with the hull as it turns over. One flame at a time, to
+         * each hull in turn, so that a place full of them costs no more than one.
+         */
+        const burnHulls = (dt) => {
+            const state = hullFires.current;
+            const { strain } = world.tide;
+            if (!(strain > 0)) return;
+            state.wait -= dt;
+            if (state.wait > 0) return;
+            const { flames, flameSize: [least, most], largestFlame } = TIDE_STRESS.fires;
+            state.wait = Math.max(state.wait + 1 / flames, 0);
+            const hulls = world.ships.filter(burnsInPull);
+            if (hulls.length === 0) return;
+            const ship = hulls[state.turn++ % hulls.length];
+            let places = state.places.get(ship);
+            if (!places) state.places.set(ship, (places = []));
+            const burning = burningPlaces(strain);
+            while (places.length < burning) {
+                places.push({ local: randomHullPoint(ship, new THREE.Vector3()), size: Math.min(largestFlame, ship.boundingRadius * (least + (most - least) * Math.random())) });
+            }
+            const flame = places[Math.floor(Math.random() * burning)];
+            scratchVector.copy(flame.local).applyQuaternion(ship.quaternion).add(ship.position);
+            randomDirection(scratchVelocity).multiplyScalar(flame.size * 0.5).add(ship.velocity);
+            fire.spawn(scratchVector, scratchVelocity, { radius: flame.size, growth: 2.6, life: 1.5 + Math.random() * 0.8, heat: 0.95 });
+            if (Math.random() < 0.3) {
+                sparks.emit(scratchVector, { count: 8, speed: flame.size * 5, life: 0.9, size: THREE.MathUtils.clamp(flame.size * 0.12, 0.8, 9), colors: SPARK_COLORS });
+            }
+        };
+        burnHullsRef.current = burnHulls;
+
         const unsubscribe = [
             world.events.on(GAME_EVENTS.EXPLOSION, ({ position, size, capital, color, ship }) => {
                 if (capital && ship) {
@@ -528,6 +566,7 @@ function Effects({ session, textures }) {
         }
 
         if (breakups.current.length > 0) breakups.current = breakups.current.filter((state) => advanceBreakUpRef.current(state, dt));
+        burnHullsRef.current?.(dt);
 
         sparks.update(dt);
         streaks.update(dt);

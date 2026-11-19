@@ -1,5 +1,6 @@
+import { Quaternion, Vector3 } from 'three';
 import { TIDE_STRESS } from '../../config/tidalStress.js';
-import { clamp } from '../math.js';
+import { approach, clamp } from '../math.js';
 
 /**
  * A ship in a black hole's pull (config/tidalStress.js): how much of its helm is left, and how
@@ -92,4 +93,64 @@ export function tidalHandling(ship, out) {
     out.yaw = yaw * scale;
     out.roll = roll * scale;
     return out;
+}
+
+// ---- A great hull with nobody at its helm ----------------------------------------------------
+
+const scratchAxis = new Vector3();
+const scratchTurn = new Quaternion();
+
+/**
+ * True for a hull the pull has taken out of anybody's hands: a computer-flown one, big enough
+ * (`TIDE_STRESS.adrift.hull`), that is pulled at all. A part bolted to another hull goes with that hull.
+ * @param {import('../Ship.js').Ship} ship
+ */
+export function isAdrift(ship) {
+    return ship.tidePull > 0 && !ship.isPlayer && !ship.parent && ship.boundingRadius >= TIDE_STRESS.adrift.hull;
+}
+
+/**
+ * True for a hull that burns while a black hole pulls at the place it is at (World `tide`):
+ * the same great hulls, the station among them, whoever flies them - but not one behind a
+ * gravity shield, nor a stargate. What every device can tell for itself.
+ * @param {import('../Ship.js').Ship} ship
+ */
+export function burnsInPull(ship) {
+    return ship.alive && !ship.arriving && !ship.parent && !ship.tideProof && !ship.cls.portal && ship.boundingRadius >= TIDE_STRESS.adrift.hull;
+}
+
+/** How many places on such a hull are burning when the pull shows this hard on the place (World `tide.strain`, 0..1). */
+export function burningPlaces(strain) {
+    const { burning } = TIDE_STRESS.fires;
+    return strain > 0 ? Math.min(burning, 1 + Math.floor(strain * burning)) : 0;
+}
+
+/** Radians a second a hull of this size (its bounding radius, metres) is turning at the hardest pull. */
+export function adriftRate(radius) {
+    const { rate, size, slowing } = TIDE_STRESS.adrift;
+    return rate * (size / Math.max(1, radius)) ** slowing;
+}
+
+/**
+ * One step of a hull adrift in the pull (`isAdrift`): it turns over, out of control - faster
+ * the harder it is pulled, about an axis of its own that wanders - and drifts on with its
+ * engines dead. It steers nowhere and its own guns are silent (what is bolted to it still fires).
+ * Nothing here is chance: which way it goes is the hull's own (from its id).
+ * @param {import('../Ship.js').Ship} ship
+ * @param {number} dt seconds
+ */
+export function updateAdrift(ship, dt) {
+    const { adrift } = TIDE_STRESS;
+    const most = adriftRate(ship.boundingRadius);
+    const rate = approach(ship.spin.length(), most * Math.min(1, ship.tidePull), (most / adrift.builds) * dt);
+    const turn = ship.id * 2.4 + ship.tumbled * adrift.wander;
+    scratchAxis.set(Math.sin(turn), Math.cos(turn * 0.7 + 1) * adrift.yaw, (ship.id % 2 ? 1 : -1) * adrift.roll).normalize();
+    ship.quaternion.multiply(scratchTurn.setFromAxisAngle(scratchAxis, rate * dt)).normalize();
+    ship.tumbled += rate * dt;
+    ship.spin.copy(scratchAxis).applyQuaternion(ship.quaternion).multiplyScalar(rate);
+
+    ship.speed = ship.velocity.length() * Math.max(0, 1 - adrift.slows * dt);
+    if (ship.speed > 1e-3) ship.velocity.setLength(ship.speed);
+    else ship.velocity.set(0, 0, 0);
+    ship.ai.wantsFire = false;
 }

@@ -10,6 +10,7 @@ import { EFFECTS } from '../../config/gameConfig.js';
 
 const scratchSpin = new THREE.Quaternion();
 const scratchEuler = new THREE.Euler();
+const scratchAxis = new THREE.Vector3();
 
 /** Seconds from death to the final explosion: by the hull's size, unless a staged ending has set its own (`ship.breakupSeconds`). */
 export function breakupSeconds(ship) {
@@ -19,7 +20,9 @@ export function breakupSeconds(ship) {
 
 /**
  * Where the dying hull is `elapsed` seconds after its death. With no attitude control the
- * tumble starts imperceptibly and keeps building; each ship rolls its own way.
+ * tumble starts imperceptibly and keeps building; each ship rolls its own way. A hull that
+ * was already turning over when it died (`ship.spin`: a black hole's pull had it) goes on
+ * turning as it was, under that.
  */
 export function breakupPose(ship, elapsed, position, quaternion) {
     const seconds = breakupSeconds(ship);
@@ -31,4 +34,6 @@ export function breakupPose(ship, elapsed, position, quaternion) {
     const turn = EFFECTS.breakupTumble * progress * progress;
     scratchEuler.set(turn * 0.45 * way(1), turn * 0.3 * way(2), turn * way(3));
     quaternion.copy(ship.quaternion).multiply(scratchSpin.setFromEuler(scratchEuler));
+    const rate = ship.spin.length();
+    if (rate > 1e-4) quaternion.premultiply(scratchSpin.setFromAxisAngle(scratchAxis.copy(ship.spin).divideScalar(rate), rate * elapsed));
 }

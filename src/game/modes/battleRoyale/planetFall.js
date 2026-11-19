@@ -1,5 +1,8 @@
 import { Vector3 } from 'three';
 import { SECTORS } from '../../config/sectors.js';
+import { TIDE_STRESS } from '../../config/tidalStress.js';
+import { GAME_EVENTS } from '../../core/EventBus.js';
+import { burnsInPull } from '../../core/systems/tidalStress.js';
 import { PLANET_STATUS } from './collapse.js';
 
 /**
@@ -179,4 +182,36 @@ export class FallClock {
         }
         return false;
     }
+}
+
+const scratchReach = new Vector3();
+
+/**
+ * A place falling in comes apart as one watches: explosions go off on the station and the
+ * great hulls there (`burnsInPull`), more of them the harder the pull shows (`TIDE_STRESS.fires`).
+ * Called every frame by whoever shows the fall; only a picture, and a sound.
+ * @param {import('../../core/World.js').World} world
+ * @param {number} strain 0..1 (World `tide.strain`)
+ * @param {number} dt seconds
+ */
+export function blastHulls(world, strain, dt) {
+    if (!(dt > 0) || !(strain > 0)) return;
+    // One hull, picked evenly among those there.
+    let burning = null;
+    let hulls = 0;
+    for (const ship of world.ships) {
+        if (burnsInPull(ship) && Math.random() * ++hulls < 1) burning = ship;
+    }
+    if (burning && Math.random() < TIDE_STRESS.fires.blasts * strain * dt) blastOnHull(world, burning);
+}
+
+/** An explosion somewhere on a hull that the black hole is pulling apart. */
+export function blastOnHull(world, ship) {
+    const reach = ship.halfExtents ?? scratchReach.setScalar(ship.radius);
+    const position = new Vector3((Math.random() * 2 - 1) * reach.x, (Math.random() * 2 - 1) * reach.y, (Math.random() * 2 - 1) * reach.z)
+        .multiplyScalar(0.7).applyQuaternion(ship.quaternion).add(ship.position);
+    const [least, most] = TIDE_STRESS.fires.blastSize;
+    world.events.emit(GAME_EVENTS.EXPLOSION, {
+        position, size: ship.boundingRadius * (least + (most - least) * Math.random()), capital: false, color: '#ffb070',
+    });
 }

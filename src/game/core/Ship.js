@@ -183,12 +183,21 @@ export class Ship {
         /** True while the pull of a black hole bearing down on the place (World `tide`) does not show on this hull: a pilot's gravity shield is on. Only drawn. */
         this.tideProof = false;
         /**
-         * 0..1 how hard a black hole pulls at this ship right now, for a pilot's ship (0: not at
-         * all - none there, or a gravity shield holds it off). Its helm fails and it tumbles by
-         * this and by the hull it has left (core/systems/tidalStress.js). Set every step by the
-         * game mode on the host, and by its presenter for the ship flown on a device.
+         * 0..1 how hard a black hole pulls at this ship right now (0: not at all - none there, or
+         * a gravity shield holds it off). A pilot's ship: its helm fails and it tumbles by this
+         * and by the hull it has left. A great hull the computer flies: it turns over, out of
+         * control (both core/systems/tidalStress.js). Set every step by the game mode on the
+         * host, and by its presenter for the ship flown on a device.
          */
         this.tidePull = 0;
+        /**
+         * How the hull is turning by itself, radians a second about the world's axes (zero: it is
+         * not): a great hull adrift in a black hole's pull (core/systems/tidalStress.js
+         * `updateAdrift`; on a client, read off the host's snapshots). Its wreck goes on turning
+         * so (scene/effects/breakup.js). `tumbled`: radians it has turned so far.
+         */
+        this.spin = new Vector3();
+        this.tumbled = 0;
 
         // Player-only state.
         /**

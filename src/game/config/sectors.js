@@ -59,7 +59,8 @@ export const SECTORS = Object.freeze({
     // the flight log the prologue's buoy plays back (config/flightLog.js, story/flightLog.js).
     // The sun stands where the black hole stands in the sky of `collapse` (the hole of the log
     // grows where the sun was: modes/battleRoyale/planetFall.js `holeDirection`), and the
-    // planet - the nearest body: the one that breaks up and is drawn away - is beside it.
+    // planet - the nearest body: the one that breaks up and is drawn away - is beside it: a
+    // living world, seen from its night side with its cities lit.
     helionFall: {
         id: 'helionFall',
         nameKey: 'sector.helionFall',
@@ -68,7 +69,7 @@ export const SECTORS = Object.freeze({
         light: { sunDirection: [-0.25, 0.14, -1], sunColor: '#ffd9c2', sunIntensity: 3.0, ambient: 0.22 },
         backdrop: [
             {
-                model: 'planets/mars-transformed.glb', modelSize: 5.5, direction: [0.72, -0.16, -1], radiusKm: 6_000, distanceKm: 16_000, brightness: 0.8, atmosphere: '#e0a47c',
+                model: 'planets/earth-transformed.glb', modelSize: 12.9, direction: [0.72, -0.16, -1], radiusKm: 6_000, distanceKm: 16_000, atmosphere: '#bfe2ff',
                 rotation: [0.1, 1.3, 0.25],
             },
         ],

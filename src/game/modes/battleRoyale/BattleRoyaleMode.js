@@ -565,12 +565,15 @@ export class BattleRoyaleMode {
         const { strain } = fallMoment(this.clock.time, this.clock.timetableOf(place.orbit), BATTLE_ROYALE.collapse.show, scratchFall);
         if (status === PLANET_STATUS.SWALLOWED) this.dragFleets(place, dt);
         for (const ship of world.ships) {
-            if (ship.isPlayer) ship.tidePull = 0;
+            ship.tidePull = 0;
             if (!ship.alive || ship.arriving || isScenery(ship) || this.gravityShieldHolds(ship)) continue;
-            // A pilot's ship is not dragged: its helm fails and it tumbles, the more the less hull it has left (core/systems/tidalStress.js).
-            if (ship.isPlayer) ship.tidePull = strain;
+            // A pilot's ship is not dragged: its helm fails and it tumbles, the more the less hull it has left. A great
+            // hull the computer flies has no helm left at all: it turns over, out of control (core/systems/tidalStress.js).
+            ship.tidePull = strain;
             drainShip(world, ship, share * (ship.maxHull + ship.maxShield) * dt);
         }
+        // The station holds still while ships can dock at it - until its planet is swallowed. Then the pull has it too.
+        if (status === PLANET_STATUS.SWALLOWED && !place.stationFell) place.station.ship.tidePull = strain;
     }
 
     /**

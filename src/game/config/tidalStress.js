@@ -43,6 +43,51 @@ export const TIDE_STRESS = Object.freeze({
     roll: 0.82,
     nose: 0.5,
     wander: 14,
+    /**
+     * A great hull that the computer flies - a frigate, a mothership, a station - has nobody at
+     * a helm to fight the pull: it does not shake, it is turned. From the first of the pull it
+     * starts to turn over, out of control, faster the harder it is pulled
+     * (core/systems/tidalStress.js `updateAdrift`), and burns as it goes (scene/ExplosionsLayer.jsx).
+     */
+    adrift: Object.freeze({
+        /** Hulls of this size (bounding radius, metres) and more. Smaller ones are flown, or shaken (scene/ShipsLayer.jsx). */
+        hull: 60,
+        /**
+         * Radians a second a hull of `size` metres turns at the hardest pull; a bigger one
+         * slower and a smaller one faster by the power `slowing` of how much: a 3 km station
+         * about 12 degrees a second, a 1.7 km mothership 15, a 140 m frigate 35.
+         */
+        rate: 0.26,
+        size: 1700,
+        slowing: 0.35,
+        /** Seconds a hull at rest takes to be turning that fast: nothing that size starts with a jerk. */
+        builds: 3.5,
+        /**
+         * The axis it turns about, in its own axes: end over end and round, with a roll under
+         * it - and wandering, `wander` radians for every radian turned, so it is never a steady spin.
+         */
+        roll: 0.55,
+        yaw: 0.8,
+        wander: 0.7,
+        /** Its engines are dead: it drifts on the way it was going, losing this share of its speed a second. */
+        slows: 0.25,
+    }),
+    /**
+     * Such a hull burns while the pull is on the place, on every device that shows it (only a
+     * picture): `blasts` explosions a second at the hardest pull among the hulls there, each
+     * `blastSize` of its hull's size (modes/battleRoyale/planetFall.js `blastOnHull`); and up to
+     * `burning` places on each hull that go on burning, each flame `flameSize` of the hull's size
+     * and never more than `largestFlame` metres, `flames` of them a second among all the hulls
+     * (scene/ExplosionsLayer.jsx).
+     */
+    fires: Object.freeze({
+        blasts: 4,
+        blastSize: Object.freeze([0.04, 0.12]),
+        burning: 7,
+        flameSize: Object.freeze([0.03, 0.06]),
+        largestFlame: 200,
+        flames: 30,
+    }),
 });
 
 /** The warning the pilot reads at each stage of the damage (i18n keys), first stage first. */

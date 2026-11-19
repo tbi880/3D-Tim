@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { FACTION } from '../config/gameConfig.js';
+import { TIDE_STRESS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { forwardOf } from '../core/math.js';
 import { areHostile } from '../core/systems/damage.js';
@@ -30,15 +31,20 @@ const scratchQuaternion = new THREE.Quaternion();
 /**
  * A black hole bearing down on the place (World `tide`, multiplayer): every hull there is
  * drawn out along the line to the hole - this much longer at full strain, and this much of
- * its width gone - and shudders by this share of its size (never less than `TIDE_SHUDDER_LEAST`
- * metres). Not a hull whose pilot's gravity shield is on (`tideProof`). A station only shudders
- * until the planet is being torn away (`tide.ripped`): while it can still be docked at, its
- * dock must be where it is drawn. Only a picture: nothing is hit or docked by it.
+ * its width gone. A small hull shudders too: thrown this share of its size out of place, and
+ * never less than this many metres, several times a second. A great one (`TIDE_STRESS.adrift.hull`
+ * metres and more: a frigate, a mothership, a station) never does - nothing that size shakes
+ * so; the pull turns it over instead, and that is the ship's own turning, not drawn here
+ * (core/systems/tidalStress.js `updateAdrift`). Not a hull whose pilot's gravity shield is on
+ * (`tideProof`). A station is only drawn out once the planet is being torn away (`tide.ripped`):
+ * while it can still be docked at, its dock must be where it is drawn. Only a picture: nothing
+ * is hit or docked by it.
  */
 const TIDE_STRETCH = 0.6;
 const TIDE_THINNING = 0.2;
 const TIDE_SHUDDER = 0.012;
 const TIDE_SHUDDER_LEAST = 0.5;
+const TIDE_SHUDDER_BEAT = 43;
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const scratchOffset = new THREE.Vector3();
 
@@ -72,10 +78,10 @@ function applyTide(group, hull, ship, world, time, facing = ship.quaternion) {
         hull.quaternion.identity();
         hull.userData.drawnOut = false;
     }
-    if (strain <= 0) return;
+    if (strain <= 0 || root.boundingRadius >= TIDE_STRESS.adrift.hull) return;
     // The whole ship shakes as one: its parts by what the hull they ride on shakes by.
     const shudder = Math.max(TIDE_SHUDDER_LEAST, root.boundingRadius * TIDE_SHUDDER) * strain;
-    const beat = time * 43 + root.id * 1.7;
+    const beat = time * TIDE_SHUDDER_BEAT + root.id * 1.7;
     group.position.x += Math.sin(beat) * shudder;
     group.position.y += Math.sin(beat * 1.31 + 2) * shudder;
     group.position.z += Math.sin(beat * 0.83 + 4) * shudder;

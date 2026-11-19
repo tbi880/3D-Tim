@@ -5,7 +5,7 @@ import { GAME_EVENTS } from '../core/EventBus.js';
 import { createRng, lookRotation } from '../core/math.js';
 import { destroyShip, drainShip } from '../core/systems/damage.js';
 import { tidalStage } from '../core/systems/tidalStress.js';
-import { FALL_PHASE, dragOf, fallMoment, holeDirection } from '../modes/battleRoyale/planetFall.js';
+import { FALL_PHASE, blastHulls, dragOf, fallMoment, holeDirection } from '../modes/battleRoyale/planetFall.js';
 
 /**
  * The black box's flight log (config/flightLog.js): the prologue's buoy plays back the last
@@ -43,11 +43,6 @@ const STEP = Object.freeze({
     /** The present is back, and the picture is coming up on it. */
     BACK: 'back',
 });
-
-/** Fires on the hulls the hole is pulling apart, as a match shows them (BattleRoyalePresenter `lightFire`): only a picture. */
-const FIRES_PER_SECOND = 2.2;
-const FIRE_HULL = 60;
-const FIRE_SIZE = Object.freeze([0.03, 0.08]);
 
 /** Nobody in the log fights: guns cold, holding where they are, looking for nobody. */
 const BYSTANDER = Object.freeze({ weaponsOnline: false, aiMode: 'hold', engageRange: 0 });
@@ -152,6 +147,8 @@ class FlightLogPlayback {
             wingman.speed = 0;
             return { ship: wingman, jumps };
         });
+        /** The ships that get away. */
+        this.leaving = new Set(this.squadron.map((wingman) => wingman.ship));
         for (const { classId, position, facing, hull, breakup } of stranded) {
             const hulk = world.spawnShip(classId, { position, facing, hullFraction: hull, ...BYSTANDER });
             hulk.speed = 0;
@@ -255,9 +252,10 @@ class FlightLogPlayback {
     /**
      * The planet's fall at this moment of the log's clock, put on the world as a match's
      * presenter puts it (BattleRoyalePresenter `followFall`): the hole in the sky, the planet
-     * drawn out and torn away, hulls shaken - and, once the planet is swallowed, what a match's
-     * rules do to everything left there (BattleRoyaleMode `updateCollapse`): the station dragged
-     * in until it breaks up, every other ship dragged and drained until it is lost.
+     * drawn out and torn away, the great hulls that cannot get away turning over and burning -
+     * and, once the planet is swallowed, what a match's rules do to everything left there
+     * (BattleRoyaleMode `updateCollapse`): the station dragged in until it breaks up, every
+     * other ship dragged and drained until it is lost.
      */
     fall(dt) {
         const { world } = this.ctx;
@@ -279,19 +277,19 @@ class FlightLogPlayback {
             }
         }
 
+        // The station holds still until its planet is swallowed (in a match ships still dock at it); then the pull has it too.
+        this.station.tidePull = swallowed && !this.stationFell ? moment.strain : 0;
         const share = swallowed ? 1 / collapse.swallowedSeconds : collapse.collapsingDrain;
         const dragged = Math.min(show.fills, moment.gone);
-        let burning = null;
-        let hulls = 0;
         for (const ship of world.ships) {
-            if (!ship.alive || ship.arriving || ship.parent) continue;
-            // One big hull, picked evenly among those there, has a fire break out on it.
-            if (ship.boundingRadius >= FIRE_HULL && Math.random() * ++hulls < 1) burning = ship;
-            if (ship === pilot || ship === this.station) continue;
+            if (!ship.alive || ship.arriving || ship.parent || ship === pilot || ship === this.station) continue;
+            // What cannot get away has no helm left: a great hull turns over, out of control (core/systems/tidalStress.js).
+            // The squadron's drives still answer: it flies as it did until it jumps.
+            ship.tidePull = this.leaving.has(ship) ? 0 : moment.strain;
             if (swallowed) ship.position.addScaledVector(hole, dragOf(ship, show.drag) * dragged * dt);
             drainShip(world, ship, share * (ship.maxHull + ship.maxShield) * dt);
         }
-        if (burning && dt > 0 && Math.random() < FIRES_PER_SECOND * moment.strain * dt) this.lightFire(burning);
+        blastHulls(world, moment.strain, dt);
     }
 
     /** Puts the fall as it stands at the log's clock on the world's sky, and returns it. */
@@ -303,16 +301,6 @@ class FlightLogPlayback {
         const { strain, falling, cracked, broken, ripped, stream, drained, flash } = moment;
         Object.assign(world.tide, { strain, falling, cracked, broken, ripped, stream, drained, flash });
         return moment;
-    }
-
-    lightFire(ship) {
-        const reach = ship.halfExtents ?? scratchOffset.setScalar(ship.radius);
-        const position = new Vector3((Math.random() * 2 - 1) * reach.x, (Math.random() * 2 - 1) * reach.y, (Math.random() * 2 - 1) * reach.z)
-            .multiplyScalar(0.7).applyQuaternion(ship.quaternion).add(ship.position);
-        const [least, most] = FIRE_SIZE;
-        this.ctx.world.events.emit(GAME_EVENTS.EXPLOSION, {
-            position, size: ship.boundingRadius * (least + (most - least) * Math.random()), capital: false, color: '#ffb070',
-        });
     }
 
     onShipDestroyed(ship) {

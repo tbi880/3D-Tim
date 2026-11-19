@@ -9,6 +9,7 @@ const scratchFrom = new Vector3();
 const scratchTo = new Vector3();
 const scratchFromRotation = new Quaternion();
 const scratchToRotation = new Quaternion();
+const scratchTurned = new Quaternion();
 
 /**
  * The last few snapshots from the host, and a clock that runs a fixed, small delay behind
@@ -94,6 +95,18 @@ function readPose(snapshot, index, position, rotation) {
 }
 
 /**
+ * How a hull is turning between two headings `span` seconds apart: radians a second about the
+ * world's axes, the short way round (`Ship.spin` - what its wreck goes on turning by).
+ */
+export function turningOf(from, to, span, out) {
+    const turned = scratchTurned.copy(from).invert().premultiply(to);
+    const sine = Math.hypot(turned.x, turned.y, turned.z);
+    if (sine < 1e-6) return out.set(0, 0, 0);
+    const angle = 2 * Math.atan2(sine, Math.abs(turned.w)) * (turned.w < 0 ? -1 : 1);
+    return out.set(turned.x, turned.y, turned.z).multiplyScalar(angle / (sine * span));
+}
+
+/**
  * Copies a blended snapshot into the ships of a client's world.
  * @param {import('../../core/World.js').World} world
  * @param {Map<number, import('../../core/Ship.js').Ship>} shipsById the host's ids -> this device's ships
@@ -135,6 +148,7 @@ export function applySnapshotSample(world, shipsById, { from, to, alpha }, ownSh
         if (span > 1e-6) {
             ship.velocity.subVectors(scratchTo, scratchFrom).multiplyScalar(1 / span);
             ship.speed = ship.velocity.length();
+            turningOf(scratchFromRotation, scratchToRotation, span, ship.spin);
         }
     }
 }

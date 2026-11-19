@@ -144,6 +144,30 @@ test('the planet is swallowed, the squadron gets away, and everything left there
     assert.ok(world.singularity.size > 0.9, 'the hole has the sky');
 });
 
+test('what cannot get away turns over, out of control: the stranded hulls from the first, the station once its planet is gone - the squadron flies on until it jumps', () => {
+    const { world, playing, intoTheLog, run } = atTheBuoy();
+    intoTheLog();
+    const station = world.ships.find((ship) => ship.classId === 'lanternStation');
+    const carrier = world.ships.find((ship) => ship.classId === 'penumbra');
+    const wingmen = world.ships.filter((ship) => ship.classId === 'harrier' && ship.hullFraction === 1);
+    assert.equal(wingmen.length, 2);
+    const stood = station.quaternion.clone();
+    const headed = carrier.quaternion.clone();
+    const flown = wingmen.map((ship) => ship.quaternion.clone());
+    run(4);
+    assert.ok(carrier.tidePull > 0.1 && carrier.spin.length() > 0.02, 'the carrier is turning over');
+    assert.ok(headed.angleTo(carrier.quaternion) > 0.05);
+    wingmen.forEach((ship, index) => {
+        assert.equal(ship.tidePull, 0);
+        assert.ok(flown[index].angleTo(ship.quaternion) < 1e-9, 'a wingman holds its heading');
+    });
+    run(timing.swallowedAt - playing.seconds - 1);
+    assert.ok(headed.angleTo(carrier.quaternion) > 0.6, `by the time the planet goes the carrier has turned right over: ${headed.angleTo(carrier.quaternion)}`);
+    assert.ok(stood.angleTo(station.quaternion) < 1e-9, 'the station has not stirred');
+    run(6);
+    assert.ok(station.alive && stood.angleTo(station.quaternion) > 0.2, `with its planet gone the station turns over too: ${stood.angleTo(station.quaternion)}`);
+});
+
 test('the shield gives out: the helm goes, the canopy cracks, the instruments fail and the ship is lost - with the player still flying it', () => {
     const { session, world, ui, said, cues, playing, intoTheLog, run, until } = atTheBuoy();
     intoTheLog();
