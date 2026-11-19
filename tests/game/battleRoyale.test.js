@@ -3777,7 +3777,7 @@ test('the fleets that lost are at the gate from the start of the ending, clear o
         const fleet = fleetOf(device).filter((ship) => ship.faction !== winner);
         assert.ok(fleet.length >= 4);
         assert.equal(device.world.singularity.size, 0, 'the hole is not here yet');
-        assert.ok(fleet.every((ship) => ship.tidal === 0));
+        assert.ok(fleet.every((ship) => ship.alive));
     }
     // A winner's run goes through none of them.
     const device = winners[0];
@@ -3816,7 +3816,7 @@ test('after the gate the black hole comes for the system, and for every side tha
     for (const device of losers) assert.equal(device.world.player.alive, true, 'everybody else is in their cockpit');
 });
 
-test('the ships are drawn out and torn apart one after another, the station breaks up, and the dark takes the rest', () => {
+test('the ships are lost one after another as ships shot down are, the station breaks up, and the dark takes the rest', () => {
     const game = decided();
     const { match, losers } = game;
     const { fall } = BATTLE_ROYALE.outro;
@@ -3831,25 +3831,27 @@ test('the ships are drawn out and torn apart one after another, the station brea
     assert.equal(station.alive, true);
 
     let alive = fleet.length;
-    let stretched = 0;
     const stillStanding = [];
-    for (let elapsed = 0.3; elapsed < fall.seconds * fall.tearing[1] + 0.2; elapsed += 0.25) {
+    for (let elapsed = 0.3; elapsed < fall.seconds * fall.losing[1] + 0.2; elapsed += 0.25) {
         match.run(0.25);
         const now = fleet.filter((ship) => ship.alive).length;
         assert.ok(now <= alive);
         alive = now;
         stillStanding.push(now);
-        stretched = Math.max(stretched, ...fleet.filter((ship) => ship.alive).map((ship) => ship.tidal));
     }
     assert.equal(alive, 0, 'every one of them is gone');
     assert.ok(new Set(stillStanding).size >= 4, 'not all at once');
-    assert.ok(stretched > 0.5, 'each is drawn out before it bursts');
+    // Each goes the ordinary way: a big one's hull burns and tumbles first, for as long as the show gives it; a small one is one blast.
+    for (const ship of fleet) {
+        assert.equal(ship.breakupSeconds, fall.breakup);
+        assert.ok(ship.velocity.length() > 0, 'still falling in');
+    }
     assert.equal(station.alive, false, 'the station has broken up');
     assert.ok(fleet.every((ship) => blasts.includes(ship)) && blasts.includes(station), 'every one went with a blast');
     assert.ok(world.singularity.size > startSize + 0.3, 'the hole has grown');
     assert.equal(world.player.alive, true, 'the watcher is the last to go');
 
-    match.run(fall.seconds * (fall.own - fall.tearing[1]));
+    match.run(fall.seconds * (fall.own - fall.losing[1]));
     assert.equal(world.player.alive, false, 'and goes');
     assert.ok(blasts.includes(world.player));
 

@@ -11,8 +11,9 @@ import { EFFECTS } from '../../config/gameConfig.js';
 const scratchSpin = new THREE.Quaternion();
 const scratchEuler = new THREE.Euler();
 
-/** Seconds from death to the final explosion. */
+/** Seconds from death to the final explosion: by the hull's size, unless a staged ending has set its own (`ship.breakupSeconds`). */
 export function breakupSeconds(ship) {
+    if (ship.breakupSeconds > 0) return ship.breakupSeconds;
     return ship.boundingRadius * 1.3 > EFFECTS.hugeExplosionSize ? EFFECTS.hugeBreakupSeconds : EFFECTS.breakupSeconds;
 }
 

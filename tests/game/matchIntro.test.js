@@ -142,7 +142,7 @@ test('act one: the eye drifts at the black hole without ever turning, while ship
     assert.ok(passes[0] > 0.5 && passes.at(-2) < show.seconds, 'through the whole act');
 });
 
-test('act one: the one that did not get away falls into the hole, is drawn out and torn apart', () => {
+test('act one: the one that did not get away falls into the hole and is lost, in time for its end to be seen', () => {
     const show = new Exodus(INTRO.fall);
     const position = new Vector3();
     const heading = new Quaternion();
@@ -150,22 +150,22 @@ test('act one: the one that did not get away falls into the hole, is drawn out a
     show.placeStraggler(0, from, heading);
     assert.ok(forwardOf(heading).dot(show.hole) < -0.999, 'its nose is out of the hole, engines burning');
 
-    const tornAt = INTRO.fall.straggler.torn * show.seconds;
+    const { straggler } = INTRO.fall;
+    const lostAt = straggler.lost * show.seconds;
     let last = 0;
-    let lastTidal = 0;
-    for (let time = 0; time <= tornAt + 0.5; time += 0.1) {
-        const { tidal, torn } = show.placeStraggler(time, position, heading);
+    for (let time = 0; time <= lostAt + 0.5; time += 0.1) {
+        const lost = show.placeStraggler(time, position, heading);
         const fallen = position.clone().sub(from).dot(show.hole);
         assert.ok(fallen >= last - 1e-9, 'and it goes backwards all the same');
-        assert.ok(tidal >= lastTidal - 1e-9);
-        assert.equal(torn, time >= tornAt);
+        assert.equal(lost, time >= lostAt);
+        assert.ok(forwardOf(heading).dot(show.hole) < -0.999, 'nose out to the last');
         last = fallen;
-        lastTidal = tidal;
     }
-    assert.equal(show.placeStraggler(tornAt - INTRO.fall.straggler.stretch - 0.1, position, heading).tidal, 0);
-    assert.equal(show.placeStraggler(tornAt, position, heading).tidal, 1, 'drawn right out as it bursts');
-    assert.ok(tornAt < show.seconds - 1, 'with the act still on to show it');
-    assert.ok(show.fallSpeed(tornAt) > 0);
+    assert.ok(lostAt >= 1, 'it is seen hanging there first');
+    assert.ok(show.fallSpeed(lostAt) > 0, 'its wreck goes on falling');
+    // It breaks up as a ship shot down does - burning, tumbling - and its blast is seen before the act goes dark.
+    assert.ok(straggler.breakup >= 2);
+    assert.ok(lostAt + straggler.breakup <= show.seconds - INTRO.fall.dark - 0.3);
 
     assert.equal(show.fade(0), 1, 'the picture comes up from black');
     assert.equal(show.fade(INTRO.fall.cut + 0.1), 0);
@@ -724,9 +724,19 @@ test('each device stages the first act for itself: the dying sun, the ships that
     assert.ok(Math.max(...elapsed) - Math.min(...elapsed) < 0.05, `${elapsed}`);
     assert.ok(Math.abs(elapsed[0] - 1.5) < 0.35);
 
-    match.run(INTRO.fall.straggler.torn * INTRO.fall.seconds - 1.5 + 0.2);
-    for (const device of match.devices) {
-        assert.equal(device.world.ships.some((ship) => ship.classId === INTRO.fall.straggler.classId), false, 'the straggler has been torn apart');
+    const wrecks = match.devices.map((device) => {
+        const seen = [];
+        device.world.events.on('explosion', ({ ship, capital }) => { if (ship) seen.push({ ship, capital }); });
+        return seen;
+    });
+    match.run(0.2);
+    for (const [index, device] of match.devices.entries()) {
+        assert.equal(device.world.ships.some((ship) => ship.classId === INTRO.fall.straggler.classId), false, 'the straggler is lost');
+        // Its end is the ordinary one of a big ship shot down, kept short enough to be seen, the wreck still falling in.
+        const [{ ship, capital }] = wrecks[index];
+        assert.deepEqual([wrecks[index].length, ship.classId, capital], [1, INTRO.fall.straggler.classId, true]);
+        assert.equal(ship.breakupSeconds, INTRO.fall.straggler.breakup);
+        assert.ok(ship.velocity.length() > 0);
         assert.equal(device.ui.matchIntro.line, 0);
     }
     assert.equal(match.server.pilots.get('ann').guard.strikes, 0, 'none of this is the host\'s business');
@@ -744,7 +754,7 @@ test('the second act cuts to the stargate: the station, the sleeping gate and th
         assert.equal(ui.matchIntro.sides, true);
         assert.ok(world.findByTag(STATION_TAG) && world.findByTag(GATE_TAG));
         assert.equal(world.ships.length, fleetSize + 2);
-        assert.equal(world.ships.some((ship) => ship.classId === INTRO.fall.straggler.classId && ship.tidal > 0), false, 'nothing of the first act is left');
+        assert.equal(world.ships.filter((ship) => ship.classId === INTRO.fall.straggler.classId).length, INTRO.gate.fleets[DAWN].ships.filter(([classId]) => classId === INTRO.fall.straggler.classId).reduce((sum, [, count]) => sum + count, 0), 'nothing of the first act is left');
         for (const faction of [DAWN, UMBRA, PIRATE]) assert.ok(world.ships.some((ship) => ship.faction === faction), `${faction} is there`);
         assert.equal(world.player.alive, false);
         assert.equal(world.gateField.open, 0);

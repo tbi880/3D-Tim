@@ -31,13 +31,6 @@ const smooth = (value) => {
 };
 
 /**
- * 0..1 how far the tide has drawn a hull out, `share` of the way through the time it takes:
- * slowly at first and faster and faster, so that it is still gathering speed when the hull
- * gives - and the tearing apart (scene/effects/tidalRip.js) goes on from there without a pause.
- */
-const drawnOut = (share) => Math.min(1, Math.max(0, share)) ** 2;
-
-/**
  * Where the story stands `elapsed` seconds in.
  * @param {number} elapsed
  * @param {object} timing BATTLE_ROYALE.intro
@@ -94,7 +87,8 @@ const scratch = new Vector3();
 /**
  * Act one: the dying sun. The eye looks at the black hole and drifts towards it; the ships
  * come out of the depth, straight at it and past, under full burn; and far ahead one hangs
- * nose-out with its engines burning, goes backwards all the same, is drawn out and torn apart.
+ * nose-out with its engines burning, goes backwards all the same, and is lost: it breaks up as
+ * any ship shot down does - burning, starting to tumble, then the blast - still falling in.
  */
 export class Exodus {
     /**
@@ -130,7 +124,7 @@ export class Exodus {
 
         const [sideways, above, ahead] = timing.straggler.from;
         this.straggler = this.seat.clone().addScaledVector(right, sideways).addScaledVector(up, above).addScaledVector(this.hole, ahead);
-        this.tornAt = timing.straggler.torn * timing.seconds;
+        this.lostAt = timing.straggler.lost * timing.seconds;
     }
 
     /** Where the eye is: creeping towards the hole, like everything. */
@@ -152,15 +146,12 @@ export class Exodus {
     }
 
     /**
-     * Where the one that did not get away is.
-     * @returns {{ tidal: number, torn: boolean }} how far it is drawn out (0..1), and whether it has been torn apart
+     * Where the one that did not get away is. Returns true once the pull has been too much for it (and it is lost).
      */
     placeStraggler(elapsed, position, quaternion) {
-        const { pull, stretch } = this.timing.straggler;
-        position.copy(this.straggler).addScaledVector(this.hole, 0.5 * pull * elapsed * elapsed);
+        position.copy(this.straggler).addScaledVector(this.hole, 0.5 * this.timing.straggler.pull * elapsed * elapsed);
         quaternion.copy(this.fleeing);
-        const torn = elapsed >= this.tornAt;
-        return { tidal: torn ? 1 : drawnOut((elapsed - (this.tornAt - stretch)) / stretch), torn };
+        return elapsed >= this.lostAt;
     }
 
     /** Metres per second the straggler is falling at: what its wreck keeps. */

@@ -178,8 +178,8 @@ export class Ship {
         this.hitEffectTimer = 0;
         /** Set when the ship is told to leave; it is removed once this reaches zero. */
         this.despawnTimer = null;
-        /** 0..1 how far a black hole's tide has drawn the hull out, nose to tail. Only drawn (scene/ShipsLayer.jsx). */
-        this.tidal = 0;
+        /** Seconds this hull takes to break up once destroyed, where a staged ending needs other than its size gives (scene/effects/breakup.js); null otherwise. Only drawn. */
+        this.breakupSeconds = null;
         /** True while the pull of a black hole bearing down on the place (World `tide`) does not show on this hull: a pilot's gravity shield is on. Only drawn. */
         this.tideProof = false;
 

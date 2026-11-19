@@ -886,8 +886,7 @@ test('the fall - it is seen from beside the gate, looking back at what is coming
     const position = new Vector3();
     const quaternion = new Quaternion();
     for (let index = 0; index < show.ships.length; index++) {
-        const { tidal, torn } = show.placeShip(index, 0, position, quaternion);
-        assert.deepEqual([tidal, torn], [0, false]);
+        assert.equal(show.placeShip(index, 0, position, quaternion), false, 'all of them are there at the start');
         const offset = position.clone().sub(eye);
         const ahead = offset.dot(nose);
         assert.ok(ahead >= FALL.depth[0] * 0.8 && ahead <= FALL.depth[1] * 1.2);
@@ -898,7 +897,7 @@ test('the fall - it is seen from beside the gate, looking back at what is coming
     }
 });
 
-test('the fall - everything is dragged in; ships are drawn out and torn apart, the farthest first', () => {
+test('the fall - everything is dragged in, and the ships are lost one after another, the farthest first', () => {
     const { show } = systemFall();
     const position = new Vector3();
     const quaternion = new Quaternion();
@@ -907,10 +906,10 @@ test('the fall - everything is dragged in; ships are drawn out and torn apart, t
     show.placeViewer(0, eye, quaternion);
 
     // Later in the list is farther away, and goes sooner.
-    const times = show.ships.map((ship) => ship.tornAt);
+    const times = show.ships.map((ship) => ship.lostAt);
     assert.deepEqual(times, [...times].sort((a, b) => b - a));
-    assert.ok(Math.abs(times.at(-1) - FALL.seconds * FALL.tearing[0]) < 1e-9);
-    assert.ok(Math.abs(times[0] - FALL.seconds * FALL.tearing[1]) < 1e-9);
+    assert.ok(Math.abs(times.at(-1) - FALL.seconds * FALL.losing[0]) < 1e-9);
+    assert.ok(Math.abs(times[0] - FALL.seconds * FALL.losing[1]) < 1e-9);
     const depths = starts.map((start) => start.distanceTo(eye));
     assert.ok(depths.at(-1) > depths[0] * 3);
     assert.ok(show.ownAt > times[0], 'the watcher goes after all of them');
@@ -918,20 +917,20 @@ test('the fall - everything is dragged in; ships are drawn out and torn apart, t
 
     show.ships.forEach((ship, index) => {
         let fallen = 0;
-        let drawn = 0;
         for (let elapsed = 0; elapsed <= FALL.seconds; elapsed += 0.2) {
-            const { tidal, torn } = show.placeShip(index, elapsed, position, quaternion);
+            const lost = show.placeShip(index, elapsed, position, quaternion);
             const moved = position.clone().sub(starts[index]);
             assert.ok(moved.dot(show.pull) >= fallen - 1e-6, 'only ever towards the hole');
             fallen = moved.dot(show.pull);
-            assert.ok(tidal >= drawn - 1e-9);
-            drawn = tidal;
-            assert.equal(torn, elapsed >= ship.tornAt);
-            if (elapsed < ship.tornAt - FALL.stretch) assert.equal(tidal, 0);
+            assert.equal(lost, elapsed >= ship.lostAt);
+            // Nose out of the hole to the last: no hull is turned, or pulled out of shape, before it is lost.
+            assert.ok(forwardOf(quaternion, new Vector3()).dot(show.pull) < -0.9999);
         }
-        assert.equal(show.placeShip(index, ship.tornAt, position, quaternion).tidal, 1, 'fully drawn out as it bursts');
     });
     assert.ok(show.speed(FALL.seconds) > show.speed(1));
+    // The big ones go first, and each of them has broken up and gone with its blast before the picture is black.
+    assert.ok(times.at(-1) + FALL.breakup <= FALL.seconds - FALL.dark - 1);
+    assert.ok(FALL.breakup >= 2, 'slowly enough to see the hull burn and begin to tumble');
 });
 
 test('the fall - the hole grows from a spot in the sky to all of it, and the picture ends in the dark', () => {

@@ -7,9 +7,10 @@ import { createRng, lookRotation } from '../../core/math.js';
  *
  * Seen from beside the dead gate, looking back the way everybody came. The ships of the
  * sides that lost have been there since the ending began - crowding at the gate that did not
- * open for them - noses to it, engines burning, and now going backwards all the same: the hole drags them in, draws each one out and tears it apart -
- * the farthest first, so the ruin comes towards the eye - while it grows from a hole in the
- * sky to the whole sky.
+ * open for them - noses to it, engines burning, and now going backwards all the same: the
+ * hole drags them in and one after another they are lost - each breaks up as a ship shot down
+ * does, burning and tumbling and then the blast, still falling - the farthest first, so the
+ * ruin comes towards the eye - while it grows from a hole in the sky to the whole sky.
  *
  * Like the ceremony this is only the choreography; the presenter puts it on the stage.
  */
@@ -18,13 +19,6 @@ const smooth = (value) => {
     const t = Math.min(1, Math.max(0, value));
     return t * t * (3 - 2 * t);
 };
-
-/**
- * 0..1 how far the tide has drawn a hull out, `share` of the way through the time it takes:
- * slowly at first and faster and faster, so that it is still gathering speed when the hull
- * gives - and the tearing apart (scene/effects/tidalRip.js) goes on from there without a pause.
- */
-const drawnOut = (share) => Math.min(1, Math.max(0, share)) ** 2;
 
 /** The view looks mostly at the hole and a little towards the station under it. */
 const LOOK_AT_STATION = 0.55;
@@ -41,7 +35,7 @@ export class SystemFall {
      * @param {{ position: Vector3, quaternion: Quaternion, lane: Vector3 }} options.gate where the gate stands (station.js `gatePose`)
      * @param {Vector3} options.station where the station it stands off is
      * @param {object} options.timing BATTLE_ROYALE.outro.fall
-     * @param {number} options.ships how many ships are torn apart on the stage
+     * @param {number} options.ships how many ships are lost on the stage
      */
     constructor({ gate, station, timing, ships }) {
         this.seconds = timing.seconds;
@@ -65,8 +59,8 @@ export class SystemFall {
         const viewRight = new Vector3(1, 0, 0).applyQuaternion(this.view);
         const viewUp = new Vector3(0, 1, 0).applyQuaternion(this.view);
         const [near, far] = timing.depth;
-        const [first, last] = timing.tearing;
-        /** Each ship's start and the second it is torn apart, nearest first. */
+        const [first, last] = timing.losing;
+        /** Each ship's start and the second it is lost, nearest first. */
         this.ships = Array.from({ length: Math.max(0, ships) }, (_, index) => {
             const share = ships > 1 ? index / (ships - 1) : 0.5;
             const depth = near + (far - near) * share;
@@ -78,7 +72,7 @@ export class SystemFall {
             offAxis.addScaledVector(gate.lane, -offAxis.dot(gate.lane));
             const distance = offAxis.length();
             if (distance < timing.road) start.addScaledVector(distance > 1 ? offAxis.divideScalar(distance) : right, timing.road - distance);
-            return { start, tornAt: timing.seconds * (last - (last - first) * share) };
+            return { start, lostAt: timing.seconds * (last - (last - first) * share) };
         });
     }
 
@@ -89,15 +83,13 @@ export class SystemFall {
     }
 
     /**
-     * Where a ship is, written into `position` and `quaternion`.
-     * @returns {{ tidal: number, torn: boolean }} how far it is drawn out (0..1), and whether it has been torn apart
+     * Where a ship is, written into `position` and `quaternion`. Returns true once the pull has been too much for it (and it is lost).
      */
     placeShip(index, elapsed, position, quaternion) {
         const ship = this.ships[index];
         position.copy(ship.start).addScaledVector(this.pull, 0.5 * this.timing.pull * elapsed * elapsed);
         quaternion.copy(this.fleeing);
-        const torn = elapsed >= ship.tornAt;
-        return { tidal: torn ? 1 : drawnOut((elapsed - (ship.tornAt - this.timing.stretch)) / this.timing.stretch), torn };
+        return elapsed >= ship.lostAt;
     }
 
     /** Metres per second a ship is falling at, `elapsed` seconds in: what its wreck keeps. */

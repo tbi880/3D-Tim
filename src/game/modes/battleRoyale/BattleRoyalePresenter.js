@@ -312,7 +312,7 @@ export class BattleRoyalePresenter {
         this.playFall(0);
     }
 
-    /** Puts everything in the second act where it belongs `elapsed` seconds in, and tears apart what is due. */
+    /** Puts everything in the second act where it belongs `elapsed` seconds in, and destroys what is due. */
     playFall(elapsed) {
         const { outro, session } = this;
         const { world } = session;
@@ -323,10 +323,10 @@ export class BattleRoyalePresenter {
             destroyShip(world, ship, null, { shown: true });
         };
         ships.forEach((ship, index) => {
-            if (!ship.alive) return;
-            const { tidal, torn } = show.placeShip(index, elapsed, ship.position, ship.quaternion);
-            ship.tidal = tidal;
-            if (torn) wreck(ship);
+            if (!ship.alive || !show.placeShip(index, elapsed, ship.position, ship.quaternion)) return;
+            // A big one breaks up quickly enough for its end to be seen before the dark.
+            ship.breakupSeconds = BATTLE_ROYALE.outro.fall.breakup;
+            wreck(ship);
         });
         if (station.alive && elapsed >= show.stationAt) wreck(station);
         show.placeViewer(elapsed, own.position, own.quaternion);

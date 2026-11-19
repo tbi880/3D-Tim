@@ -99,7 +99,7 @@ export const BATTLE_ROYALE = Object.freeze({
          * Act one, the dying sun (`sectorId`'s sky: the black hole stands in `hole`'s direction):
          * seen from `seat` (the sector's own axes), drifting towards the hole at `drift` metres a
          * second while ships of every side run from it, past the eye and away. One did not get away:
-         * the `straggler` hangs far ahead, engines burning, falling in all the same, and is torn apart.
+         * the `straggler` hangs far ahead, engines burning, falling in all the same, and is lost.
          */
         fall: Object.freeze({
             seconds: 5,
@@ -123,10 +123,12 @@ export const BATTLE_ROYALE = Object.freeze({
             behind: 500,
             /**
              * The one that did not get away: where it starts ([sideways, above, ahead] of the seat, along
-             * the line of sight), how hard it is dragged in (m/s2), the seconds it is drawn out before
-             * it bursts, and the share of `seconds` at which it does.
+             * the line of sight), how hard it is dragged in (m/s2), the share of `seconds` at which it
+             * is `lost` - destroyed like any ship shot down - and the seconds its hull then takes to
+             * break up (burning, starting to tumble) before the blast: less than in a battle, so that
+             * the blast is seen before the act goes dark.
              */
-            straggler: Object.freeze({ classId: 'harrier', faction: FACTION.DAWN, from: Object.freeze([-360, 150, 800]), pull: 40, stretch: 1.8, torn: 0.48 }),
+            straggler: Object.freeze({ classId: 'harrier', faction: FACTION.DAWN, from: Object.freeze([-360, 150, 800]), pull: 40, lost: 0.3, breakup: 2.6 }),
             /** Seconds the picture takes to come up, and to go dark before the next act. */
             cut: 0.7,
             dark: 0.5,
@@ -288,7 +290,7 @@ export const BATTLE_ROYALE = Object.freeze({
          * And then what the winners left behind (modes/battleRoyale/systemFall.js): the black
          * hole takes the system. Seen from beside the dead gate, looking back down the approach:
          * the fleets of every side that did not get through - computer-flown and players'
-         * alike - are dragged in, drawn out and torn apart, the station breaks up, and the dark
+         * alike - are dragged in and destroyed one after another, the station breaks up, and the dark
          * fills the sky. The winners watch it from outside; everybody else from their own
          * cockpit, until their ship goes too. Only then does the result come up.
          */
@@ -305,12 +307,12 @@ export const BATTLE_ROYALE = Object.freeze({
             depth: Object.freeze([300, 2400]),
             /** None of them waits closer than this to the gate's axis: that is the winners' road (metres). */
             road: 350,
-            /** Shares of `seconds` between which they are torn apart: the farthest first, the nearest last. */
-            tearing: Object.freeze([0.2, 0.84]),
-            /** Seconds a ship is drawn out before it bursts, and how hard everything is dragged in (m/s2). */
-            stretch: 1.4,
+            /** Shares of `seconds` between which they are lost - destroyed like any ship shot down: the farthest first, the nearest last. */
+            losing: Object.freeze([0.15, 0.8]),
+            /** Seconds a big one's hull then takes to break up before its blast (less than in a battle: it must be seen), and how hard everything is dragged in (m/s2). */
+            breakup: 2.5,
             pull: 240,
-            /** Shares of `seconds` at which the station starts to break up, and a watcher's own ship is torn apart. */
+            /** Shares of `seconds` at which the station starts to break up, and a watcher's own ship is destroyed. */
             station: 0.1,
             own: 0.9,
             /** Seconds the picture takes to come up, and to go black at the end. */

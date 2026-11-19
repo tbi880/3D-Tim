@@ -9,7 +9,6 @@ import { breakupPose, breakupSeconds } from './effects/breakup.js';
 import { ExhaustPlume } from './effects/ExhaustPlume.js';
 import { seenFromInside } from './effects/impactPoint.js';
 import { INSIDE_SCALE, ShieldShell, shieldShells } from './effects/ShieldShell.js';
-import { isRipped, ripPose, ripSeconds, tidalShape } from './effects/tidalRip.js';
 import { WARP_IN_DISTANCE, WARP_STRETCH, warpDisplacement } from './effects/warpPath.js';
 import { useGameStore } from '../state/gameStore.js';
 import GatePortal from './models/GatePortal.jsx';
@@ -26,7 +25,6 @@ const FACTION_COLORS = Object.freeze({
 });
 
 const scratchForward = new THREE.Vector3();
-const scratchShape = { along: 1, across: 1 };
 const scratchQuaternion = new THREE.Quaternion();
 
 /**
@@ -200,11 +198,7 @@ function applyWarpTransform(group, streak, ship) {
     const displacement = warpDisplacement(ship);
     group.position.copy(ship.position);
     if (displacement === 0) {
-        // A black hole's tide draws the hull out along its length, and thin.
-        if (ship.tidal > 0) {
-            const { along, across } = tidalShape(ship.tidal, scratchShape);
-            group.scale.set(across, across, along);
-        } else group.scale.setScalar(1);
+        group.scale.setScalar(1);
         streak.visible = false;
         return;
     }
@@ -306,28 +300,17 @@ function PlayerShipView({ session }) {
 }
 
 /**
- * The hull of a ship that has just been destroyed and is not gone in one blast. The simulation
- * has already removed it; the picture lingers while ExplosionsLayer sets it on fire.
- *
- * A capital ship shot down drifts, powerless, and starts to tumble, and disappears in the main
- * explosion (effects/breakup.js); where a black hole is bearing down on the place it is still
- * drawn out towards it, as it was alive (`applyTide`). A ship of any size that a black hole's
- * tide was drawing out when it died (`ship.tidal`) is torn apart instead: it goes on from the
- * shape it died in, longer and thinner to a thread, and is never whole again (effects/tidalRip.js).
+ * The hull of a capital ship that has just been destroyed. The simulation has already
+ * removed it; the picture lingers - powerless, drifting, starting to tumble - while
+ * ExplosionsLayer sets it on fire, and disappears in the main explosion (effects/breakup.js).
+ * Where a black hole is bearing down on the place it is still drawn out towards it, as it was
+ * alive (`applyTide`): being destroyed does not put a hull back in shape.
  */
 function DyingHull({ ship, session, onGone }) {
     const groupRef = useRef(null);
     const hullRef = useRef(null);
     const elapsed = useRef(0);
-    const ripped = isRipped(ship);
-    const seconds = ripped ? ripSeconds(ship) : breakupSeconds(ship);
-    // As it died, from the first frame it is drawn in: a torn hull must not be seen whole for one.
-    const first = useMemo(() => {
-        const pose = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), scale: new THREE.Vector3(1, 1, 1) };
-        if (ripped) ripPose(ship, 0, pose.position, pose.quaternion, pose.scale);
-        else breakupPose(ship, 0, pose.position, pose.quaternion);
-        return pose;
-    }, [ship, ripped]);
+    const seconds = breakupSeconds(ship);
 
     useFrame(() => {
         const group = groupRef.current;
@@ -339,10 +322,6 @@ function DyingHull({ ship, session, onGone }) {
             onGone(ship);
             return;
         }
-        if (ripped) {
-            ripPose(ship, elapsed.current, group.position, group.quaternion, group.scale);
-            return;
-        }
         breakupPose(ship, elapsed.current, group.position, scratchQuaternion);
         group.quaternion.copy(scratchQuaternion);
         group.scale.setScalar(1);
@@ -350,7 +329,7 @@ function DyingHull({ ship, session, onGone }) {
     });
 
     return (
-        <group ref={groupRef} position={first.position} quaternion={first.quaternion} scale={first.scale}>
+        <group ref={groupRef} position={ship.position} quaternion={ship.quaternion}>
           <group ref={hullRef}>
             <ShipModel modelId={ship.cls.model} faction={ship.faction} />
           </group>
@@ -368,8 +347,7 @@ export default function ShipsLayer({ session }) {
         const unsubscribe = [
             events.on(GAME_EVENTS.SHIP_DESTROYED, ({ ship }) => {
                 const kind = ship.cls.kind;
-                // Gone in one blast, unless it is big - or was being torn apart, whatever its size.
-                if (!ship.cls.model || (kind !== 'capital' && kind !== 'station' && !isRipped(ship))) return;
+                if (!ship.cls.model || (kind !== 'capital' && kind !== 'station')) return;
                 setDying((list) => [...list, ship]);
             }),
             // Shields light up where they are struck.

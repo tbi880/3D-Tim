@@ -156,11 +156,10 @@ export class IntroStage {
             if (ship.alive && show.placeShip(index, elapsed, ship.position, ship.quaternion)) world.removeShip(ship);
         });
         if (straggler.alive) {
-            const { tidal, torn } = show.placeStraggler(elapsed, straggler.position, straggler.quaternion);
-            straggler.tidal = tidal;
-            if (torn) {
-                // The wreck keeps falling the way it was going.
+            if (show.placeStraggler(elapsed, straggler.position, straggler.quaternion)) {
+                // The wreck keeps falling the way it was going, and breaks up while the act is still on to show it.
                 straggler.velocity.copy(show.hole).multiplyScalar(show.fallSpeed(elapsed));
+                straggler.breakupSeconds = this.timing.fall.straggler.breakup;
                 destroyShip(world, straggler, null, { shown: true });
             }
         }
