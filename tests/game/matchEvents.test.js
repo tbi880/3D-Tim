@@ -37,30 +37,47 @@ function play(director, until, site = () => ({ planet: SECOND, at: [1, 2, 3] }),
 
 // ---- The timetable ---------------------------------------------------------------------------
 
-test('nothing happens while new pilots find their feet, then one event at a time with a rest between', () => {
-    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+test('a match has one event: a flare or a pod, by chance, at a moment of chance in the middle of it', () => {
+    assert.equal(TIMING.count, 1);
+    const flareCourse = [BR_EVENT.FLARE_WARNING, BR_EVENT.FLARE_START, BR_EVENT.FLARE_END];
+    const dropCourse = [BR_EVENT.DROP_WARNING, BR_EVENT.DROP_LANDED, BR_EVENT.DROP_LOST];
+    const kinds = new Set();
+    const moments = new Set();
+    for (let seed = 1; seed <= 40; seed++) {
         const director = new EventDirector({ timing: TIMING, seed });
-        const turns = play(director, 900);
+        // Far longer than any match: there is still only the one.
+        const turns = play(director, 3000);
         const names = turns.map(([, name]) => name);
-        const [first] = turns;
-        assert.ok(first[0] >= TIMING.firstAfter[0] && first[0] <= TIMING.firstAfter[1] + 0.1, `seed ${seed}: the first warning at ${first[0]} s`);
+        assert.ok([flareCourse, dropCourse].some((course) => course.join() === names.join()), `seed ${seed}: ${names}`);
+        const [[warnedAt]] = turns;
+        assert.ok(warnedAt >= TIMING.at[0] && warnedAt <= TIMING.at[1] + 0.1, `seed ${seed}: the warning at ${warnedAt} s`);
+        assert.deepEqual([director.left, director.nextAt, director.flare, director.drop], [0, Infinity, null, null]);
+        kinds.add(names[0]);
+        moments.add(Math.round(warnedAt / 60));
+    }
+    assert.deepEqual([...kinds].sort(), [BR_EVENT.DROP_WARNING, BR_EVENT.FLARE_WARNING], 'either kind, from match to match');
+    assert.ok(moments.size >= 4, 'early in one match, late in another');
+    assert.ok(TIMING.at[0] >= 120, 'never while new pilots are finding their feet');
+});
 
-        // Each event runs its whole course before the next is announced.
-        const flareCourse = [BR_EVENT.FLARE_WARNING, BR_EVENT.FLARE_START, BR_EVENT.FLARE_END];
-        const dropCourse = [BR_EVENT.DROP_WARNING, BR_EVENT.DROP_LANDED, BR_EVENT.DROP_LOST];
+test('were a match to have more, they would come one at a time, with a rest between and the kinds in turns', () => {
+    const timing = { ...TIMING, count: 4 };
+    for (const seed of [1, 2, 3, 4, 5, 6]) {
+        const director = new EventDirector({ timing, seed });
+        const turns = play(director, 4000);
+        assert.equal(turns.length, 12, `seed ${seed}: four events, three turns each`);
         const kinds = [];
-        for (let at = 0; at + 2 < names.length; at += 3) {
-            const course = names.slice(at, at + 3);
-            assert.ok([flareCourse, dropCourse].some((expected) => expected.join() === course.join()), `seed ${seed}: ${course}`);
-            kinds.push(course[0] === BR_EVENT.FLARE_WARNING ? MATCH_EVENT.FLARE : MATCH_EVENT.DROP);
+        for (let at = 0; at < turns.length; at += 3) {
+            kinds.push(turns[at][1] === BR_EVENT.FLARE_WARNING ? MATCH_EVENT.FLARE : MATCH_EVENT.DROP);
+            assert.ok([BR_EVENT.FLARE_END, BR_EVENT.DROP_LOST].includes(turns[at + 2][1]), 'each runs its whole course before the next is announced');
             if (at + 3 < turns.length) {
                 const rest = turns[at + 3][0] - turns[at + 2][0];
-                assert.ok(rest >= TIMING.interval[0] - 0.2 && rest <= TIMING.interval[1] + 0.2, `seed ${seed}: ${rest} s between events`);
+                assert.ok(rest >= timing.interval[0] - 0.2 && rest <= timing.interval[1] + 0.2, `seed ${seed}: ${rest} s between events`);
             }
         }
         // Both kinds have their turn before either comes again.
         for (let at = 0; at + 1 < kinds.length; at += 2) assert.notEqual(kinds[at], kinds[at + 1], `seed ${seed}: ${kinds}`);
-        assert.ok(kinds.length >= 4);
+        assert.equal(director.nextAt, Infinity);
     }
 });
 
@@ -109,7 +126,8 @@ test('a pod with nowhere to drop becomes a flare; a slower match waits longer; a
     assert.equal(slow.nextAt, usual.nextAt * 2);
 
     const none = new EventDirector({ timing: TIMING, seed: 5, enabled: false });
-    assert.deepEqual(play(none, 600), []);
+    assert.deepEqual(play(none, 3000), []);
+    assert.deepEqual(play(new EventDirector({ timing: { ...TIMING, count: 0 }, seed: 5 }), 3000), []);
 });
 
 test('a timetable goes on from what another device saved, and takes no rubbish', () => {
@@ -125,11 +143,24 @@ test('a timetable goes on from what another device saved, and takes no rubbish',
     assert.deepEqual(next.drop, director.drop, 'the pod is where it was, and already there: nothing is said twice');
     assert.deepEqual(next.bag, [MATCH_EVENT.FLARE]);
     assert.deepEqual(play(next, 10 + DROP.warning + 6, undefined, 10 + DROP.warning + 4), []);
+    // The match has had its event: when the pod has gone, the new host does not draw another.
+    assert.deepEqual([saved.left, saved.nextAt, next.left, next.nextAt], [0, null, 0, Infinity]);
+    assert.deepEqual(play(next, 3000, undefined, 10 + DROP.warning + 6).map(([, name]) => name), [BR_EVENT.DROP_LOST]);
+    // One that was still to come, comes when it was to.
+    const early = new EventDirector({ timing: TIMING, seed: 3 });
+    const waiting = new EventDirector({ timing: TIMING, seed: 99 });
+    waiting.restore(JSON.parse(JSON.stringify(early.save())), 30, isPlanet);
+    assert.deepEqual([waiting.left, waiting.nextAt], [1, early.nextAt]);
 
     const rubbish = new EventDirector({ timing: TIMING, seed: 99 });
     rubbish.restore({ nextAt: 'soon', bag: ['flare', 'meteor', {}], flare: [1, 'x'], drop: { planet: 'nowhere', item: 'nanoCoating', at: [0, 0, 0], landsAt: 5, leavesAt: 500 } }, 40, isPlanet);
-    assert.ok(Number.isFinite(rubbish.nextAt) && rubbish.nextAt > 40, 'a wait of its own');
+    assert.deepEqual([rubbish.left, rubbish.nextAt], [0, Infinity], 'a timetable that does not say an event is left has none: nothing is invented');
     assert.deepEqual([rubbish.bag, rubbish.flare, rubbish.drop], [[MATCH_EVENT.FLARE], null, null]);
+    rubbish.restore({ left: 99, nextAt: 'soon' }, 40, isPlanet);
+    assert.equal(rubbish.left, TIMING.count, 'never more than a match has');
+    assert.ok(Number.isFinite(rubbish.nextAt) && rubbish.nextAt > 40, 'a wait of its own');
+    rubbish.restore({ left: -3, nextAt: 50 }, 40, isPlanet);
+    assert.deepEqual([rubbish.left, rubbish.nextAt], [0, Infinity]);
     rubbish.restore({ drop: { planet: SECOND, item: 'a bomb', at: [0, 0, 0], landsAt: 5, leavesAt: 500 } }, 40, isPlanet);
     assert.equal(rubbish.drop, null);
     rubbish.restore({ drop: { planet: SECOND, item: 'nanoCoating', at: [0, NaN, 0], landsAt: 5, leavesAt: 500 } }, 40, isPlanet);
@@ -218,25 +249,38 @@ function arrange(seats, settings = {}) {
     /** The next event is this one, and its warning sounds now. */
     game.call = (kind) => {
         mode.events.bag = [kind];
+        mode.events.left = 1;
         mode.events.nextAt = mode.clock.time;
         game.run(0.1);
     };
     return game;
 }
 
-test('a room with events has its first one after the opening minutes; a room without has none', () => {
-    const game = arrange({ ann: [DAWN, THIRD], bo: [UMBRA, THIRD] });
-    assert.equal(game.mode.events.enabled, true);
-    game.run(TIMING.firstAfter[0] - 1);
-    assert.deepEqual(game.state('ann').events, { flare: null, drop: null });
-    game.run(TIMING.firstAfter[1] - TIMING.firstAfter[0] + 2);
+test('a room with events has its one event in the middle of the match, the same for every side; a room without has none', () => {
+    const game = arrange({ ann: [DAWN, PLANETS[4]], bo: [UMBRA, PLANETS[4]] });
+    const { events } = game.mode;
+    assert.deepEqual([events.enabled, events.left], [true, 1]);
+    const due = events.nextAt;
+    assert.ok(due >= TIMING.at[0] * game.mode.pace.timeScale && due <= TIMING.at[1] * game.mode.pace.timeScale, `due at ${due} s`);
+    game.server.time = due - 2;
+    game.run(1);
+    assert.deepEqual(game.state('ann').events, { flare: null, drop: null }, 'nothing until then');
+    game.run(2);
     const { flare, drop } = game.state('ann').events;
-    assert.ok(flare || drop, 'the first event is on its way');
+    assert.ok(flare || drop, 'the event is on its way');
     assert.deepEqual(game.state('bo').events, game.state('ann').events, 'the same for both sides');
+    const warnings = () => ['ann', 'bo'].map((name) => game.told(name, BR_EVENT.FLARE_WARNING).length + game.told(name, BR_EVENT.DROP_WARNING).length);
+    assert.deepEqual(warnings(), [1, 1]);
+    // And that was it: the rest of the match has none.
+    game.run(TIMING.interval[1] + DROP.warning + DROP.seconds + 60);
+    assert.deepEqual(game.state('ann').events, { flare: null, drop: null });
+    assert.deepEqual(warnings(), [1, 1]);
+    assert.deepEqual([events.left, events.nextAt], [0, Infinity]);
 
     const quiet = createTestServer(['ann', 'bo']);
     assert.equal(quiet.mode.events.enabled, false);
-    quiet.run(TIMING.firstAfter[1] + 5);
+    quiet.run(60);
+    assert.deepEqual([quiet.mode.events.left, quiet.mode.events.nextAt], [0, Infinity]);
     assert.deepEqual(quiet.mode.describeState(quiet.server.pilots.get('ann')).events, { flare: null, drop: null });
 });
 
@@ -339,7 +383,7 @@ test('the first pilot to reach the pod has what is in it, and points; everybody 
     bo.position.copy(point);
     game.run(1);
     assert.equal(game.who('bo').inventory.counts[drop.item], 0);
-    assert.ok(game.mode.events.nextAt >= game.mode.clock.time + TIMING.interval[0] - 2, 'the wait for the next event starts when this one is over');
+    assert.deepEqual([game.mode.events.left, game.mode.events.nextAt], [0, Infinity], 'the match has had its event');
 });
 
 test('of two pilots at the pod the nearer has it; one who can carry no more of the piece chooses one instead', () => {
@@ -465,6 +509,7 @@ function devices() {
     match.run(0.5);
     const call = (kind) => {
         mode.events.bag = [kind];
+        mode.events.left = 1;
         mode.events.nextAt = mode.clock.time;
         match.run(0.5);
     };
@@ -535,6 +580,7 @@ test('a bot at the planet goes for the pod and takes it', () => {
     }
     game.run(1);
     mode.events.bag = [MATCH_EVENT.DROP];
+    mode.events.left = 1;
     mode.events.nextAt = mode.clock.time;
     game.run(0.2);
     const { drop } = mode.events;

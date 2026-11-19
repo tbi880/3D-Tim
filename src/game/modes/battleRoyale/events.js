@@ -12,8 +12,10 @@ import { isEquipment } from './equipment.js';
  * The timetable is kept on the collapse clock (seconds since the ships entered the system),
  * on the host's device alone; every device is told what is coming and what is on with the
  * match state (`events`, battleRoyaleState.js), and of each turn of it as a mode event
- * (BR_EVENT.FLARE_*, DROP_*). One event at a time: the next is not even drawn until the one
- * before is over, so a pilot is never asked to read two warnings at once.
+ * (BR_EVENT.FLARE_*, DROP_*). They are rare: a match has `timing.count` of them, which is one -
+ * drawn by chance, a flare or a pod, at a moment of chance in the middle of the match. (Were
+ * there more, it would be one at a time: the next is not even drawn until the one before is
+ * over, so a pilot is never asked to read two warnings at once.)
  *
  * It has random numbers of its own (from the match's seed), so a match plays out the same
  * with events as without, up to the moment the first one bites.
@@ -109,8 +111,10 @@ export class EventDirector {
         this.timeScale = timeScale;
         this.enabled = enabled;
         this.rng = createRng(seed);
-        /** When the next event's warning sounds. */
-        this.nextAt = between(this.rng, timing.firstAfter) * timeScale;
+        /** How many events the match still has to come (the one that is coming or on is not one of them). */
+        this.left = enabled ? Math.max(0, Math.floor(timing.count)) : 0;
+        /** When the next event's warning sounds (never, once the match has had its events). */
+        this.nextAt = this.left > 0 ? between(this.rng, timing.at) * timeScale : Infinity;
         /** The kinds still to come before both have had their turn again. */
         this.bag = [];
         this.flare = null;
@@ -133,9 +137,9 @@ export class EventDirector {
         return this.bag.shift();
     }
 
-    /** An event is over: the wait for the next one starts. */
+    /** An event is over: the wait for the next one starts, if the match is to have another. */
     rest(time) {
-        this.nextAt = time + between(this.rng, this.timing.interval) * this.timeScale;
+        this.nextAt = this.left > 0 ? time + between(this.rng, this.timing.interval) * this.timeScale : Infinity;
     }
 
     /**
@@ -165,7 +169,10 @@ export class EventDirector {
                 news.push({ name: BR_EVENT.DROP_LANDED, data: { planet: drop.planet, item: drop.item, seconds: timing.drop.seconds } });
             }
             if (time >= drop.leavesAt) news.push(this.endDrop(time, DROP_END.EXPIRED));
-        } else if (time >= this.nextAt) {
+        } else if (this.left > 0 && time >= this.nextAt) {
+            this.left -= 1;
+            // (Until this one is over there is no next: `rest` sets it then.)
+            this.nextAt = Infinity;
             const site = this.draw() === MATCH_EVENT.DROP ? chooseDropSite(this.rng) : null;
             if (site) {
                 const item = timing.drop.cargo[Math.floor(this.rng() * timing.drop.cargo.length)];
@@ -208,7 +215,9 @@ export class EventDirector {
     save() {
         const { flare, drop } = this;
         return {
-            nextAt: this.nextAt,
+            left: this.left,
+            // (Never is not a number another device could read: `left` says it.)
+            nextAt: Number.isFinite(this.nextAt) ? this.nextAt : null,
             bag: [...this.bag],
             flare: flare && [flare.startsAt, flare.endsAt],
             drop: drop && { planet: drop.planet, item: drop.item, at: [...drop.at], landsAt: drop.landsAt, leavesAt: drop.leavesAt },
@@ -223,7 +232,9 @@ export class EventDirector {
      * @param {(planetId: unknown) => boolean} isPlanet true for the id of a planet of this system
      */
     restore(data, time, isPlanet) {
-        this.nextAt = finite(data?.nextAt, time + between(this.rng, this.timing.interval) * this.timeScale);
+        // (A timetable that does not say how many are left has had them all.)
+        this.left = this.enabled && Number.isInteger(data?.left) ? Math.min(Math.max(0, data.left), Math.max(0, Math.floor(this.timing.count))) : 0;
+        this.nextAt = this.left > 0 ? finite(data?.nextAt, time + between(this.rng, this.timing.interval) * this.timeScale) : Infinity;
         this.bag = Array.isArray(data?.bag) ? data.bag.filter((kind) => KINDS.includes(kind)).slice(0, KINDS.length) : [];
         this.flare = null;
         this.drop = null;

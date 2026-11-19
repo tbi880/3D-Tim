@@ -498,16 +498,19 @@ export const BATTLE_ROYALE = Object.freeze({
 
     /**
      * Things that happen to the whole system while a match is fought (modes/battleRoyale/events.js):
-     * every so often the host draws one, warns every device of it, and plays it - the same
-     * moment for everybody, whichever side they are on. Nothing happens for `firstAfter`
-     * seconds ([least, most]) after the ships enter the system - a new pilot finds their feet
-     * first - and from the end of one event to the warning of the next it is `interval`
-     * seconds; the match's pace scales both. The two kinds are drawn in turns, in an order of
-     * chance. A room set to `events: 'none'` has none.
+     * rare - `count` of them in a whole match, and that is one. The host draws which kind (a
+     * flare or a pod, by chance) and when, warns every device of it, and plays it - the same
+     * moment for everybody, whichever side they are on. Its warning sounds `at` seconds
+     * ([least, most]) after the ships enter the system: somewhere in the middle of a match, never
+     * while new pilots are still finding their feet - and a match that is over sooner has none.
+     * Were `count` more than one, it would be `interval` seconds from the end of one event to
+     * the warning of the next, the kinds in turns. The match's pace scales the times. A room
+     * set to `events: 'none'` has none.
      */
     events: Object.freeze({
-        firstAfter: Object.freeze([90, 130]),
-        interval: Object.freeze([100, 160]),
+        count: 1,
+        at: Object.freeze([180, 540]),
+        interval: Object.freeze([240, 360]),
         /**
          * A solar flare: the dying sun throws off a storm that sweeps every planet at once.
          * `warning` seconds after the alarm it is there, and for `seconds` every shield in the

@@ -64,10 +64,11 @@ cabin does). All of that is picture only while the planet is falling in. Once it
 the host really drags the station and the computer-flown ships towards the hole, and the
 station breaks up (`BattleRoyaleMode.dragStation` / `dragFleets`); pilots' ships are never moved.
 
-Now and then something happens to the whole system (`modes/battleRoyale/events.js`,
-`BATTLE_ROYALE.events`): the host keeps a timetable on the collapse clock - nothing for the
-first minute and a half, then one event at a time, the two kinds in turns - and every device is
-told what is coming (the match state's `events`) and of each turn of it. A **solar flare**:
+Once in a match something happens to the whole system (`modes/battleRoyale/events.js`,
+`BATTLE_ROYALE.events`): the host draws one event - a flare or a pod, by chance - for a moment
+of chance between the third and the ninth minute on the collapse clock (`count`, `at`; a
+match that is over sooner has none), and every device is told what is coming (the match
+state's `events`) and of each turn of it. A **solar flare**:
 eight seconds' warning, then for fifteen every shield in the system recharges at a quarter of
 its rate and nothing sees further than 1500 m - no lock beyond it, the fleets' gunners and the
 computer-flown players pick nothing beyond it, a HUD shows no hostile contact beyond it (`World`
