@@ -188,6 +188,7 @@ function fakeAudio() {
         createBiquadFilter: () => node({ type: 'lowpass', frequency: param(350), Q: param(1) }),
         createBufferSource: () => { made.source += 1; return node({ buffer: null, loop: false }); },
         createBuffer: (channels, length) => ({ getChannelData: () => new Float32Array(length) }),
+        createConvolver: () => node({ buffer: null }),
     };
     return { context, made };
 }
@@ -204,16 +205,16 @@ function engineOn({ context }) {
     return engine;
 }
 
-test('in a black hole\'s pull the pilot hears the hull groan, creak and clang; out of it, or with the game stopped, nothing', () => {
+test('in a black hole\'s pull the pilot hears the hull rumble, moan and sing; out of it, or with the game stopped, nothing', () => {
     const audio = fakeAudio();
     const engine = engineOn(audio);
     const world = new World({ seed: 1 });
     world.setSector('cinder');
     world.spawnShip('kestrel', { position: [0, 0, 0] });
-    const creaks = [];
-    const clangs = [];
-    engine.creak = (strength) => creaks.push(strength);
-    engine.clang = (strength) => clangs.push(strength);
+    const moans = [];
+    const songs = [];
+    engine.moan = (strength) => moans.push(strength);
+    engine.sing = (strength) => songs.push(strength);
     const run = (seconds, active = true) => {
         for (let time = 0; time < seconds; time += 1 / 30) {
             audio.context.currentTime += 1 / 30;
@@ -223,46 +224,62 @@ test('in a black hole\'s pull the pilot hears the hull groan, creak and clang; o
 
     run(5);
     assert.equal(engine.strainVoice.gain.gain.target, 0, 'an ordinary flight is quiet');
-    assert.deepEqual([creaks.length, clangs.length], [0, 0]);
+    assert.deepEqual([moans.length, songs.length], [0, 0]);
 
     Object.assign(world.tide, { falling: 0.2, strain: 0.11 });
     run(20);
     const early = engine.strainVoice.gain.gain.target;
     const pitch = engine.strainVoice.low.frequency.target;
-    assert.ok(early > 0, 'the groan comes up');
-    assert.ok(creaks.length > 0 && clangs.length > 0, 'and the hull creaks and clangs over it');
+    assert.ok(early > 0, 'the rumble comes up');
+    assert.ok(moans.length > 0 && songs.length > 0, 'and the hull moans, and its plates sing, over it');
+    assert.ok(moans.length > songs.length, 'mostly it moans');
 
     Object.assign(world.tide, { falling: 1, strain: 1 });
-    const before = creaks.length + clangs.length;
+    const before = moans.length + songs.length;
     run(20);
     assert.ok(engine.strainVoice.gain.gain.target > early && engine.strainVoice.low.frequency.target > pitch, 'louder and higher as the ship comes apart');
-    assert.ok(creaks.length + clangs.length - before > before * 2);
+    assert.ok(moans.length + songs.length - before > before * 2);
 
     // The menu is open, or the game is otherwise not being played: silence, and no noises saved up for later.
-    const paused = creaks.length + clangs.length;
+    const paused = moans.length + songs.length;
     run(10, false);
     assert.equal(engine.strainVoice.gain.gain.target, 0);
-    assert.equal(creaks.length + clangs.length, paused);
+    assert.equal(moans.length + songs.length, paused);
 
     run(2);
     Object.assign(world.tide, { falling: 0, strain: 0 });
     run(1);
     assert.equal(engine.strainVoice.gain.gain.target, 0, 'and it stops when the pilot gets away');
+    assert.equal(engine.strainVoice.bus.gain.target, 0, 'with whatever moan had begun');
+    Object.assign(world.tide, { falling: 0.5, strain: 0.3 });
+    run(1);
+    assert.ok(engine.strainVoice.bus.gain.target > 0, 'and is heard again when the pull is back');
 });
 
-test('a creak is one sliding, stuttering note and a clang is a bar of several ringing out of tune with a crack on top', () => {
+test('a moan is one long sliding note with a tremor, a singing plate is several notes out of tune; nothing in either is struck, and all of it is heard through the hull', () => {
     const audio = fakeAudio();
     const engine = engineOn(audio);
     const { made } = audio;
+    // Whatever the hull says goes into the hull's own way of being heard, not straight out.
+    const into = [];
+    engine.strainVoice.bus.heard = true;
+    const connect = audio.context.createGain;
+    audio.context.createGain = () => {
+        const gain = connect();
+        const plain = gain.connect;
+        gain.connect = (next) => { if (next?.heard) into.push('bus'); if (next === engine.master) into.push('master'); return plain(next); };
+        return gain;
+    };
     let before = { ...made };
-    engine.creak(0.8);
-    assert.deepEqual([made.oscillator - before.oscillator, made.source - before.source], [2, 0]);
+    engine.moan(0.8);
+    assert.deepEqual([made.oscillator - before.oscillator, made.source - before.source], [2, 0], 'no burst of noise: no blow');
     before = { ...made };
-    engine.clang(0.8);
-    assert.deepEqual([made.oscillator - before.oscillator, made.source - before.source], [4, 1]);
+    engine.sing(0.8);
+    assert.deepEqual([made.oscillator - before.oscillator, made.source - before.source], [5, 0]);
+    assert.deepEqual(into, ['bus', 'bus']);
     // Too faint to hear is not made at all.
     before = { ...made };
-    engine.creak(0);
-    engine.clang(0);
+    engine.moan(0);
+    engine.sing(0);
     assert.deepEqual(made, before);
 });
