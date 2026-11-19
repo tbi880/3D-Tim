@@ -16,7 +16,8 @@ const ROCK_DAMAGE_PER_METRE = 1.3;
 const ROCK_DAMAGE_MAX = 95;
 /** Hull points lost per unit of closing speed (clamped), so a scrape stings but rarely kills. */
 const COLLISION_DAMAGE_PER_SPEED = 0.11;
-const SOLID_KINDS = new Set(['capital', 'station', 'module', 'object']);
+/** The kinds of hull a ship cannot fly through: a pilot's ship bounces off them, and whatever plans a way plans it round them. */
+export const SOLID_KINDS = new Set(['capital', 'station', 'module', 'object']);
 
 /** World position of one of the player's collision spheres (see Ship.collisionSpheres). */
 function sphereCentre(player, sphere, out) {

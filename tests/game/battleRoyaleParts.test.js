@@ -10,6 +10,7 @@ import { drainShip } from '../../src/game/core/systems/damage.js';
 import { World } from '../../src/game/core/World.js';
 import { LOYALTY, LoyaltyRecord, dealFactions, dealSides } from '../../src/game/modes/battleRoyale/allegiance.js';
 import { dockBusyText, isBattle, jumpChoice, jumpStatusText, rankPlayers, rankWinners, sanitizeBattleRoyaleState, upgradesText, watchedPilot } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
+import { chooseArrival, scatterAround } from '../../src/game/modes/battleRoyale/arrival.js';
 import { CollapseClock, PLANET_STATUS } from '../../src/game/modes/battleRoyale/collapse.js';
 import { EQUIPMENT, EQUIPMENT_ORDER, Inventory, isEquipment } from '../../src/game/modes/battleRoyale/equipment.js';
 import { planGarrisons, stationGarrison } from '../../src/game/modes/battleRoyale/garrisons.js';
@@ -607,7 +608,7 @@ test('only the six pieces are equipment', () => {
 
 const zoneAt = (sectorId) => new Zone(sectorId, sectorId, { seed: 3 });
 
-test('in every sector the station stands straight ahead of where ships arrive, its dock at the end of a clear lane', () => {
+test('in every sector the station stands straight ahead of the sector\'s start point, its dock at the end of a clear lane from there', () => {
     const layout = BATTLE_ROYALE.station;
     for (const planet of STAR_SYSTEM.planets) {
         const zone = zoneAt(planet.sectorId);
@@ -640,19 +641,27 @@ test('in every sector the station stands straight ahead of where ships arrive, i
     }
 });
 
-test('a garrison waits inside the ring, out of the hull, and far enough from the arrival point to be left alone', () => {
+test('a garrison waits inside the ring, out of the hull, and far enough from wherever a ship arrives to leave it alone', () => {
     const layout = BATTLE_ROYALE.garrisons;
+    const { arrival, scatter } = BATTLE_ROYALE.jump;
+    const rng = createRng(17);
     for (const planet of STAR_SYSTEM.planets) {
         const zone = zoneAt(planet.sectorId);
         const station = buildStation(zone, BATTLE_ROYALE.station);
-        const arrival = new Vector3().fromArray(SECTORS[planet.sectorId].playerStart.position);
-        for (const faction of NPC_FACTIONS) {
-            for (const ship of stationGarrison(zone, station, faction, BATTLE_ROYALE.garrisons.gate[faction], layout, true)) {
-                assert.equal(ship.faction, faction);
-                assert.equal(ship.ai.engageRange, layout.guardRange);
-                assert.ok(station.ship.distanceToPoint(ship.position) > 30, `${planet.id}: ${ship.classId} in the hull`);
-                const clear = ship.position.distanceTo(arrival) - BATTLE_ROYALE.jump.scatter;
-                assert.ok(clear > layout.guardRange, `${planet.id}: ${ship.classId} ${clear.toFixed(0)} m from the nearest arrival`);
+        const guards = NPC_FACTIONS.flatMap((faction) => stationGarrison(zone, station, faction, BATTLE_ROYALE.garrisons.gate[faction], layout, true));
+        for (const ship of guards) {
+            assert.equal(ship.ai.engageRange, layout.guardRange);
+            assert.ok(station.ship.distanceToPoint(ship.position) > 30, `${planet.id}: ${ship.classId} in the hull`);
+        }
+        assert.deepEqual([...new Set(guards.map((ship) => ship.faction))].sort(), [...NPC_FACTIONS].sort());
+        // Whoever comes - one garrison's enemy, or the pirates, who are both's - and whichever of a group it is.
+        for (const faction of PLAYER_FACTIONS) {
+            for (let i = 0; i < 40; i++) {
+                const spot = scatterAround(zone.world, station, chooseArrival(zone.world, station, faction, arrival, rng), scatter, arrival, rng);
+                for (const ship of guards.filter((guard) => guard.faction !== faction)) {
+                    const clear = ship.position.distanceTo(spot);
+                    assert.ok(clear > layout.guardRange, `${planet.id}: ${ship.classId} ${clear.toFixed(0)} m from a ship of ${faction} that has just arrived`);
+                }
             }
         }
     }

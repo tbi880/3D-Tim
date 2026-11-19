@@ -49,6 +49,16 @@ own device. And aloud, by holding a key - Z for the side, X for everybody, a but
 the left stick's click in the headset: the sound goes straight from device to device, the host
 only says who may be heard, and a pilot who is down is not.
 
+A ship that jumps to a planet - or enters the system - drops out of warp where nobody could
+have known beforehand (`modes/battleRoyale/arrival.js`, `BATTLE_ROYALE.jump.arrival`), so
+nobody can lie in wait for it: the host picks a spot in a wide field round the station as the
+ship arrives - out of the reach of every ship that would fire on it, clear of hulls and rocks,
+with a straight run to the dock, the ship's nose to it - and every device is shown the ship
+there, as it is shown any ship. Ships of one side that arrive within seconds of each other (a
+side entering the system, a squad of reinforcements, comrades who jump together) come out
+together. A pilot who comes back after being shot down still leaves by the door of their
+station's departure hangar.
+
 A planet's fall into the black hole is a show too, and every device plays the same moment of
 it (`modes/battleRoyale/planetFall.js`): the match state carries the host's collapse clock and
 each planet's two times on it, a device keeps that clock running between states (`FallClock`),

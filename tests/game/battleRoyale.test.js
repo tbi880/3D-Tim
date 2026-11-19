@@ -5,9 +5,11 @@ import { ABILITIES, ABILITY_PHASE } from '../../src/game/config/abilities.js';
 import { BATTLE_ROYALE, NPC_FACTIONS, STAR_SYSTEM } from '../../src/game/config/battleRoyale.js';
 import { FACTION, PLAYER } from '../../src/game/config/gameConfig.js';
 import { PLAYER_SHIPS } from '../../src/game/config/playerShips.js';
+import { SECTORS } from '../../src/game/config/sectors.js';
 import { SHIP_CLASSES } from '../../src/game/config/shipClasses.js';
 import { WEAPONS } from '../../src/game/config/weapons.js';
 import { GAME_EVENTS } from '../../src/game/core/EventBus.js';
+import { lookRotation } from '../../src/game/core/math.js';
 import { applyDamage, areHostile, destroyShip, mayAttack } from '../../src/game/core/systems/damage.js';
 import { applyPilotAction } from '../../src/game/core/systems/pilotActions.js';
 import { isValidTarget } from '../../src/game/core/systems/targeting.js';
@@ -2309,6 +2311,11 @@ function withBots(names = ['ann'], settings = {}) {
             if (other !== bot) moveTo(other, parking);
         }
         const ship = moveTo(bot, planet);
+        // These scenes are laid out from the far end of the station's approach lane, nose down it:
+        // the bot is put there, not wherever the match had it drop out of warp (arrival.test.js).
+        const start = SECTORS[STAR_SYSTEM.planets.find((each) => each.id === planet).sectorId].playerStart;
+        ship.position.fromArray(start.position);
+        lookRotation(new Vector3().fromArray(start.facing).normalize(), ship.quaternion);
         const { world } = mode.places.get(planet).zone;
         for (const other of [...world.ships]) {
             if (other !== ship && other.faction !== FACTION.NEUTRAL) world.removeShip(other);
@@ -2500,12 +2507,14 @@ test('a bot that carries a nano coating hides under it when it runs, and puts it
     bot.inventory.counts[EQUIPMENT.NANO_COATING] = 1;
     game.run(1);
     assert.deepEqual([ship.powerMode, ship.cloaked], ['balanced', false], 'not with its shield whole');
+    // (What it carries by now: the one it was given, and another if that is what it chose from the stores.)
+    const carried = bot.inventory.counts[EQUIPMENT.NANO_COATING];
 
     ship.shield = ship.maxShield * 0.1;
     ship.shieldCooldown = 30;
     for (let tick = 0; tick < 40 && !ship.cloaked; tick++) game.run(0.1);
     assert.deepEqual([ship.powerMode, ship.cloaked], ['defense', true], 'it switches to defence, as a person has to');
-    assert.equal(bot.inventory.counts[EQUIPMENT.NANO_COATING], 0);
+    assert.equal(bot.inventory.counts[EQUIPMENT.NANO_COATING], carried - 1);
     game.run(2);
     assert.equal(ship.cloaked, true, 'and does not give itself away while it runs');
 

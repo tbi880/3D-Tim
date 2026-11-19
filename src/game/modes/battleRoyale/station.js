@@ -11,9 +11,10 @@ const scratchPoint = new Vector3();
 const scratchClosest = new Vector3();
 
 /**
- * Where a planet's station stands. The sector's start point is where ships drop out of
- * warp; the station is put straight ahead of it, turned so that its approach lane - the gap
- * in the ring that leads to the dock - runs from there to its door.
+ * Where a planet's station stands. The sector's start point is the far end of its approach
+ * lane: the station is put straight ahead of it, turned so that the lane - the gap in the
+ * ring that leads to the dock - runs from there to its door. (Ships drop out of warp all
+ * round that end of the station, not at the point itself: arrival.js.)
  * @param {{ position: number[], facing: number[] }} start the sector's `playerStart`
  * @param {object} layout BATTLE_ROYALE.station
  * @returns {{ position: Vector3, quaternion: Quaternion, lane: Vector3 }} `lane` is the unit direction ships fly in to dock
@@ -112,7 +113,7 @@ export function buildStation(zone, layout) {
     const laneLength = arrival.distanceTo(station.mouth);
     for (const rock of zone.world.obstacles) {
         const room = rock.radius + layout.clearance;
-        // The lane: the straight line from where ships arrive to the mouth of the dock.
+        // The lane: the straight line from the sector's start point to the mouth of the dock.
         const along = Math.min(laneLength, Math.max(0, scratchPoint.copy(rock.position).sub(arrival).dot(pose.lane)));
         scratchClosest.copy(arrival).addScaledVector(pose.lane, along);
         if (ship.distanceToPoint(rock.position) < room || scratchClosest.distanceTo(rock.position) < room) zone.clearRock(rock);
@@ -121,7 +122,7 @@ export function buildStation(zone, layout) {
 }
 
 /**
- * Where the stargate stands at the planet whose ships arrive at `start`: off that planet's
+ * Where the stargate stands at the planet whose approach lane begins at `start`: off that planet's
  * station, turned as the station is, so ships that came down the approach lane go on
  * through it the same way.
  * @param {{ position: number[], facing: number[] }} start the sector's `playerStart`

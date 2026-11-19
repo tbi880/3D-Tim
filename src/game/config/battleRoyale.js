@@ -328,8 +328,46 @@ export const BATTLE_ROYALE = Object.freeze({
         cooldown: 60,
         /** Seconds from choosing a destination to leaving; the ship can still be shot down. */
         spool: 3,
-        /** Arriving ships are scattered this far around the sector's start point. */
+        /** Ships that arrive together are scattered this far around the spot they drop out of warp at (metres). */
         scatter: 450,
+        /**
+         * Where a ship arriving at a planet drops out of warp (modes/battleRoyale/arrival.js):
+         * never at one known spot - somebody would be waiting at it - but somewhere in a field
+         * round the station, picked by the host's device as the ship arrives. The field, in
+         * the station's own axes: `distance` metres from the station's middle ([nearest,
+         * furthest]: outside its ring), up to `arc` radians either side of the far end of its
+         * approach lane (so never behind its tower), `height` metres over the plane of its
+         * ring ([lowest, highest]). Of `tries` spots the first is taken that has `clearance`
+         * metres of open space round it (no hull, no rock), lies `edge` metres inside the
+         * sector's soft edge, has no hostile hull within `standoff` metres - further than
+         * a garrison on guard looks (`garrisons.guardRange`), than a mothership's alarm
+         * (`carrier.alertRange`) and than any pilot's guns reach, with `scatter` to spare -
+         * and has a clear way in: a straight run to the dock's doorstep (`doorstep` metres
+         * down the approach lane from its mouth) that keeps `runClearance` metres from the
+         * station and every other big hull, so a ship that comes out beside the ring comes
+         * out above it, and one that flies straight on does not fly into it (rocks are for
+         * the pilot to steer round, as everywhere - but where a field of them lies round the
+         * station, of the first `picks` such spots the one whose run keeps furthest from them
+         * is taken). The ship's nose is to the dock.
+         * Where no spot is all that - a place full of enemies - the one furthest from them.
+         * Ships of one side arriving within `together` seconds of each other (a side entering
+         * the system, a squad, comrades jumping as one) come out at the same spot, `scatter`
+         * apart, each with `shipClearance` metres to itself.
+         */
+        arrival: Object.freeze({
+            distance: Object.freeze([3600, 5000]),
+            arc: (2 * Math.PI) / 3,
+            height: Object.freeze([0, 1500]),
+            clearance: 250,
+            shipClearance: 120,
+            standoff: 3500,
+            doorstep: 550,
+            runClearance: 200,
+            edge: 1500,
+            picks: 3,
+            tries: 32,
+            together: 10,
+        }),
     }),
 
     collapse: Object.freeze({
@@ -390,7 +428,10 @@ export const BATTLE_ROYALE = Object.freeze({
      */
     station: Object.freeze({
         classId: 'lanternStation',
-        /** Metres from the middle of the station back down its approach lane to where ships drop out of warp. */
+        /**
+         * Metres from the middle of the station back down its approach lane to the sector's start
+         * point: the far end of the lane, and the middle of the field ships drop out of warp in (`jump.arrival`).
+         */
         arrival: 3400,
         /** The mouth of the dock: a ship within `range` metres of it can clamp on. */
         mouth: Object.freeze([0, -120, 1643]),
@@ -604,7 +645,7 @@ export const BATTLE_ROYALE = Object.freeze({
         /**
          * A garrison with nobody to fight stays on guard: it only goes for ships that come
          * this close (or that shoot at it). Arriving ships drop out of warp further away than
-         * that, so a pilot can look before they leap. Two garrisons at war hunt freely.
+         * that (`jump.arrival.standoff`), so a pilot can look before they leap. Two garrisons at war hunt freely.
          */
         guardRange: 2800,
     }),
@@ -614,8 +655,8 @@ export const BATTLE_ROYALE = Object.freeze({
      * planet) does not go in the ring with the rest - it is far too big - but holds station
      * outside it at `berth` (the station's own axes: off to the Umbra's side of the approach
      * lane, beyond the ring), facing the station, and never moves from there. Its two gun
-     * batteries (`cannonClassId`) are bolted on; neither they nor its beam reach the dock or
-     * where ships arrive. Its hangar (modes/battleRoyale/carriers.js) puts out a flight while an
+     * batteries (`cannonClassId`) are bolted on; neither they nor its beam reach the dock, the
+     * lane's far end, or a ship of another side as it arrives (`jump.arrival.standoff`). Its hangar (modes/battleRoyale/carriers.js) puts out a flight while an
      * enemy is within `alertRange` metres of its hull or `dockRange` of the station's dock: the
      * first `scramble` seconds after one comes, then one every `launchSeconds`, as long as fewer than
      * `wingMax` of its fighters fly - `flights` in all. A flight is `drones` drones, or (by a

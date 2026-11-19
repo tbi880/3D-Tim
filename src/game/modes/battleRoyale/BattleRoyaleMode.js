@@ -3,7 +3,7 @@ import { BATTLE_ROYALE, NPC_FACTIONS, PEOPLE_AS_PIRATES, PLAYER_FACTIONS, SIDE_S
 import { FACTION } from '../../config/gameConfig.js';
 import { RATING_ORDER } from '../../config/playerShips.js';
 import { SECTORS } from '../../config/sectors.js';
-import { createRng, randomUnitVector } from '../../core/math.js';
+import { createRng } from '../../core/math.js';
 import { mergeUpgrades } from '../../core/refit.js';
 import { GAME_EVENTS } from '../../core/EventBus.js';
 import { destroyShip, drainShip, repairShip } from '../../core/systems/damage.js';
@@ -13,6 +13,7 @@ import { cleanUpgrades } from '../../net/match/matchInfo.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { WORLD_EVENT } from '../../net/protocol.js';
 import { LOYALTY, LoyaltyRecord, dealSides, isPirate } from './allegiance.js';
+import { chooseArrival, scatterAround, threatAt } from './arrival.js';
 import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, DROP_END, JUMP_REFUSAL, RESPAWN_REFUSAL } from './battleRoyaleProtocol.js';
 import { BotPilot, seatBots } from './bots.js';
 import { Hangar, berthCarrier, restoreHangars } from './carriers.js';
@@ -27,6 +28,10 @@ import { GATE_TAG, buildGate, buildStation, findStation, ghostStation, stationPo
 import { WarCouncil, shipStrength } from './strategy.js';
 
 const scratchOffset = new Vector3();
+/** What the match's seed is turned by for the run of chances arrivals are drawn from (`arrivalRng`). */
+const ARRIVAL_SEED = 0x51ed270b;
+/** Metres nearer to a spot ships have just arrived at that a hostile hull may have come before the next ship stops following them there. */
+const MUSTER_SLACK = 100;
 const sumLevels = (upgrades) => Object.values(upgrades).reduce((sum, levels) => sum + levels, 0);
 /** `[those that pass, the rest]`. */
 const partition = (list, test) => [list.filter(test), list.filter((item) => !test(item))];
@@ -101,6 +106,8 @@ class Place {
         this.stationHome = stationPose(SECTORS[planet.sectorId].playerStart, BATTLE_ROYALE.station).position;
         /** True once the station has broken up (some seconds after the planet was swallowed: planetFall.js). */
         this.stationFell = !station.ship.alive;
+        /** By side: where its ships last dropped out of warp here, when, and how far the nearest hostile hull was ({ point, at, reach }): those that follow at once come out with them (arrivalPoint). */
+        this.musters = new Map();
     }
 }
 
@@ -122,7 +129,8 @@ class Place {
  *
  * Tuning is in config/battleRoyale.js. The pieces: StarMap (who can jump where), CollapseClock
  * (what falls in when), allegiance (sides and treason), station (the docks, and where the
- * stargate stands), garrisons (the computer-flown ships), carriers (the Umbra's motherships
+ * stargate stands), arrival (where a ship that jumps in drops out of warp), garrisons (the
+ * computer-flown ships), carriers (the Umbra's motherships
  * and their hangars), equipment (what pilots carry), events (the flares and supply pods that
  * come to the whole system: when; what they do is here, under "The system's events"),
  * bots (the computer-flown players), strategy (where each side's bots and reinforcements go)
@@ -146,6 +154,8 @@ export class BattleRoyaleMode {
         /** Server time at which the ships entered the system: the collapse counts from there. */
         this.startedAt = 0;
         this.rng = createRng(info.seed);
+        /** Where ships drop out of warp is drawn from a run of its own: how many spots had to be tried changes nothing else in the match. */
+        this.arrivalRng = createRng((info.seed ^ ARRIVAL_SEED) >>> 0);
         this.map = new StarMap(STAR_SYSTEM);
         /** @type {Map<string, Contestant>} by player id */
         this.contestants = new Map();
@@ -420,13 +430,13 @@ export class BattleRoyaleMode {
 
     /**
      * Puts a contestant in a (new) ship at a planet. Arriving (by jump, or at the start) it drops
-     * out of warp scattered around the far end of the station's approach lane, engines idle: a
-     * pilot who is still reading the map does not drift into the garrison. Coming back after
+     * out of warp somewhere round the station - where, nobody knows until it does (arrivalPoint) -
+     * engines idle: a pilot who is still reading the map does not drift into the garrison. Coming back after
      * being shot down (`fromStation`) it comes out of the station's departure hangar under full
      * throttle (stationExit).
      */
     launch(contestant, place, { warpIn = true, hullFraction = 1, fromStation = false } = {}) {
-        const { position, facing } = fromStation ? this.stationExit(place) : this.arrivalPoint(place);
+        const { position, facing } = fromStation ? this.stationExit(place) : this.arrivalPoint(place, contestant.faction);
         contestant.alive = true;
         contestant.respawnAt = null;
         contestant.chooseUntil = null;
@@ -442,13 +452,28 @@ export class BattleRoyaleMode {
         return ship;
     }
 
-    /** Where a ship arriving at a planet drops out of warp: somewhere round the sector's start point. */
-    arrivalPoint(place) {
-        const start = SECTORS[place.zone.sectorId].playerStart;
-        randomUnitVector(this.rng, scratchOffset);
-        scratchOffset.y *= 0.3;
-        const position = new Vector3().fromArray(start.position).addScaledVector(scratchOffset, BATTLE_ROYALE.jump.scatter * (0.3 + this.rng() * 0.7));
-        return { position, facing: start.facing };
+    /**
+     * Where a ship of `faction` arriving at a planet drops out of warp, nose to the station's dock:
+     * a spot nobody could have known beforehand, in the field round the station (arrival.js).
+     * This device decides it; every other is told by the ship itself. Ships of one side that
+     * arrive within moments of each other come out together: the first picks the spot, the
+     * rest are put round it - unless a ship that would fire on them has got nearer to it since.
+     * @returns {{ position: Vector3, facing: Vector3 }}
+     */
+    arrivalPoint(place, faction) {
+        const { arrival, scatter } = BATTLE_ROYALE.jump;
+        const { world } = place.zone;
+        const { time } = this.server;
+        const reach = (point) => Math.min(arrival.standoff, threatAt(world, point, faction, arrival.standoff));
+        let muster = place.musters.get(faction);
+        if (!muster || time - muster.at > arrival.together || reach(muster.point) < muster.reach - MUSTER_SLACK) {
+            const point = chooseArrival(world, place.station, faction, arrival, this.arrivalRng);
+            muster = { point, at: time, reach: reach(point) };
+            place.musters.set(faction, muster);
+        }
+        const position = scatterAround(world, place.station, muster.point, scatter, arrival, this.arrivalRng);
+        const facing = place.station.mouth.clone().sub(position).normalize();
+        return { position, facing };
     }
 
     /**
