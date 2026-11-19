@@ -1,33 +1,26 @@
 /**
  * What a pilot hears of a black hole pulling their ship apart (multiplayer: the planet they are
  * at is falling in, World `tide`): not the sound of being fired on - nothing is firing - but
- * the hull itself. A rumble at the bottom of hearing that never stops while the pull lasts,
- * and over it, now and then and more and more often, the frame moaning - long, low and dark -
- * and once in a while a plate singing one long note. Nothing is struck: no blows, no clatter.
+ * the hull itself, as somebody inside it hears metal being bent: a strain that never stops
+ * while the pull lasts, and over it, now and then and more and more often, the hull groaning -
+ * one long heave that swells, labours and rings out. Nothing is struck: no blows, no clatter.
  *
  * This is only what is heard when; SoundEngine makes the sounds.
  */
 
 /** How hard the hull is heard to strain from the moment the pull starts (0..1): the drain is at full rate from the first second. */
 const STRESS_LEAST = 0.3;
-/** Seconds between two of the hull's noises: at the least strain, and with the ship about to come apart (a moan lasts two or three seconds: they overlap then). */
-const GAP_SLACK = 3;
-const GAP_TAUT = 0.85;
+/** Seconds between two of the hull's groans: at the least strain, and with the ship about to come apart (a groan lasts five or six seconds: they overlap then). */
+const GAP_SLACK = 5;
+const GAP_TAUT = 1.5;
 /** Each gap is this much shorter or longer than that, by chance. */
 const GAP_SPREAD = 0.4;
 /** The first noise comes this soon after the pull takes hold (seconds). */
 const FIRST_GAP = 0.25;
-/** Of the hull's noises, this share are moans; the rest are a plate singing. */
-const MOANS = 0.78;
-/** Above this strain a noise is sometimes two at once: this often at the very end. */
-const DOUBLE_FROM = 0.6;
-const DOUBLE_MOST = 0.5;
 
 export const STRAIN_NOISE = Object.freeze({
-    /** The frame giving: a long, low, dark note that slides and shifts its colour. */
-    MOAN: 'moan',
-    /** A plate singing under the load: one long note, swelling and dying away. */
-    SING: 'sing',
+    /** One heave of the hull (audio/metalStress.js). */
+    GROAN: 'groan',
 });
 
 /**
@@ -44,7 +37,7 @@ export function hullStress(world) {
     return Math.min(1, STRESS_LEAST + (1 - STRESS_LEAST) * Math.max(0, strain));
 }
 
-/** When the hull's noises come: seldom under a little strain, one on top of another near the end. */
+/** When the hull's groans come: seldom under a little strain, one on top of another near the end. */
 export class StrainNoises {
     /** @param {() => number} [random] 0..1, for the tests */
     constructor(random = Math.random) {
@@ -69,11 +62,7 @@ export class StrainNoises {
         const { random } = this;
         const gap = GAP_SLACK + (GAP_TAUT - GAP_SLACK) * stress;
         this.wait = gap * (1 - GAP_SPREAD + 2 * GAP_SPREAD * random());
-        const noise = () => ({ kind: random() < MOANS ? STRAIN_NOISE.MOAN : STRAIN_NOISE.SING, strength: stress * (0.7 + 0.3 * random()) });
-        const noises = [noise()];
-        const doubled = DOUBLE_MOST * Math.max(0, (stress - DOUBLE_FROM) / (1 - DOUBLE_FROM));
-        if (random() < doubled) noises.push(noise());
-        return noises;
+        return [{ kind: STRAIN_NOISE.GROAN, strength: stress * (0.7 + 0.3 * random()) }];
     }
 }
 

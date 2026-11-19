@@ -2,7 +2,8 @@ import { ABILITIES, ABILITY_DENIED_CUE, ABILITY_PHASE, PASSIVES } from '../confi
 import { MUSIC_TRACKS } from '../config/gameConfig.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { SESSION_EVENTS } from '../state/GameSession.js';
-import { STRAIN_NOISE, StrainNoises, hullStress } from './hullStrain.js';
+import { StrainNoises, hullStress } from './hullStrain.js';
+import { HULL_SAMPLE_RATE, HullSoundWorks } from './metalStress.js';
 import { WarpArrivalAudio } from './WarpArrivalAudio.js';
 
 /**
@@ -19,26 +20,22 @@ const MUSIC_FADE_SECONDS = 1.5;
 /** Sounds further than this from the player are not played at all. */
 const HEARING_RANGE = 2600;
 /**
- * A hull in a black hole's pull (hullStrain.js). The sound was shaped on measurements of a
- * recording of metal under stress: nearly all of it lies under 250 Hz - a rumble at the bottom
- * of hearing with slow, dark moans over it whose colour keeps shifting - nothing is struck, and
- * the only bright thing in it is now and then a plate singing one long note. So:
- *
- * How loud the rumble under it all is at its worst, and the pitch its two deepest notes climb from and to (Hz).
+ * A hull in a black hole's pull (hullStrain.js): the sound of metal being bent, heard from
+ * inside it. The sounds themselves are made in metalStress.js, once, a little between frames
+ * (`HULL_WORK_MS` milliseconds of each); here they are played. How loud the steady strain is at
+ * its worst, and a groan at its least and at its worst.
  */
-const RUMBLE_GAIN = 0.9;
-const RUMBLE_PITCH = Object.freeze([22, 29]);
-/** Where a moan's colour lies (Hz): each one sounds through three of these, a little off and sliding. */
-const MOAN_FORMANTS = Object.freeze([80, 92, 114, 126, 154, 178, 208, 226]);
-/** ...and through one place higher up, more faintly: what gives a moan its edge. */
-const MOAN_EDGES = Object.freeze([264, 293, 334, 369, 404, 520]);
-/** How loud all of the strain is. */
-const STRAIN_GAIN = 0.26;
-/** A singing plate: its notes as multiples of the one that is heard, and how strong each is. The two low ones beat against each other. */
-const PLATE_PARTIALS = Object.freeze([[1, 1], [0.338, 0.62], [0.376, 0.5], [0.668, 0.34], [2.005, 0.26]]);
+const HULL_WORK_MS = 2;
+const STRAIN_GAIN = 1;
+const TEXTURE_GAIN = 0.15;
+const GROAN_GAIN = Object.freeze([0.14, 0.3]);
+/** The steady strain is played this much slower or faster (so lower or higher) from the least pull to the worst; a groan anywhere between its two, and bending by up to `GROAN_BEND` of that as it goes. */
+const TEXTURE_RATE = Object.freeze([0.94, 1.07]);
+const GROAN_RATE = Object.freeze([0.86, 1.12]);
+const GROAN_BEND = 0.07;
 /** Seconds the hollow of the hull goes on sounding after a noise in it, and how much of that is mixed in. */
 const HULL_TAIL_SECONDS = 2.2;
-const HULL_TAIL = 0.55;
+const HULL_TAIL = 0.4;
 /** The notes of the repair wave (Hz): a major chord, low to high. */
 const REPAIR_CHORD = Object.freeze([392, 494, 587]);
 
@@ -54,9 +51,10 @@ export class SoundEngine {
         this.unsubscribe = [];
         this.beamVoice = null;
         this.engineVoice = null;
-        /** The rumble of the pilot's hull while a black hole pulls at it, and when its moans and its plates' singing come (hullStrain.js). */
+        /** The strain of the pilot's hull while a black hole pulls at it, when its groans come (hullStrain.js), and the making of those sounds (metalStress.js; null once made). */
         this.strainVoice = null;
         this.strainNoises = new StrainNoises();
+        this.hullWorks = null;
         /** The audio clock at the last `update`, to know how long ago that was. */
         this.updatedAt = null;
         this.music = null;
@@ -86,6 +84,7 @@ export class SoundEngine {
         this.beamVoice = this.createBeamVoice();
         this.engineVoice = this.createEngineVoice();
         this.strainVoice = this.createStrainVoice();
+        this.hullWorks = new HullSoundWorks();
         if (this.musicTrackId) this.startMusic(this.musicTrackId);
     }
 
@@ -249,15 +248,12 @@ export class SoundEngine {
     }
 
     /**
-     * What is always there while a black hole pulls at the pilot's hull: a rumble at the
-     * bottom of hearing - deep noise and two notes that slowly beat - that swells and sinks
-     * by itself. And the way everything else of the strain is heard (`bus`): darkened, and
-     * with the hollow of the hull sounding after it. Silent until `update` finds the pilot's
-     * ship in a black hole's tide.
+     * How the strain of the hull is heard (`bus`): darkened, and with the hollow of the hull
+     * sounding after it - from inside the ship. And the steady strain's own loudness (`gain`);
+     * what plays through it (`loop`) and the groans come once they are made (`installHullSounds`).
      */
     createStrainVoice() {
         const { context } = this;
-        // Everything the hull says goes through here.
         const bus = context.createGain();
         bus.gain.value = STRAIN_GAIN;
         const dark = context.createBiquadFilter();
@@ -272,150 +268,54 @@ export class SoundEngine {
         dark.connect(this.master);
         dark.connect(tail);
         tail.connect(tailGain).connect(this.master);
-
-        // The rumble: noise with all but its depths taken off, and two very low notes.
-        const noise = context.createBufferSource();
-        const deep = context.createBiquadFilter();
-        const deeper = context.createBiquadFilter();
-        const low = context.createOscillator();
-        const high = context.createOscillator();
-        const notes = context.createGain();
-        const swell = context.createGain();
-        const slow = context.createOscillator();
-        const slowDepth = context.createGain();
-        const quick = context.createOscillator();
-        const quickDepth = context.createGain();
         const gain = context.createGain();
-        noise.buffer = this.noiseBuffer;
-        noise.loop = true;
-        deep.type = 'lowpass';
-        deep.frequency.value = 70;
-        deeper.type = 'lowpass';
-        deeper.frequency.value = 42;
-        low.frequency.value = RUMBLE_PITCH[0];
-        high.frequency.value = RUMBLE_PITCH[0] * 1.47;
-        notes.gain.value = 0.16;
-        // It swells and sinks, never twice the same: two slow waves that do not keep step.
-        slow.frequency.value = 0.43;
-        slowDepth.gain.value = 0.28;
-        quick.frequency.value = 2.3;
-        quickDepth.gain.value = 0.16;
-        slow.connect(slowDepth).connect(swell.gain);
-        quick.connect(quickDepth).connect(swell.gain);
         gain.gain.value = 0;
-        noise.connect(deep).connect(deeper).connect(swell);
-        low.connect(notes);
-        high.connect(notes);
-        notes.connect(swell);
-        swell.connect(gain).connect(bus);
-        noise.start();
-        low.start();
-        high.start();
-        slow.start();
-        quick.start();
-        return { gain, low, high, bus };
+        gain.connect(bus);
+        return { gain, bus, loop: null, groans: [], lastGroan: -1 };
+    }
+
+    /** The hull's sounds are made (metalStress.js): the steady strain starts going round, silently until there is a pull; the groans are kept for when they are due. */
+    installHullSounds(works) {
+        const { context, strainVoice } = this;
+        const toBuffer = (samples) => {
+            const buffer = context.createBuffer(1, samples.length, HULL_SAMPLE_RATE);
+            buffer.getChannelData(0).set(samples);
+            return buffer;
+        };
+        const loop = context.createBufferSource();
+        loop.buffer = toBuffer(works.texture);
+        loop.loop = true;
+        loop.playbackRate.value = TEXTURE_RATE[0];
+        loop.connect(strainVoice.gain);
+        loop.start();
+        strainVoice.loop = loop;
+        strainVoice.groans = works.groans.map(toBuffer);
     }
 
     /**
-     * The hull moans: a long, low note that slides a little, heard through three places in
-     * the frame that are themselves giving (so its colour shifts as it goes), swelling slowly
-     * and dying slowly, with a tremor in it.
+     * The hull groans: one heave of it - it swells, labours and rings out - lower or higher
+     * than the last one, and bending a little as it goes.
      * @param {number} strength 0..1
      */
-    moan(strength) {
-        if (!this.context || !this.strainVoice || strength <= 0.01) return;
+    groan(strength) {
+        const voice = this.strainVoice;
+        if (!this.context || !voice || voice.groans.length === 0 || strength <= 0.01) return;
         const { context } = this;
         const start = context.currentTime;
-        const duration = 1.6 + Math.random() * 2.4;
-        const pitch = 21 + Math.random() * 19;
-        const slide = Math.random() < 0.5 ? 1.08 + Math.random() * 0.18 : 0.8 + Math.random() * 0.12;
-        const reed = context.createOscillator();
-        const body = context.createGain();
-        const tremor = context.createOscillator();
-        const tremorDepth = context.createGain();
-        const envelope = context.createGain();
-        reed.type = 'sawtooth';
-        reed.frequency.setValueAtTime(pitch, start);
-        reed.frequency.exponentialRampToValueAtTime(pitch * slide, start + duration);
-        tremor.frequency.value = 6 + Math.random() * 5;
-        tremorDepth.gain.value = 0.2;
-        tremor.connect(tremorDepth).connect(body.gain);
-        reed.connect(body);
-
-        // Three places in the frame, each sliding its own way.
-        const places = [...MOAN_FORMANTS].sort(() => Math.random() - 0.5).slice(0, 3);
-        places.forEach((place, index) => {
-            const formant = context.createBiquadFilter();
-            const share = context.createGain();
-            const from = place * (0.95 + Math.random() * 0.1);
-            formant.type = 'bandpass';
-            formant.Q.value = 9;
-            formant.frequency.setValueAtTime(from, start);
-            formant.frequency.exponentialRampToValueAtTime(from * (0.87 + Math.random() * 0.28), start + duration);
-            share.gain.value = 1 - index * 0.22;
-            body.connect(formant).connect(share).connect(envelope);
-        });
-        // One place higher up, fainter.
-        const edge = context.createBiquadFilter();
-        const edgeShare = context.createGain();
-        const edgeFrom = MOAN_EDGES[Math.floor(Math.random() * MOAN_EDGES.length)] * (0.95 + Math.random() * 0.1);
-        edge.type = 'bandpass';
-        edge.Q.value = 7;
-        edge.frequency.setValueAtTime(edgeFrom, start);
-        edge.frequency.exponentialRampToValueAtTime(edgeFrom * (0.87 + Math.random() * 0.28), start + duration);
-        edgeShare.gain.value = 0.55;
-        body.connect(edge).connect(edgeShare).connect(envelope);
-        // And a little of the note as it is, with the worst of its rasp off it.
-        const chest = context.createBiquadFilter();
-        const chestShare = context.createGain();
-        chest.type = 'lowpass';
-        chest.frequency.value = 650;
-        chestShare.gain.value = 0.16;
-        body.connect(chest).connect(chestShare).connect(envelope);
-
-        // (Little of the note gets through the frame: this is far more than is heard.)
-        const peak = 0.5 + 1.4 * strength;
-        const swollen = start + duration * (0.18 + Math.random() * 0.2);
-        envelope.gain.setValueAtTime(0.0001, start);
-        envelope.gain.exponentialRampToValueAtTime(peak, swollen);
-        envelope.gain.exponentialRampToValueAtTime(peak * 0.6, start + duration * 0.7);
-        envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-        envelope.connect(this.strainVoice.bus);
-        reed.start(start);
-        tremor.start(start);
-        reed.stop(start + duration + 0.05);
-        tremor.stop(start + duration + 0.05);
-    }
-
-    /**
-     * A plate somewhere in the hull sings: not struck - it swells, one long note with others
-     * under it that are not in tune with it (which is what makes it metal), sinking a little
-     * as it dies away.
-     * @param {number} strength 0..1
-     */
-    sing(strength) {
-        if (!this.context || !this.strainVoice || strength <= 0.01) return;
-        const { context } = this;
-        const start = context.currentTime;
-        const duration = 1 + Math.random() * 1.1;
-        const pitch = 620 + Math.random() * 320;
-        const swollen = start + 0.12 + Math.random() * 0.2;
-        const peak = 0.2 + 0.45 * strength;
-        const envelope = context.createGain();
-        envelope.gain.setValueAtTime(0.0001, start);
-        envelope.gain.exponentialRampToValueAtTime(peak, swollen);
-        envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-        envelope.connect(this.strainVoice.bus);
-        for (const [multiple, share] of PLATE_PARTIALS) {
-            const partial = context.createOscillator();
-            const level = context.createGain();
-            partial.frequency.setValueAtTime(pitch * multiple, start);
-            partial.frequency.exponentialRampToValueAtTime(pitch * multiple * 0.982, start + duration);
-            level.gain.value = share;
-            partial.connect(level).connect(envelope);
-            partial.start(start);
-            partial.stop(start + duration + 0.05);
-        }
+        // Never the same one twice running.
+        let index = Math.floor(Math.random() * voice.groans.length);
+        if (index === voice.lastGroan) index = (index + 1) % voice.groans.length;
+        voice.lastGroan = index;
+        const buffer = voice.groans[index];
+        const rate = GROAN_RATE[0] + (GROAN_RATE[1] - GROAN_RATE[0]) * Math.random();
+        const source = context.createBufferSource();
+        const level = context.createGain();
+        source.buffer = buffer;
+        source.playbackRate.setValueAtTime(rate, start);
+        source.playbackRate.linearRampToValueAtTime(rate * (1 + GROAN_BEND * (Math.random() * 2 - 1)), start + buffer.duration / rate);
+        level.gain.value = GROAN_GAIN[0] + (GROAN_GAIN[1] - GROAN_GAIN[0]) * strength;
+        source.connect(level).connect(voice.bus);
+        source.start(start);
     }
 
     // ---- Event handlers -----------------------------------------------------------------
@@ -639,7 +539,7 @@ export class SoundEngine {
 
     // ---- Per-frame ----------------------------------------------------------------------
 
-    /** Keeps the continuous voices (beam hum, engine rumble, a hull's rumble in a black hole's pull) in step with the player's ship. */
+    /** Keeps the continuous voices (beam hum, engine rumble, a hull's strain in a black hole's pull) in step with the player's ship. */
     update(world, active) {
         if (!this.context) return;
         const now = this.context.currentTime;
@@ -657,21 +557,21 @@ export class SoundEngine {
     }
 
     /**
-     * The pilot's hull in a black hole's pull (`stress` 0..1, hullStrain.js): the rumble swells
-     * and climbs with it, and the moans and the singing of its plates come when their time does.
+     * The pilot's hull in a black hole's pull (`stress` 0..1, hullStrain.js): the steady strain
+     * swells and climbs with it, and the groans come when their time does. (Until the sounds
+     * are made there is nothing to hear: they are, long before a planet first falls in.)
      */
     updateStrain(stress, dt, now) {
-        const { gain, low, high, bus } = this.strainVoice;
-        const pitch = RUMBLE_PITCH[0] + (RUMBLE_PITCH[1] - RUMBLE_PITCH[0]) * stress;
-        // Away from the pull, a moan that had begun is not left to finish: only the hollow of the hull sounds on a moment.
-        bus.gain.setTargetAtTime(stress > 0 ? STRAIN_GAIN : 0, now, stress > 0 ? 0.05 : 0.3);
-        gain.gain.setTargetAtTime(stress > 0 ? RUMBLE_GAIN * (0.45 + 0.55 * stress) : 0, now, stress > 0 ? 0.6 : 0.25);
-        low.frequency.setTargetAtTime(pitch, now, 0.8);
-        high.frequency.setTargetAtTime(pitch * 1.47, now, 0.8);
-        for (const noise of this.strainNoises.update(dt, stress)) {
-            if (noise.kind === STRAIN_NOISE.MOAN) this.moan(noise.strength);
-            else this.sing(noise.strength);
+        if (this.hullWorks?.work(HULL_WORK_MS)) {
+            this.installHullSounds(this.hullWorks);
+            this.hullWorks = null;
         }
+        const { gain, bus, loop } = this.strainVoice;
+        // Away from the pull, a groan that had begun is not left to finish: only the hollow of the hull sounds on a moment.
+        bus.gain.setTargetAtTime(stress > 0 ? STRAIN_GAIN : 0, now, stress > 0 ? 0.05 : 0.3);
+        gain.gain.setTargetAtTime(stress > 0 ? TEXTURE_GAIN * (0.4 + 0.6 * stress) : 0, now, stress > 0 ? 0.6 : 0.25);
+        loop?.playbackRate.setTargetAtTime(TEXTURE_RATE[0] + (TEXTURE_RATE[1] - TEXTURE_RATE[0]) * stress, now, 1.5);
+        for (const noise of this.strainNoises.update(dt, stress)) this.groan(noise.strength);
     }
 
     /** Two rising notes the moment the pilot's own ability has recharged. */

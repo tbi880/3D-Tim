@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SoundEngine } from '../../src/game/audio/SoundEngine.js';
 import { STRAIN_NOISE, StrainNoises, hullStress } from '../../src/game/audio/hullStrain.js';
+import { HULL_MODES, HULL_SAMPLE_RATE, HULL_SOUNDS, HullSound, HullSoundWorks } from '../../src/game/audio/metalStress.js';
 import { BATTLE_ROYALE, STAR_SYSTEM } from '../../src/game/config/battleRoyale.js';
 import { GAME_EVENTS } from '../../src/game/core/EventBus.js';
 import { World } from '../../src/game/core/World.js';
@@ -134,7 +135,7 @@ function dice(seed) {
     };
 }
 
-test('the hull\'s noises: none without strain, the first at once, and more and more often as it comes apart', () => {
+test('the hull\'s groans: none without strain, the first at once, and more and more often as it comes apart', () => {
     assert.deepEqual(listen(0, 30, dice(1)), []);
 
     const noises = new StrainNoises(dice(2));
@@ -142,24 +143,24 @@ test('the hull\'s noises: none without strain, the first at once, and more and m
     for (let step = 1; step <= 30 && first === null; step++) if (noises.update(1 / 30, 0.3).length > 0) first = step / 30;
     assert.ok(first !== null && first <= 0.5, 'the pull is heard as soon as it takes hold');
 
-    const slack = listen(0.3, 60, dice(3));
-    const taut = listen(1, 60, dice(3));
-    assert.ok(slack.length >= 20 && slack.length <= 50, `${slack.length} in a minute at the start`);
-    assert.ok(taut.length > slack.length * 3, `${taut.length} in a minute at the end`);
+    const slack = listen(0.3, 120, dice(3));
+    const taut = listen(1, 120, dice(3));
+    assert.ok(slack.length >= 20 && slack.length <= 45, `${slack.length} in two minutes at the start`);
+    assert.ok(taut.length > slack.length * 2.3, `${taut.length} in two minutes at the end`);
+    // A groan lasts five or six seconds: at the end they lie one on top of another, but not a dozen deep.
+    assert.ok(taut.length <= 120);
     for (const noise of [...slack, ...taut]) {
-        assert.ok(Object.values(STRAIN_NOISE).includes(noise.kind));
+        assert.equal(noise.kind, STRAIN_NOISE.GROAN);
         assert.ok(noise.strength > 0 && noise.strength <= 1);
     }
-    // Both kinds are heard, and the hull is louder about it at the end.
-    for (const kind of Object.values(STRAIN_NOISE)) assert.ok(taut.some((noise) => noise.kind === kind) && slack.some((noise) => noise.kind === kind));
     const mean = (list) => list.reduce((sum, noise) => sum + noise.strength, 0) / list.length;
-    assert.ok(mean(taut) > mean(slack) * 2);
+    assert.ok(mean(taut) > mean(slack) * 2, 'and the hull is louder about it at the end');
 });
 
 test('the hull falls silent when the pull lets go, and starts again at once when it comes back', () => {
     const noises = new StrainNoises(dice(4));
     let count = 0;
-    for (let step = 0; step < 90; step++) count += noises.update(1 / 30, 0.8).length;
+    for (let step = 0; step < 300; step++) count += noises.update(1 / 30, 0.8).length;
     assert.ok(count > 0);
     for (let step = 0; step < 300; step++) assert.deepEqual(noises.update(1 / 30, 0), []);
     let again = null;
@@ -167,7 +168,98 @@ test('the hull falls silent when the pull lets go, and starts again at once when
     assert.ok(again !== null && again <= 15);
 });
 
-// ---- The sounds themselves ---------------------------------------------------------------------
+// ---- The sounds themselves (audio/metalStress.js) ----------------------------------------------
+
+/** How strongly `pitch` (Hz) sounds in `samples`: its power in half-second pieces (two hertz wide), averaged. */
+function strengthAt(samples, pitch, sampleRate = HULL_SAMPLE_RATE) {
+    const piece = Math.floor(sampleRate / 2);
+    let power = 0;
+    let pieces = 0;
+    for (let from = 0; from + piece <= samples.length; from += piece) {
+        let re = 0;
+        let im = 0;
+        for (let i = 0; i < piece; i++) {
+            const angle = (2 * Math.PI * pitch * i) / sampleRate;
+            const shaped = samples[from + i] * (0.5 - 0.5 * Math.cos((2 * Math.PI * i) / piece));
+            re += shaped * Math.cos(angle);
+            im += shaped * Math.sin(angle);
+        }
+        power += re * re + im * im;
+        pieces += 1;
+    }
+    return Math.sqrt(power / pieces);
+}
+const loudness = (samples, from = 0, to = samples.length) => {
+    let sum = 0;
+    for (let i = from; i < to; i++) sum += samples[i] * samples[i];
+    return Math.sqrt(sum / (to - from));
+};
+const second = (seconds) => Math.floor(seconds * HULL_SAMPLE_RATE);
+
+test('a groan is the hull\'s own notes sounding, not a tune: it swells, labours unevenly, and rings out to nothing', () => {
+    const groan = new HullSound({ kind: 'groan', seconds: 6, seed: 5 }).finishNow();
+    assert.equal(groan.length, second(6));
+    assert.ok(groan.every(Number.isFinite));
+    let peak = 0;
+    for (const value of groan) peak = Math.max(peak, Math.abs(value));
+    assert.ok(peak > 0.8 && peak <= 0.9001, 'as loud as it can be without clipping');
+
+    // The notes of the hull stand far out of what lies between them: that is what makes it metal.
+    for (const [pitch, between] of [[124.6, 140], [227.8, 252], [782.3, 715], [782.3, 900]]) {
+        assert.ok(strengthAt(groan, pitch) > strengthAt(groan, between) * 4, `${pitch} Hz rings; ${between} Hz does not`);
+    }
+    // Low and dark: next to nothing of it is up where a blow or a squeal would be.
+    assert.ok(strengthAt(groan, 124.6) > strengthAt(groan, 1564) * 3);
+
+    // Its shape: from nothing, up within a second, uneven while the force is on, then dying away for more than a second.
+    assert.ok(loudness(groan, 0, second(0.1)) < loudness(groan, second(1), second(3)) * 0.2);
+    const body = [];
+    for (let at = 0.75; at < 3.25; at += 0.25) body.push(loudness(groan, second(at), second(at + 0.25)));
+    assert.ok(Math.max(...body) > Math.min(...body) * 1.3, 'now more, now less');
+    assert.ok(Math.min(...body) > loudness(groan, second(1), second(3)) * 0.3, 'but never gone while the force is on');
+    const ringing = loudness(groan, second(4.2), second(4.6));
+    assert.ok(ringing > 0 && ringing < loudness(groan, second(1), second(3)) * 0.5, 'the force has let go: what is left is ringing');
+    assert.ok(loudness(groan, second(5.8), second(6)) < ringing * 0.2, 'and that dies away');
+    assert.ok(Math.abs(groan.at(-1)) < 0.01, 'to nothing: no click when it stops');
+});
+
+test('the steady strain goes round without a seam, and no two sounds are alike - but each is the same every time', () => {
+    const texture = new HullSound({ kind: 'texture', seconds: 3, seed: 7 }).finishNow();
+    let step = 0;
+    for (let i = 1; i < texture.length; i++) step += Math.abs(texture[i] - texture[i - 1]);
+    step /= texture.length;
+    assert.ok(Math.abs(texture[0] - texture.at(-1)) < step * 4, 'its end runs into its beginning');
+    // As loud at the start of the round as in the middle: it is already sounding when it comes round.
+    assert.ok(loudness(texture, 0, second(0.5)) > loudness(texture, second(1), second(2)) * 0.5);
+
+    const again = new HullSound({ kind: 'texture', seconds: 3, seed: 7 }).finishNow();
+    assert.deepEqual(again, texture);
+    const other = new HullSound({ kind: 'texture', seconds: 3, seed: 8 }).finishNow();
+    assert.notDeepEqual(other, texture);
+});
+
+test('a device makes the sounds a little at a time, and ends with the same sounds as making them at once', () => {
+    let clock = 0;
+    // Every look at the clock costs a millisecond: each call to `work(2)` gets about two pieces done.
+    const works = new HullSoundWorks(() => (clock += 1));
+    let calls = 0;
+    while (!works.work(2)) {
+        calls += 1;
+        assert.ok(calls < 5000);
+    }
+    assert.ok(calls > 20, 'not all in one frame');
+    assert.equal(works.done, true);
+    assert.equal(works.groans.length, HULL_SOUNDS.filter((sound) => sound.kind === 'groan').length);
+    assert.ok(works.groans.length >= 3, 'enough of them not to hear the same one over and over');
+    const [first] = HULL_SOUNDS.filter((sound) => sound.kind === 'groan');
+    assert.deepEqual(works.groans[0], new HullSound(first).finishNow());
+    assert.equal(works.texture.length, second(HULL_SOUNDS.find((sound) => sound.kind === 'texture').seconds));
+    // Light enough for a phone: the notes of every sound, at a rate that leaves nothing out.
+    assert.ok(HULL_SAMPLE_RATE >= 4 * Math.max(...HULL_MODES.map(([pitch]) => pitch)));
+    assert.ok(HULL_SOUNDS.reduce((sum, sound) => sum + sound.seconds, 0) * HULL_SAMPLE_RATE * HULL_MODES.length < 15e6);
+});
+
+// ---- Playing them ---------------------------------------------------------------------------------
 
 /** A stand-in for a browser's audio: every node is counted, and every setting keeps what it was last told. */
 function fakeAudio() {
@@ -176,25 +268,26 @@ function fakeAudio() {
         value,
         target: null,
         setValueAtTime(to) { this.value = to; },
+        linearRampToValueAtTime(to) { this.ramp = to; },
         exponentialRampToValueAtTime() {},
         setTargetAtTime(to) { this.target = to; },
     });
-    const node = (extra = {}) => ({ connect(next) { return next; }, start() {}, stop() {}, ...extra });
+    const node = (extra = {}) => ({ connect(next) { this.into = next; return next; }, start() { this.started = true; }, stop() {}, ...extra });
     const context = {
         currentTime: 0,
         sampleRate: 8000,
         createOscillator: () => { made.oscillator += 1; return node({ type: 'sine', frequency: param(440) }); },
         createGain: () => node({ gain: param(1) }),
         createBiquadFilter: () => node({ type: 'lowpass', frequency: param(350), Q: param(1) }),
-        createBufferSource: () => { made.source += 1; return node({ buffer: null, loop: false }); },
-        createBuffer: (channels, length) => ({ getChannelData: () => new Float32Array(length) }),
+        createBufferSource: () => { made.source += 1; const source = node({ buffer: null, loop: false, playbackRate: param(1) }); made.last = source; return source; },
+        createBuffer: (channels, length, sampleRate) => { const data = new Float32Array(length); return { length, sampleRate, duration: length / sampleRate, getChannelData: () => data }; },
         createConvolver: () => node({ buffer: null }),
     };
     return { context, made };
 }
 
-/** A sound engine with its voices built on the stand-in, as `unlock` builds them in a browser. */
-function engineOn({ context }) {
+/** A sound engine with its voices built on the stand-in, as `unlock` builds them in a browser - the hull's sounds already made. */
+function engineOn({ context }, { made = true } = {}) {
     const engine = new SoundEngine({ assetBaseUrl: '' });
     engine.context = context;
     engine.master = context.createGain();
@@ -202,84 +295,109 @@ function engineOn({ context }) {
     engine.beamVoice = engine.createBeamVoice();
     engine.engineVoice = engine.createEngineVoice();
     engine.strainVoice = engine.createStrainVoice();
+    if (made) engine.installHullSounds({ texture: new Float32Array(800), groans: [new Float32Array(1600), new Float32Array(2400), new Float32Array(3200)] });
     return engine;
 }
 
-test('in a black hole\'s pull the pilot hears the hull rumble, moan and sing; out of it, or with the game stopped, nothing', () => {
+test('in a black hole\'s pull the pilot hears the hull strain and groan; out of it, or with the game stopped, nothing', () => {
     const audio = fakeAudio();
     const engine = engineOn(audio);
     const world = new World({ seed: 1 });
     world.setSector('cinder');
     world.spawnShip('kestrel', { position: [0, 0, 0] });
-    const moans = [];
-    const songs = [];
-    engine.moan = (strength) => moans.push(strength);
-    engine.sing = (strength) => songs.push(strength);
+    const groans = [];
+    engine.groan = (strength) => groans.push(strength);
     const run = (seconds, active = true) => {
         for (let time = 0; time < seconds; time += 1 / 30) {
             audio.context.currentTime += 1 / 30;
             engine.update(world, active);
         }
     };
+    const { gain, bus, loop } = engine.strainVoice;
+    assert.ok(loop.loop && loop.started && loop.into === gain, 'the steady strain goes round and round, ready');
 
     run(5);
-    assert.equal(engine.strainVoice.gain.gain.target, 0, 'an ordinary flight is quiet');
-    assert.deepEqual([moans.length, songs.length], [0, 0]);
+    assert.equal(gain.gain.target, 0, 'an ordinary flight is quiet');
+    assert.equal(groans.length, 0);
 
     Object.assign(world.tide, { falling: 0.2, strain: 0.11 });
-    run(20);
-    const early = engine.strainVoice.gain.gain.target;
-    const pitch = engine.strainVoice.low.frequency.target;
-    assert.ok(early > 0, 'the rumble comes up');
-    assert.ok(moans.length > 0 && songs.length > 0, 'and the hull moans, and its plates sing, over it');
-    assert.ok(moans.length > songs.length, 'mostly it moans');
+    run(30);
+    const early = gain.gain.target;
+    const pitch = loop.playbackRate.target;
+    assert.ok(early > 0, 'the strain comes up');
+    assert.ok(groans.length > 0, 'and the hull groans over it');
 
     Object.assign(world.tide, { falling: 1, strain: 1 });
-    const before = moans.length + songs.length;
-    run(20);
-    assert.ok(engine.strainVoice.gain.gain.target > early && engine.strainVoice.low.frequency.target > pitch, 'louder and higher as the ship comes apart');
-    assert.ok(moans.length + songs.length - before > before * 2);
+    const before = groans.length;
+    run(30);
+    assert.ok(gain.gain.target > early && loop.playbackRate.target > pitch, 'louder and higher as the ship comes apart');
+    assert.ok(groans.length - before > before * 1.4, 'and groaning far more often');
 
-    // The menu is open, or the game is otherwise not being played: silence, and no noises saved up for later.
-    const paused = moans.length + songs.length;
+    // The menu is open, or the game is otherwise not being played: silence, and no groans saved up for later.
+    const paused = groans.length;
     run(10, false);
-    assert.equal(engine.strainVoice.gain.gain.target, 0);
-    assert.equal(moans.length + songs.length, paused);
+    assert.equal(gain.gain.target, 0);
+    assert.equal(groans.length, paused);
 
     run(2);
     Object.assign(world.tide, { falling: 0, strain: 0 });
     run(1);
-    assert.equal(engine.strainVoice.gain.gain.target, 0, 'and it stops when the pilot gets away');
-    assert.equal(engine.strainVoice.bus.gain.target, 0, 'with whatever moan had begun');
+    assert.equal(gain.gain.target, 0, 'and it stops when the pilot gets away');
+    assert.equal(bus.gain.target, 0, 'with whatever groan had begun');
     Object.assign(world.tide, { falling: 0.5, strain: 0.3 });
     run(1);
-    assert.ok(engine.strainVoice.bus.gain.target > 0, 'and is heard again when the pull is back');
+    assert.ok(bus.gain.target > 0, 'and is heard again when the pull is back');
 });
 
-test('a moan is one long sliding note with a tremor, a singing plate is several notes out of tune; nothing in either is struck, and all of it is heard through the hull', () => {
+test('a groan is one of the made sounds played into the hull - never the same twice running, lower or higher, bending as it goes', () => {
     const audio = fakeAudio();
     const engine = engineOn(audio);
     const { made } = audio;
-    // Whatever the hull says goes into the hull's own way of being heard, not straight out.
-    const into = [];
-    engine.strainVoice.bus.heard = true;
-    const connect = audio.context.createGain;
-    audio.context.createGain = () => {
-        const gain = connect();
-        const plain = gain.connect;
-        gain.connect = (next) => { if (next?.heard) into.push('bus'); if (next === engine.master) into.push('master'); return plain(next); };
-        return gain;
-    };
-    let before = { ...made };
-    engine.moan(0.8);
-    assert.deepEqual([made.oscillator - before.oscillator, made.source - before.source], [2, 0], 'no burst of noise: no blow');
-    before = { ...made };
-    engine.sing(0.8);
-    assert.deepEqual([made.oscillator - before.oscillator, made.source - before.source], [5, 0]);
-    assert.deepEqual(into, ['bus', 'bus']);
-    // Too faint to hear is not made at all.
-    before = { ...made };
-    engine.moan(0);
-    engine.sing(0);
-    assert.deepEqual(made, before);
+    const { bus, groans } = engine.strainVoice;
+    const before = { ...made };
+    const played = [];
+    for (let count = 0; count < 12; count++) {
+        engine.groan(0.8);
+        const source = made.last;
+        assert.ok(groans.includes(source.buffer) && source.started);
+        assert.equal(source.into.into, bus, 'heard through the hull, not straight out');
+        assert.ok(source.playbackRate.value > 0.8 && source.playbackRate.value < 1.2);
+        assert.ok(source.playbackRate.ramp !== source.playbackRate.value, 'it bends');
+        played.push(groans.indexOf(source.buffer));
+    }
+    assert.deepEqual([made.oscillator - before.oscillator, made.source - before.source], [0, 12], 'nothing is synthesised on the spot: a groan costs one source');
+    assert.ok(played.every((index, at) => at === 0 || index !== played[at - 1]));
+    assert.ok(new Set(played).size === groans.length, 'all of them get their turn');
+    // A louder groan for a harder pull; one too faint to hear is not played at all.
+    engine.groan(0.2);
+    const faint = made.last.into.gain.value;
+    engine.groan(1);
+    assert.ok(made.last.into.gain.value > faint);
+    const count = made.source;
+    engine.groan(0);
+    assert.equal(made.source, count);
+});
+
+test('until the sounds are made there is nothing to play - and they are made between frames, a little each', () => {
+    const audio = fakeAudio();
+    const engine = engineOn(audio, { made: false });
+    let clock = 0;
+    engine.hullWorks = new HullSoundWorks(() => (clock += 1));
+    const world = new World({ seed: 1 });
+    world.setSector('cinder');
+    world.spawnShip('kestrel', { position: [0, 0, 0] });
+    Object.assign(world.tide, { falling: 1, strain: 1 });
+    const sources = audio.made.source;
+    engine.groan(1);
+    assert.equal(audio.made.source, sources, 'no groan yet, and no error');
+
+    let frames = 0;
+    while (engine.hullWorks && frames < 5000) {
+        audio.context.currentTime += 1 / 60;
+        engine.update(world, true);
+        frames += 1;
+    }
+    assert.ok(frames > 20 && frames < 5000, `made over ${frames} frames`);
+    assert.ok(engine.strainVoice.loop?.started && engine.strainVoice.groans.length >= 3);
+    assert.equal(engine.strainVoice.groans[0].sampleRate, HULL_SAMPLE_RATE);
 });
