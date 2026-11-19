@@ -7,6 +7,11 @@
  * Steering uses the pointer position relative to the middle of the screen as a virtual
  * joystick, so no pointer lock is needed and the site's own overlay stays clickable.
  *
+ * The arrow keys steer too, and one of them pressed in flight takes the steering over: from
+ * then on the mouse does not steer (it used to add to the keys, so a mouse resting off-centre
+ * went on turning the ship under a pilot flying by keyboard). Its buttons still fire. The
+ * choice is a setting ('mouse' / 'keys', state/saveGame.js) and is given back in the menus.
+ *
  * A finger is not a mouse: it does not steer or fire through the view (the on-screen stick and
  * buttons of ui/TouchControls.jsx do that). What a finger on the view does is set the throttle,
  * by sliding up or down anywhere on it (input/throttleSwipe.js).
@@ -32,6 +37,12 @@ const HELD_KEYS = Object.freeze({
     KeyF: 'firePrimary',
     Space: 'fireSecondary',
 });
+
+/** The held controls that steer: the arrow keys. Pressing one in flight hands the steering to the keyboard. */
+const STEER_CONTROLS = new Set(['yawLeft', 'yawRight', 'pitchUp', 'pitchDown']);
+
+/** One-shot action sent when an arrow key takes the steering from the mouse (state/GameSession.js). */
+export const KEY_STEERING_ACTION = 'steering:keys';
 
 const ACTION_KEYS = Object.freeze({
     KeyT: 'cycleTarget',
@@ -69,11 +80,14 @@ export class InputController {
      * @param {() => boolean} params.getInvertY
      * @param {() => number | null} [params.getThrottle] the throttle (0..1) of the ship being flown
      *   right now, or null when there is none to fly (a menu, a cutscene): a swipe starts from it
+     * @param {() => boolean} [params.getKeySteering] whether the arrow keys have the steering, so
+     *   that the mouse does not steer (the 'steering' setting)
      */
-    constructor({ onAction, getInvertY, getThrottle = () => 0 }) {
+    constructor({ onAction, getInvertY, getThrottle = () => 0, getKeySteering = () => false }) {
         this.onAction = onAction;
         this.getInvertY = getInvertY;
         this.getThrottle = getThrottle;
+        this.getKeySteering = getKeySteering;
         this.held = new Set();
         /** The key kept down to speak (its `code`), or null. */
         this.talkKey = null;
@@ -144,8 +158,19 @@ export class InputController {
         if (!held && !action) return;
         event.preventDefault();
         if (held) this.held.add(held);
+        if (held && STEER_CONTROLS.has(held) && !event.repeat) this.takeKeySteering();
         if (action && !event.repeat) this.onAction(action);
     };
+
+    /**
+     * An arrow key has gone down: the keyboard takes the steering from the mouse. Only with a
+     * ship being flown (an arrow key pressed in a menu changes nothing), and not in a headset,
+     * where the mouse does not steer anyway.
+     */
+    takeKeySteering() {
+        if (this.xrControls || this.getKeySteering() || this.getThrottle() == null) return;
+        this.onAction(KEY_STEERING_ACTION);
+    }
 
     handleKeyUp = (event) => {
         const held = HELD_KEYS[event.code];
@@ -258,9 +283,11 @@ export class InputController {
         const clampUnit = (value) => Math.max(-1, Math.min(1, value));
         const invert = this.getInvertY() ? -1 : 1;
 
-        // In VR the mouse is not where the player is looking: its stick is ignored there.
+        // In VR the mouse is not where the player is looking: its stick is ignored there. So it
+        // is once the arrow keys have taken the steering (the mouse goes on being followed, to be
+        // where it really is if the steering is given back to it).
         const xr = this.xrControls;
-        const pointer = xr ? 0 : 1;
+        const pointer = xr || this.getKeySteering() ? 0 : 1;
         controls.yaw = clampUnit(this.pointerStick.x * pointer + this.touchStick.x + axis('yawLeft', 'yawRight') + (xr?.yaw ?? 0));
         controls.pitch = clampUnit((this.pointerStick.y * pointer + this.touchStick.y) * invert + axis('pitchDown', 'pitchUp') + (xr?.pitch ?? 0));
         controls.roll = clampUnit(axis('rollLeft', 'rollRight') + (xr?.roll ?? 0));

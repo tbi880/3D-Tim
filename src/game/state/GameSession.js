@@ -2,6 +2,7 @@ import { Quaternion, Vector3 } from 'three';
 import { FACTION, HUD_REFRESH_INTERVAL, PLAYER, WORLD } from '../config/gameConfig.js';
 import { EventBus, GAME_EVENTS } from '../core/EventBus.js';
 import { isTouchDevice } from '../input/device.js';
+import { KEY_STEERING_ACTION } from '../input/InputController.js';
 import { mergeUpgrades } from '../core/refit.js';
 import { applyPilotAction } from '../core/systems/pilotActions.js';
 import { IDLE_CONTROLS } from '../core/systems/playerFlight.js';
@@ -15,7 +16,7 @@ import { MatchChat } from './MatchChat.js';
 import { MatchVoice } from './MatchVoice.js';
 import { MessageFeed } from './MessageFeed.js';
 import { computeFinalScore, killPoints } from '../config/scoring.js';
-import { CAMERA_MODES, clearSave, loadSave, recordFinalScore, saveSettings, writeSave } from './saveGame.js';
+import { CAMERA_MODES, STEERING, clearSave, loadSave, recordFinalScore, saveSettings, writeSave } from './saveGame.js';
 import { sameValue } from './sameValue.js';
 import { TidalDamage } from './TidalDamage.js';
 import { Tutorial } from './Tutorial.js';
@@ -373,6 +374,15 @@ export class GameSession {
         }
         if (action === 'toggleMute') {
             this.updateSettings({ muted: !this.settings.muted });
+            return;
+        }
+        if (action === KEY_STEERING_ACTION) {
+            // An arrow key pressed in flight: the keyboard steers from now on and the mouse does not,
+            // until the setting is changed back in a menu. Said once, when it happens.
+            if (this.settings.steering !== STEERING.KEYS) {
+                this.updateSettings({ steering: STEERING.KEYS });
+                this.showToast('ui.steeringTaken');
+            }
             return;
         }
         if (action.startsWith(TALK_ACTION)) {

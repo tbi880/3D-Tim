@@ -75,6 +75,13 @@ export function recordFinalScore(result, shipId) {
 
 export const CAMERA_MODES = Object.freeze(['cockpit', 'chase']);
 
+/**
+ * What steers on a computer: the mouse (and the arrow keys with it), or the arrow keys alone.
+ * An arrow key pressed in flight switches to the keys by itself (input/InputController.js).
+ */
+export const STEERING = Object.freeze({ MOUSE: 'mouse', KEYS: 'keys' });
+export const STEERING_MODES = Object.freeze([STEERING.MOUSE, STEERING.KEYS]);
+
 export function defaultSettings() {
     return {
         locale: detectLocale(),
@@ -83,6 +90,8 @@ export function defaultSettings() {
         playerShip: DEFAULT_PLAYER_SHIP,
         muted: false,
         invertY: false,
+        /** STEERING: 'mouse', or 'keys' once an arrow key has taken the steering from it. */
+        steering: STEERING.MOUSE,
         /** 'cockpit' (first person) or 'chase' (third person). Phones always fly in chase view. */
         cameraMode: isTouchDevice() ? 'chase' : 'cockpit',
         /** Rendering preset (config/graphics.js). */
@@ -101,6 +110,7 @@ export function loadSettings() {
     if (!DIFFICULTY[settings.difficulty]) settings.difficulty = DEFAULT_DIFFICULTY;
     if (!isPlayerShip(settings.playerShip)) settings.playerShip = DEFAULT_PLAYER_SHIP;
     if (!CAMERA_MODES.includes(settings.cameraMode)) settings.cameraMode = 'cockpit';
+    if (!STEERING_MODES.includes(settings.steering)) settings.steering = STEERING.MOUSE;
     // The cockpit view is too cramped on a phone screen: touch devices are locked to chase view.
     if (isTouchDevice()) settings.cameraMode = 'chase';
     if (!GRAPHICS[settings.graphics]) settings.graphics = DEFAULT_GRAPHICS;

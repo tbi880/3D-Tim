@@ -5,7 +5,7 @@ import { FINAL_SCORE } from '../config/scoring.js';
 import { LOCALES, LOCALE_LABELS } from '../i18n/index.js';
 import { isTouchDevice } from '../input/device.js';
 import { PHASE } from '../state/GameSession.js';
-import { loadSave } from '../state/saveGame.js';
+import { STEERING, STEERING_MODES, loadSave } from '../state/saveGame.js';
 import { playerModelFile, requestShipModel } from '../scene/models/ShipModel.jsx';
 import { useGameStore, useT } from '../state/gameStore.js';
 import {
@@ -163,6 +163,7 @@ function SettingsRows({ session }) {
     const settings = useGameStore((state) => state.settings);
     const t = useT();
     const next = (list, current) => list[(list.indexOf(current) + 1) % list.length];
+    const steering = STEERING_MODES.includes(settings.steering) ? settings.steering : STEERING.MOUSE;
     return (
         <div className="eod-settings">
             <button type="button" className="eod-setting" onClick={() => session.updateSettings({ locale: next(LOCALES, settings.locale) })}>
@@ -182,6 +183,17 @@ function SettingsRows({ session }) {
             <button type="button" className="eod-setting" onClick={() => session.updateSettings({ invertY: !settings.invertY })}>
                 <span>{t('ui.invertY')}</span><strong>{settings.invertY ? t('ui.on') : t('ui.off')}</strong>
             </button>
+            {/* What steers on a computer. An arrow key pressed in flight sets it to the keys by itself; this row gives the mouse back. */}
+            {!IS_TOUCH && (
+                <button
+                    type="button"
+                    className="eod-setting"
+                    title={t(`ui.steeringHint.${steering}`)}
+                    onClick={() => session.updateSettings({ steering: next(STEERING_MODES, steering) })}
+                >
+                    <span>{t('ui.steering')}</span><strong>{t(`ui.steering.${steering}`)}</strong>
+                </button>
+            )}
             {!IS_TOUCH && (
                 <button type="button" className="eod-setting" onClick={() => session.handleAction('toggleView')}>
                     <span>{t('ui.view')}</span><strong>{t(`ui.view.${settings.cameraMode}`)}</strong>
