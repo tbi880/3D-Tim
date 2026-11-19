@@ -8,6 +8,7 @@ import { areHostile } from '../core/systems/damage.js';
 import { breakupPose, breakupSeconds } from './effects/breakup.js';
 import { DebrisSystem } from './effects/DebrisSystem.js';
 import { FireballSystem } from './effects/FireballSystem.js';
+import { FlameWave, wavePlane } from './effects/FlameWave.js';
 import { shownImpact } from './effects/impactPoint.js';
 import { ParticleSystem, randomDirection } from './effects/ParticleSystem.js';
 import { HULL_WRECKAGE, ROCK_WRECKAGE, SHIP_WRECKAGE } from './effects/wreckageShapes.js';
@@ -22,7 +23,8 @@ import { viewPose } from './viewPose.js';
  *   sparks    - small bright points flung outwards (ParticleSystem)
  *   debris    - tumbling chunks of hull or rock (DebrisSystem)
  *   flashes   - a soft burst of light facing the camera, gone in a fraction of a second
- *   rings     - a thin shock ring racing outwards (large ships, warp arrivals)
+ *   rings     - a thin ring racing outwards (warp arrivals, a cloak, a dash: things that are not fire)
+ *   waves     - the wave of fire that runs out from a great explosion (effects/FlameWave.js)
  *   lights    - real point lights that briefly illuminate nearby hulls and rocks
  *
  * A fighter dies in one blast. A capital ship breaks up first: its hull stays on screen for
@@ -35,6 +37,7 @@ const MAX_PUFFS = 240;
 const MAX_CHUNKS = 420;
 const MAX_FLASHES = 12;
 const MAX_RINGS = 10;
+const MAX_WAVES = 4;
 const MAX_LIGHTS = 2;
 const SPARK_COOLDOWN = 0.03;
 const FLASH_INDICES = Array.from({ length: MAX_FLASHES }, (_, index) => index);
@@ -129,6 +132,7 @@ const scratchVelocity = new THREE.Vector3();
 const scratchColor = new THREE.Color();
 const scratchHullPosition = new THREE.Vector3();
 const scratchHullQuaternion = new THREE.Quaternion();
+const scratchPlane = new THREE.Quaternion();
 const ZERO = new THREE.Vector3();
 
 /** A random point inside a ship's hull (its hit boxes), in the ship's own axes. */
@@ -151,6 +155,9 @@ function Effects({ session, textures }) {
     const ringRefs = useRef([]);
     const rings = useRef(RING_INDICES.map(() => ({ life: 0, maxLife: 1, size: 1, faceCamera: true })));
     const ringCursor = useRef(0);
+    /** The waves of fire, used in turn. */
+    const waves = useMemo(() => Array.from({ length: MAX_WAVES }, () => new FlameWave()), []);
+    const waveCursor = useRef(0);
     const lightRefs = useRef([]);
     const lights = useRef(LIGHT_INDICES.map(() => ({ life: 0, maxLife: 1, peak: 0 })));
     const lightCursor = useRef(0);
@@ -184,6 +191,18 @@ function Effects({ session, textures }) {
             mesh.position.copy(position);
             if (quaternion) mesh.quaternion.copy(quaternion);
             mesh.material.color.copy(color).multiplyScalar(1.6);
+        };
+
+        /**
+         * The wave of fire that runs out from a great explosion to `reach` metres, in the plane of
+         * the wreck's decks (`hull`: how it is turned) or, with no wreck, one tipped to the eye.
+         */
+        const startWave = (position, reach, seconds, hull = null, drift = null) => {
+            const wave = waves[waveCursor.current];
+            waveCursor.current = (waveCursor.current + 1) % MAX_WAVES;
+            const toEye = scratchVector.copy(viewPose.position).sub(position);
+            if (toEye.lengthSq() < 1e-6) toEye.set(0, 0, 1);
+            wave.start(position, wavePlane(hull, toEye.normalize(), scratchPlane), reach, seconds, drift);
         };
 
         /** Lights everything within a few blast radii for a moment. */
@@ -290,7 +309,7 @@ function Effects({ session, textures }) {
             // The end: one great blast, and the hull is replaced by what is left of it.
             const centre = scratchHullPosition.clone();
             blast(centre, size * 0.6, { drift });
-            startRing(centre, size * 3.2, huge ? 3.6 : 2, FIRE);
+            startWave(centre, size * 3.2, huge ? 4.4 : 2.8, scratchHullQuaternion, drift);
             // Plates and hull sections from all along the ship: big, slow, long-lived...
             for (let i = 0; i < (huge ? 12 : 7); i++) {
                 debris.emit(toWorld(randomHullPoint(ship, scratchVector), scratchVector), {
@@ -338,9 +357,9 @@ function Effects({ session, textures }) {
                 startRing(position, size * 2.6, 0.9, WARP_COLOR, quaternion);
                 sparks.emit(position, { count: 36, speed: size * 1.6, life: 0.7, size: Math.min(30, size * 0.08), colors: [WARP_COLOR] });
             }),
-            // Abilities (config/abilities.js). A breach warhead: a hard flash, and a ring that races out
-            // to exactly where its blast reaches. A dying Bulwark's reactor: a blue-white flash, a
-            // fireball the size of a frigate's and two rings out to where it reaches. A cloak going
+            // Abilities (config/abilities.js). A breach warhead: a hard flash, and a wave of fire that runs out
+            // to exactly where its blast reaches. A dying Bulwark's reactor: a blue-white flash and ring, a
+            // fireball the size of a frigate's and a wave of fire out to where it reaches. A cloak going
             // on or off and a dash starting: a small flash and ring at the ship. All from the pools
             // above, so they cost nothing new.
             world.events.on(GAME_EVENTS.ABILITY, ({ ship, ability, phase, position, radius }) => {
@@ -353,7 +372,7 @@ function Effects({ session, textures }) {
                         delay: 0.12,
                         run: () => {
                             blast(position, REACTOR_FIREBALL, { lit: false });
-                            startRing(position, radius, 2, FIRE);
+                            startWave(position, radius, 2.4);
                         },
                     });
                     return;
@@ -361,8 +380,7 @@ function Effects({ session, textures }) {
                 if (phase === ABILITY_PHASE.BLAST) {
                     startFlash(position, MAX_FLASH, 0.5, BREACH_COLOR);
                     startLight(position, 60, BREACH_COLOR);
-                    startRing(position, radius, 1.1, BREACH_COLOR);
-                    startRing(position, radius * 0.45, 0.7, WHITE);
+                    startWave(position, radius, 1.5);
                     sparks.emit(position, { count: 40, speed: 420, life: 0.8, size: 9, colors: [BREACH_COLOR] });
                     return;
                 }
@@ -383,6 +401,7 @@ function Effects({ session, textures }) {
             world.events.on(GAME_EVENTS.SECTOR_CHANGED, () => {
                 for (const flash of flashes.current) flash.life = 0;
                 for (const ring of rings.current) ring.life = 0;
+                for (const wave of waves) wave.stop();
                 for (const light of lights.current) light.life = 0;
                 pending.current = [];
                 breakups.current = [];
@@ -411,14 +430,15 @@ function Effects({ session, textures }) {
             }),
         ];
         return () => unsubscribe.forEach((off) => off());
-    }, [session, sparks, fire, debris, bursts]);
+    }, [session, sparks, fire, debris, bursts, waves]);
 
     useEffect(() => () => {
         sparks.dispose();
         fire.dispose();
         debris.dispose();
         bursts.forEach((burst) => burst.dispose());
-    }, [sparks, fire, debris, bursts]);
+        waves.forEach((wave) => wave.dispose());
+    }, [sparks, fire, debris, bursts, waves]);
 
     useFrame(() => {
         const dt = session.effectsDelta;
@@ -469,6 +489,8 @@ function Effects({ session, textures }) {
             if (ring.faceCamera) mesh.quaternion.copy(camera.quaternion);
         }
 
+        for (const wave of waves) wave.update(dt);
+
         for (let i = 0; i < MAX_LIGHTS; i++) {
             const state = lights.current[i];
             const light = lightRefs.current[i];
@@ -494,6 +516,7 @@ function Effects({ session, textures }) {
                     <meshBasicMaterial transparent opacity={0} blending={THREE.AdditiveBlending} depthWrite={false} side={THREE.DoubleSide} toneMapped={false} />
                 </mesh>
             ))}
+            {waves.map((wave) => <primitive key={wave.mesh.uuid} object={wave.mesh} />)}
             {/* Always mounted (at zero intensity when idle) so the number of lights never changes mid-battle. */}
             {LIGHT_INDICES.map((index) => (
                 <pointLight key={index} ref={(light) => { lightRefs.current[index] = light; }} intensity={0} decay={2} distance={1} />
