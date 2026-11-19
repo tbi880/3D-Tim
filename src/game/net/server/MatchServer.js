@@ -615,7 +615,8 @@ export class MatchServer {
      * @returns {boolean} whether it was passed on
      */
     say(pilot, { channel, text, phrase }) {
-        if (pilot.gone || !pilot.chat.take(this.now())) return false;
+        // Nothing gets out of where some pilots are (the game mode's `cutOff`): their own device has told them so.
+        if (pilot.gone || this.mode.cutOff?.(pilot) === true || !pilot.chat.take(this.now())) return false;
         const sideOf = (who) => this.mode.sideOf?.(who) ?? null;
         const audience = chatAudience(this.pilots.values(), pilot, channel, sideOf);
         this.announce(FEED_TYPE.CHAT, describeChat(pilot, sideOf(pilot), channel, { text, phrase }), audience);
@@ -634,6 +635,7 @@ export class MatchServer {
     talk(pilot, channel) {
         if (channel === null) return this.hush(pilot);
         if (pilot.gone || this.mode.mayTalk?.(pilot) === false) return this.hush(pilot, VOICE_REFUSAL.DOWN);
+        if (this.mode.cutOff?.(pilot) === true) return this.hush(pilot, VOICE_REFUSAL.CUT_OFF);
         const now = this.now();
         const before = pilot.talk;
         // (Still speaking on the same channel is no new start.)
@@ -669,6 +671,7 @@ export class MatchServer {
         for (const pilot of this.pilots.values()) {
             if (!pilot.talk) continue;
             if (this.mode.mayTalk?.(pilot) === false) this.hush(pilot, VOICE_REFUSAL.DOWN);
+            else if (this.mode.cutOff?.(pilot) === true) this.hush(pilot, VOICE_REFUSAL.CUT_OFF);
             else if (now >= pilot.talk.until) this.hush(pilot);
         }
     }

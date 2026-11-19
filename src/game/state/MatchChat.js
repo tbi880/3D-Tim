@@ -8,6 +8,8 @@ export const CHAT_REFUSAL = Object.freeze({
     WAIT: 'wait',
     /** There is no match, or no link to its host just now. */
     OFFLINE: 'offline',
+    /** Nothing sent from where the player is reaches anybody (the game mode's `cutOff`: inside a black hole). */
+    CUT_OFF: 'cutOff',
 });
 
 const defaultNow = () => performance.now() / 1000;
@@ -32,11 +34,14 @@ export class MatchChat {
      * @param {(state: object) => void} params.onChange
      * @param {(channel: string, body: { text: string | null, phrase: string | null }) => boolean} params.send
      *        hands a line to the match's host; false if there is nobody to hand it to
+     * @param {() => boolean} [params.cutOff] true while nothing the player sends would reach anybody:
+     *        it is not sent, and they are told why
      * @param {() => number} [params.now] clock in seconds
      */
-    constructor({ onChange, send, now = defaultNow }) {
+    constructor({ onChange, send, cutOff = () => false, now = defaultNow }) {
         this.onChange = onChange;
         this.send = send;
+        this.cutOff = cutOff;
         this.now = now;
         this.limiter = new ChatLimiter();
         this.isOpen = false;
@@ -91,6 +96,7 @@ export class MatchChat {
     say({ text = null, phrase = null }) {
         const body = cleanChatBody(text, phrase);
         if (!body) return this.refuse({ reason: CHAT_REFUSAL.EMPTY });
+        if (this.cutOff()) return this.refuse({ reason: CHAT_REFUSAL.CUT_OFF });
         const now = this.now();
         const wait = this.limiter.waitAt(now);
         if (wait > 0) return this.refuse({ reason: CHAT_REFUSAL.WAIT, seconds: Math.ceil(wait) });

@@ -560,6 +560,18 @@ export class BattleRoyalePresenter {
     }
 
     /**
+     * True while the player flies at a planet the black hole has swallowed: nothing they send
+     * gets out of it (BattleRoyaleMode `cutOff` - the host drops it; this is so their own
+     * device can tell them at once).
+     */
+    cutOff() {
+        const state = this.client?.state;
+        const you = state?.you;
+        if (!you?.alive || !you.planet || !this.session.world.player?.alive) return false;
+        return state.planets.find((planet) => planet.id === you.planet)?.status === PLANET_STATUS.SWALLOWED;
+    }
+
+    /**
      * With a window of the mode's open the pilot is not flying: the ship holds its course. Nor
      * are they while the ship is docked: the station has it.
      */

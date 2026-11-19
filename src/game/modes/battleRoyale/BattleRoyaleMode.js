@@ -1230,6 +1230,18 @@ export class BattleRoyaleMode {
         return Boolean(this.contestants.get(pilot.id)?.alive) && Boolean(pilot.ship?.alive);
     }
 
+    /**
+     * Nothing a pilot sends gets out of a planet the black hole has swallowed - no signal, no
+     * light, written or spoken - for as long as they fly there, gravity shield or none: the
+     * shield keeps the pull off a hull, not off what leaves it. What the others send still
+     * falls in to them. (A pilot who is down is in a clone bay somewhere else: they are heard.)
+     */
+    cutOff(pilot) {
+        const contestant = this.contestants.get(pilot.id);
+        if (!contestant?.alive || !pilot.ship?.alive) return false;
+        return this.placeOf(contestant)?.status === PLANET_STATUS.SWALLOWED;
+    }
+
     // ---- What players ask for ----------------------------------------------------------------
 
     /** `data` comes straight from a player's device: every field is checked before it is used. */

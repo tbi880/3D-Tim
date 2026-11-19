@@ -45,6 +45,8 @@ export const VOICE_REFUSAL = Object.freeze({
     DOWN: 'down',
     /** They have started speaking too many times in a short while. */
     BUSY: 'busy',
+    /** Nothing they send gets out of where they are (the game mode's `cutOff`: inside a black hole). */
+    CUT_OFF: 'cutOff',
 });
 
 const REFUSALS = new Set(Object.values(VOICE_REFUSAL));

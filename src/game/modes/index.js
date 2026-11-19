@@ -22,6 +22,9 @@ import { BattleRoyalePresenter } from './battleRoyale/BattleRoyalePresenter.js';
  *   mayTalk?(pilot)                     false while that player may not speak aloud to the others
  *                                       (net/match/voice.js): asked when they start, and every frame
  *                                       while they speak
+ *   cutOff?(pilot)                      true while nothing that player sends reaches anybody - what they
+ *                                       write is dropped, what they say aloud is stopped (they still
+ *                                       read and hear the others)
  *   describeState(pilot)                the match state for that player (net/match/matchState.js);
  *                                       it may differ per player - only put in it what they may know
  *   watchedPilot?(pilot)                the pilot whose flight a player without a ship is watching, or
@@ -46,6 +49,8 @@ import { BattleRoyalePresenter } from './battleRoyale/BattleRoyalePresenter.js';
  *   holdsAttention?()                   true while a window of the mode's has the pilot's eyes off the helm
  *   canChat?()                          false while the mode has the screen to itself (a story being
  *                                       told): the window to talk in stays shut meanwhile
+ *   cutOff?()                           true while nothing the player sends would reach anybody (the
+ *                                       rules' `cutOff`): their device tells them so instead of sending
  *   applyRefit?(added)                  the refit window was confirmed
  *   missionHud?()                       the objective line (see GameSession.missionHud)
  *   update(dt)

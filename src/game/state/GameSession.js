@@ -140,6 +140,7 @@ export class GameSession {
                 this.voice?.applyGates();
             },
             send: (channel, body) => this.match?.say?.(channel, body) ?? false,
+            cutOff: () => this.match?.presenter?.cutOff?.() === true,
         });
         /**
          * The same aloud (net/match/voice.js): the key held to speak, who is speaking to this player. The store's
