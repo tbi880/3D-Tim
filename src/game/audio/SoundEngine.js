@@ -48,6 +48,25 @@ const GROAN_BEND = 0.07;
 /** Seconds the hollow of the hull goes on sounding after a noise in it, and how much of that is mixed in. */
 const HULL_TAIL_SECONDS = 2.2;
 const HULL_TAIL = 0.4;
+/**
+ * A black hole's pull doing its damage (state/TidalDamage.js). With the instruments failed and
+ * the canopy cracked through, the cabin is losing its air: everything outside is heard as
+ * through a wall (below `MUFFLED` Hz, against `CLEAR` in a whole cabin), and over it the air
+ * hissing out (`LEAK_GAIN`, around `LEAK_PITCH` Hz) and the master alarm - which starts a stage
+ * earlier, slower (`ALARM_GAP` seconds between two soundings, from the stage the ship begins to
+ * tumble, and at the last). The alarm and the leak are in the cabin with the pilot: not muffled.
+ */
+const CLEAR = 20000;
+const MUFFLED = 1100;
+const MUFFLE_SECONDS = 0.5;
+const LEAK_GAIN = 0.07;
+const LEAK_PITCH = 5200;
+const ALARM_FROM_STAGE = 2;
+const ALARM_GAP = Object.freeze([1.3, 0.62]);
+const ALARM_GAIN = 0.075;
+/** A blow that cracks the canopy: this many ticks of the cracks running after it, over this many seconds. */
+const CRACK_TICKS = 7;
+const CRACK_SECONDS = 1.3;
 /** The notes of the repair wave (Hz): a major chord, low to high. */
 const REPAIR_CHORD = Object.freeze([392, 494, 587]);
 
@@ -57,6 +76,8 @@ export class SoundEngine {
         this.assetBaseUrl = assetBaseUrl;
         this.context = null;
         this.master = null;
+        this.muffle = null;
+        this.cabin = null;
         this.noiseBuffer = null;
         this.muted = false;
         this.session = null;
@@ -65,6 +86,9 @@ export class SoundEngine {
         this.engineVoice = null;
         /** The strain of the pilot's hull while a black hole pulls at it, when its groans come (hullStrain.js), and the making of those sounds (metalStress.js; null once made). */
         this.strainVoice = null;
+        /** The cabin while a black hole's pull has broken it (`createTideVoice`), and the seconds until the alarm sounds again. */
+        this.tideVoice = null;
+        this.alarmWait = 0;
         this.strainNoises = new StrainNoises();
         this.hullWorks = null;
         /** The audio clock at the last `update`, to know how long ago that was. */
@@ -91,11 +115,20 @@ export class SoundEngine {
         this.context = new AudioContextClass();
         this.master = this.context.createGain();
         this.master.gain.value = this.muted ? 0 : MASTER_VOLUME;
-        this.master.connect(this.context.destination);
+        // Everything is heard through `muffle` (wide open, but for a cabin losing its air) - all but what is in the cabin itself (`cabin`).
+        this.muffle = this.context.createBiquadFilter();
+        this.muffle.type = 'lowpass';
+        this.muffle.frequency.value = CLEAR;
+        this.muffle.Q.value = 0.3;
+        this.master.connect(this.muffle).connect(this.context.destination);
+        this.cabin = this.context.createGain();
+        this.cabin.gain.value = this.muted ? 0 : MASTER_VOLUME;
+        this.cabin.connect(this.context.destination);
         this.noiseBuffer = this.createNoiseBuffer();
         this.beamVoice = this.createBeamVoice();
         this.engineVoice = this.createEngineVoice();
         this.strainVoice = this.createStrainVoice();
+        this.tideVoice = this.createTideVoice();
         this.loadHullRecording();
         if (this.musicTrackId) this.startMusic(this.musicTrackId);
     }
@@ -116,6 +149,7 @@ export class SoundEngine {
             world.on(GAME_EVENTS.LANCE_FIRING, ({ weapon }) => this.noise({ duration: weapon.def.fireTime, frequency: 240, gain: 0.5 })),
             world.on(GAME_EVENTS.ABILITY, (event) => this.onAbility(event)),
             world.on(GAME_EVENTS.MENDING, (event) => this.onMending(event)),
+            world.on(GAME_EVENTS.TIDE_STRIKE, ({ strike }) => this.onTideStrike(strike)),
             world.on(GAME_EVENTS.WARP_IN_STARTED, ({ ship }) => this.arrivals.onStart(ship)),
             world.on(GAME_EVENTS.WARP_FLASH, ({ position, ship }) => {
                 if (ship) this.arrivals.onLanding(ship);
@@ -149,6 +183,7 @@ export class SoundEngine {
     setMuted(muted) {
         this.muted = muted;
         if (this.master) this.master.gain.value = muted ? 0 : MASTER_VOLUME;
+        if (this.cabin) this.cabin.gain.value = muted ? 0 : MASTER_VOLUME;
         if (this.music) this.music.volume = muted ? 0 : MUSIC_VOLUME;
     }
 
@@ -162,7 +197,7 @@ export class SoundEngine {
     }
 
     /** A pitched blip that glides from `from` Hz to `to` Hz. */
-    tone({ from, to, duration, gain, type = 'sine', delay = 0 }) {
+    tone({ from, to, duration, gain, type = 'sine', delay = 0, out = this.master }) {
         if (!this.context || gain <= 0.001) return;
         const start = this.context.currentTime + delay;
         const oscillator = this.context.createOscillator();
@@ -173,13 +208,13 @@ export class SoundEngine {
         envelope.gain.setValueAtTime(0.0001, start);
         envelope.gain.exponentialRampToValueAtTime(gain, start + Math.min(0.02, duration / 4));
         envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-        oscillator.connect(envelope).connect(this.master);
+        oscillator.connect(envelope).connect(out);
         oscillator.start(start);
         oscillator.stop(start + duration + 0.05);
     }
 
     /** A burst of low-pass filtered noise (explosions, impacts, whooshes). */
-    noise({ duration, frequency, gain, delay = 0 }) {
+    noise({ duration, frequency, gain, delay = 0, pass = 'lowpass' }) {
         if (!this.context || gain <= 0.001) return;
         const start = this.context.currentTime + delay;
         const source = this.context.createBufferSource();
@@ -187,9 +222,10 @@ export class SoundEngine {
         const envelope = this.context.createGain();
         source.buffer = this.noiseBuffer;
         source.loop = true;
-        filter.type = 'lowpass';
+        filter.type = pass;
         filter.frequency.setValueAtTime(frequency, start);
-        filter.frequency.exponentialRampToValueAtTime(Math.max(40, frequency * 0.2), start + duration);
+        // (A dull noise falls as it dies; a bright one - glass - stays bright.)
+        if (pass === 'lowpass') filter.frequency.exponentialRampToValueAtTime(Math.max(40, frequency * 0.2), start + duration);
         envelope.gain.setValueAtTime(gain, start);
         envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
         source.connect(filter).connect(envelope).connect(this.master);
@@ -288,6 +324,23 @@ export class SoundEngine {
         direct.gain.value = 0;
         direct.connect(this.master);
         return { gain, bus, direct, loop: null, groans: [], lastGroan: -1, recording: null, recordingGain: 1 };
+    }
+
+    /** The air hissing out of a broken cabin: silent until there is a leak (`updateTide`). */
+    createTideVoice() {
+        const { context } = this;
+        const source = context.createBufferSource();
+        const filter = context.createBiquadFilter();
+        const leak = context.createGain();
+        source.buffer = this.noiseBuffer;
+        source.loop = true;
+        filter.type = 'bandpass';
+        filter.frequency.value = LEAK_PITCH;
+        filter.Q.value = 0.9;
+        leak.gain.value = 0;
+        source.connect(filter).connect(leak).connect(this.cabin);
+        source.start();
+        return { leak };
     }
 
     /**
@@ -420,6 +473,26 @@ export class SoundEngine {
         if (!this.isOwnShip(target) || amount <= 0) return;
         if (shield) this.tone({ from: 1500, to: 500, duration: 0.14, gain: 0.14, type: 'triangle' });
         else this.thud(0.35);
+    }
+
+    /**
+     * Debris torn off a falling planet strikes the pilot's own hull (state/TidalDamage.js `throw`):
+     * a knock as hard as it struck; on the canopy the tick of glass with it; and the blow that
+     * opens a stage of the cracks is the glass going - a crack, and the cracks running after it.
+     */
+    onTideStrike(strike) {
+        if (strike.stage > 0) {
+            this.thud(0.55);
+            this.noise({ duration: 0.09, frequency: 3800, gain: 0.5, pass: 'highpass' });
+            this.tone({ from: 2600, to: 900, duration: 0.07, gain: 0.16, type: 'triangle' });
+            for (let i = 0; i < CRACK_TICKS; i++) {
+                const delay = 0.08 + CRACK_SECONDS * ((i + Math.random()) / CRACK_TICKS) ** 1.5;
+                this.noise({ duration: 0.025, frequency: 4500 + 3000 * Math.random(), gain: 0.22 * (1 - 0.6 * i / CRACK_TICKS), pass: 'highpass', delay });
+            }
+            return;
+        }
+        this.thud(0.18 + 0.4 * strike.strength);
+        if (strike.glass) this.noise({ duration: 0.04, frequency: 5200, gain: 0.12 + 0.2 * strike.strength, pass: 'highpass' });
     }
 
     /** An ability (config/abilities.js) started, ended, or its warhead went off. Other ships' are heard by distance. */
@@ -620,6 +693,7 @@ export class SoundEngine {
         const dt = this.updatedAt === null ? 0 : Math.min(0.25, Math.max(0, now - this.updatedAt));
         this.updatedAt = now;
         this.updateStrain(active ? hullStress(world) : 0, dt, now);
+        this.updateTide(active ? this.session?.tidal : null, dt, now);
         const player = world.player;
         const flying = active && player?.alive;
         const speedFraction = flying ? Math.min(1.5, player.speed / player.cls.maxSpeed) : 0;
@@ -648,6 +722,31 @@ export class SoundEngine {
         gain.gain.setTargetAtTime(stress > 0 && !recording ? TEXTURE_GAIN * (0.4 + 0.6 * stress) : 0, now, stress > 0 ? 0.6 : 0.25);
         loop?.playbackRate.setTargetAtTime(TEXTURE_RATE[0] + (TEXTURE_RATE[1] - TEXTURE_RATE[0]) * stress, now, 1.5);
         for (const noise of this.strainNoises.update(dt, stress)) this.groan(noise.strength);
+    }
+
+    /**
+     * What a black hole's pull has done to the cabin (state/TidalDamage.js; null while the game
+     * is not being played): the master alarm from the stage the ship begins to tumble, and with
+     * the instruments failed the air hissing out and everything else heard as through a wall.
+     * @param {import('../state/TidalDamage.js').TidalDamage | null | undefined} tidal
+     */
+    updateTide(tidal, dt, now) {
+        if (!this.tideVoice) return;
+        const stage = tidal?.stage ?? 0;
+        const failed = Boolean(tidal?.failed);
+        this.muffle.frequency.setTargetAtTime(failed ? MUFFLED : CLEAR, now, MUFFLE_SECONDS / 3);
+        this.tideVoice.leak.gain.setTargetAtTime(failed ? LEAK_GAIN : 0, now, failed ? 0.4 : 0.15);
+        if (stage < ALARM_FROM_STAGE) {
+            this.alarmWait = 0;
+            return;
+        }
+        this.alarmWait -= dt;
+        if (this.alarmWait > 0) return;
+        this.alarmWait = ALARM_GAP[failed ? 1 : 0];
+        // Two notes, high then low; at the last, faster and harsher.
+        const type = failed ? 'sawtooth' : 'square';
+        this.tone({ from: 880, to: 880, duration: 0.16, gain: ALARM_GAIN, type, out: this.cabin });
+        this.tone({ from: 587, to: 587, duration: 0.2, gain: ALARM_GAIN, type, out: this.cabin, delay: 0.18 });
     }
 
     /** Two rising notes the moment the pilot's own ability has recharged. */

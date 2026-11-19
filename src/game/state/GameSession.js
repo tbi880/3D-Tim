@@ -17,6 +17,7 @@ import { MessageFeed } from './MessageFeed.js';
 import { computeFinalScore, killPoints } from '../config/scoring.js';
 import { CAMERA_MODES, clearSave, loadSave, recordFinalScore, saveSettings, writeSave } from './saveGame.js';
 import { sameValue } from './sameValue.js';
+import { TidalDamage } from './TidalDamage.js';
 import { Tutorial } from './Tutorial.js';
 
 export const PHASE = Object.freeze({
@@ -152,6 +153,8 @@ export class GameSession {
         this.configureVoice();
         /** The first-flight tutorial: it can stop the game until the pilot has tried a control (state/Tutorial.js). */
         this.tutorial = new Tutorial(this);
+        /** The damage a black hole's pull does to the pilot's own ship, as it is seen and heard (state/TidalDamage.js). */
+        this.tidal = new TidalDamage(this.world.events);
 
         this.phase = PHASE.TITLE;
         this.stats = emptyStats();
@@ -569,6 +572,8 @@ export class GameSession {
         // A match cannot be frozen: "paused" there only means this player has the menu open.
         const frozen = (this.phase === PHASE.PAUSED && !this.match) || tutorialHold;
         this.effectsDelta = frozen ? 0 : Math.min(dt, WORLD.maxStep);
+        // What a black hole's pull has done to the pilot's own ship, as it shows (nothing outside a match).
+        this.tidal.update(this.world, this.effectsDelta);
         if (this.phase === PHASE.TITLE) {
             this.updateTitleDrift(dt);
             return;
@@ -714,6 +719,8 @@ export class GameSession {
                 cloaked: player.cloaked,
                 /** True while the ship's own ability keeps its weapons from firing (the repair wave). */
                 disarmed: player.disarmed,
+                /** 0..3: how far a black hole's pull has the pilot's own instruments failing (state/TidalDamage.js `stage`; 3 = they have failed). */
+                fault: player === world.player ? this.tidal.stage : 0,
             },
             target: target ? { ...shipStatus(target), distance: Math.round(Math.max(0, target.distanceToPoint(player.position))) } : null,
             escort: mission.escort ? shipStatus(mission.escort) : null,

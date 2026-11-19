@@ -10,7 +10,8 @@ import * as THREE from 'three';
  *  - with the hull critical it throbs red;
  *  - on the afterburner the pulses along the light strips run faster;
  *  - when the bare hull is hit (shield down) the lights stutter for a moment, as if the
- *    ship's power had been knocked.
+ *    ship's power had been knocked - and for as long as a black hole's pull has the ship
+ *    tumbling or its instruments failed (state/TidalDamage.js).
  */
 
 /** Ambient-light colours per power mode. */
@@ -45,6 +46,8 @@ const DISTURBANCE_DECAY = 2.4;
 const STUTTER_RATE = 17;
 /** How dark a drop-out is (fraction of normal brightness). */
 const STUTTER_LEVEL = 0.2;
+/** How badly the lights keep stuttering while a black hole's pull has the ship tumbling, and with its instruments failed (0..1, as `disturb`). */
+const FAULT_STUTTER = [0.3, 0.7];
 
 const modeColour = AMBIENT_COLOURS.balanced.clone();
 let time = 0;
@@ -77,6 +80,9 @@ export const ambientLight = {
         this.travel = (this.travel + delta * (hud?.boosting ? BOOST_PULSE_SPEED : PULSE_SPEED)) % PULSE_SPACING;
 
         disturbance = Math.max(0, disturbance - DISTURBANCE_DECAY * delta);
+        // A black hole's pull taking the ship apart (`hud.fault`, 0..3): from the second stage the power never settles.
+        const fault = hud?.alive ? hud.fault ?? 0 : 0;
+        if (fault >= 2) disturbance = Math.max(disturbance, FAULT_STUTTER[fault - 2] ?? FAULT_STUTTER[FAULT_STUTTER.length - 1]);
         if (time >= stutterUntil) {
             // Irregular: each stretch of light or dark lasts a random fraction of the beat.
             stutterUntil = time + (0.3 + Math.random()) / STUTTER_RATE;

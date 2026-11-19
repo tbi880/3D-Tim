@@ -191,6 +191,10 @@ export default function VRCameraRig({ game }) {
                 gamepads.pulse((shield ? 0.25 : 0.5) + amount / 200, shield ? 40 : 80);
             }),
             events.on(GAME_EVENTS.PLAYER_COLLISION, ({ ship }) => { if (vr.active && isOwnShip(ship)) gamepads.pulse(1, 160); }),
+            // Debris striking the hull in a black hole's pull (state/TidalDamage.js): felt in both hands.
+            events.on(GAME_EVENTS.TIDE_STRIKE, ({ strike }) => {
+                if (vr.active) gamepads.pulse(strike.stage > 0 ? 1 : 0.35 + 0.5 * strike.strength, strike.stage > 0 ? 220 : 90);
+            }),
         ];
         return () => offs.forEach((off) => off());
     }, [game, gamepads]);

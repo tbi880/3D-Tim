@@ -420,6 +420,27 @@ function drawRadarFlare(ctx, flare, centre, radius) {
 }
 
 /**
+ * A black hole's pull taking the ship apart (state/TidalDamage.js `stage`, 0..3), on the
+ * radar: snow, more of it with every stage, and at the last bands of the dish blanked out.
+ */
+function drawRadarFault(ctx, stage, centre, radius) {
+    if (stage <= 0) return;
+    ctx.fillStyle = stage >= 3 ? COLORS.hostile : '#cfe8ff';
+    ctx.globalAlpha = 0.3 + 0.15 * stage;
+    for (let fleck = 0; fleck < 14 * stage * stage; fleck++) {
+        const angle = Math.random() * Math.PI * 2;
+        const reach = Math.sqrt(Math.random()) * radius;
+        ctx.fillRect(centre + Math.cos(angle) * reach, centre + Math.sin(angle) * reach, 1.5 + Math.random() * 3 * (stage - 1), 1.5);
+    }
+    if (stage >= 3) {
+        ctx.fillStyle = 'rgba(2, 6, 12, 0.9)';
+        ctx.globalAlpha = 1;
+        for (let band = 0; band < 3; band++) ctx.fillRect(centre - radius, centre - radius + Math.random() * radius * 2, radius * 2, 2 + Math.random() * 9);
+    }
+    ctx.globalAlpha = 1;
+}
+
+/**
  * Top-down radar: the player is at the centre, straight ahead is up. A short stalk shows
  * whether a contact is above or below the player's wings. (The player, or the pilot they watch: world.hudShip.)
  */
@@ -479,6 +500,8 @@ export function drawRadar(ctx, session, size) {
     }
     if (session.waypoint) plot(session.waypoint.position, COLORS.waypoint, 4, true);
     drawRadarFlare(ctx, world.flare, centre, radius);
+    // (Only the pilot's own radar fails with their own ship, not that of a comrade they watch.)
+    if (player === world.player) drawRadarFault(ctx, session.tidal?.stage ?? 0, centre, radius);
 
     // The player's own ship.
     ctx.fillStyle = '#ffffff';

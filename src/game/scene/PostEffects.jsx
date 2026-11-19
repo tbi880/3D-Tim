@@ -14,6 +14,8 @@ const WARP_ABERRATION = 0.012;
 const BOOST_ABERRATION = 0.0018;
 /** Extra fringing for a moment when a big ship drops out of warp right next to the player. */
 const ARRIVAL_ABERRATION = 0.006;
+/** And with the ship coming apart in a black hole's pull (state/TidalDamage.js `dread`: nothing above half its hull, all of this with none left). */
+const TIDE_ABERRATION = 0.0045;
 
 /**
  * Bloom makes beams, engines and explosions glow (their colours are deliberately brighter
@@ -31,7 +33,7 @@ export default function PostEffects({ session }) {
         const player = session.world.player;
         if (!player) return;
         const amount = session.world.warpFactor * WARP_ABERRATION + (player.boosting ? BOOST_ABERRATION : 0)
-            + arrivalShock.value * ARRIVAL_ABERRATION;
+            + arrivalShock.value * ARRIVAL_ABERRATION + session.tidal.dread * TIDE_ABERRATION;
         aberrationOffset.set(amount, amount);
     });
 

@@ -7,9 +7,10 @@ import { SESSION_EVENTS } from '../state/GameSession.js';
 import { cameraModeOf, vr } from '../xr/vrState.js';
 import { vrRig } from '../xr/VRCameraRig.jsx';
 import { orbitQuaternion, vrOrbit } from '../xr/vrOrbit.js';
+import { LensCracks } from './CanopyCracks.jsx';
 import Cockpit from './Cockpit.jsx';
 import { playerFeedback, underHeavyBeam } from './effects/playerFeedback.js';
-import { viewPose } from './viewPose.js';
+import { COCKPIT_EYE, viewPose } from './viewPose.js';
 import WarpTunnel from './WarpTunnel.jsx';
 
 const BASE_FOV = 68;
@@ -36,8 +37,6 @@ const TIDE_SHAKE = 0.11;
 /** VR: how far (m) the cabin shudders round the pilot at full shake. The view itself never moves. */
 const VR_CABIN_SHAKE = 0.045;
 
-/** Pilot's eye relative to the ship's centre (inside the Kestrel's canopy). */
-const COCKPIT_EYE = new THREE.Vector3(0, 1.25, -3.4);
 /** Chase camera position relative to the ship: above and behind. */
 const CHASE_OFFSET = new THREE.Vector3(0, 8.5, 40);
 /** The chase camera looks at a point this far ahead of the ship, so the ship sits low in frame. */
@@ -85,6 +84,8 @@ export default function PlayerCamera({ session, children }) {
                 if (target && target === world.player) addTrauma((shield ? 0.1 : 0.22) + amount / 120);
             }),
             world.events.on(GAME_EVENTS.PLAYER_COLLISION, ({ ship }) => { if (ship === world.player) addTrauma(0.7); }),
+            // Debris striking the hull in a black hole's pull (state/TidalDamage.js): hardest for the blow that cracks the canopy.
+            world.events.on(GAME_EVENTS.TIDE_STRIKE, ({ strike }) => addTrauma(strike.stage > 0 ? 0.75 : 0.25 + 0.4 * strike.strength)),
             world.events.on(GAME_EVENTS.EXPLOSION, ({ position, size }) => {
                 const distance = world.player ? world.player.position.distanceTo(position) : Infinity;
                 addTrauma(Math.max(0, 1 - distance / (size * 10)) * 0.6);
@@ -183,6 +184,8 @@ export default function PlayerCamera({ session, children }) {
             <group ref={cockpitRef}>
                 <Cockpit baseFov={BASE_FOV} session={session} />
             </group>
+            {/* The chase view on a flat screen has no canopy: there the cracks are on the lens. */}
+            <LensCracks session={session} />
             <WarpTunnel session={session} />
         </PerspectiveCamera>
     );

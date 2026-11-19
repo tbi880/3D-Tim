@@ -4,6 +4,8 @@
  * the hull itself, as somebody inside it hears metal being bent: a strain that never stops
  * while the pull lasts, and over it, now and then and more and more often, the hull groaning -
  * one long heave that swells, labours and rings out. Nothing is struck: no blows, no clatter.
+ * (The debris that does strike the hull, and the canopy cracking, are another matter:
+ * state/TidalDamage.js, heard through SoundEngine `onTideStrike`.)
  *
  * This is only what is heard when; SoundEngine makes the sounds.
  */

@@ -59,6 +59,13 @@ export default function CockpitSparks({ session, emitters, scale = 1 }) {
                 // Often something else lets go a moment later.
                 if (Math.random() < 0.4) state.current.pending.push({ delay: 0.12 + Math.random() * 0.3, strength: hit.amount * 0.5 });
             }),
+            // Debris striking the hull in a black hole's pull (state/TidalDamage.js): a hard enough knock shorts something too.
+            world.events.on(GAME_EVENTS.TIDE_STRIKE, ({ strike }) => {
+                if (strike.stage === 0 && strike.strength < 0.5) return;
+                state.current.lastShowerAt = world.time;
+                shower(strike.stage > 0 ? 14 : 4);
+                if (strike.stage > 0) state.current.pending.push({ delay: 0.15 + Math.random() * 0.3, strength: 8 });
+            }),
             world.events.on(GAME_EVENTS.SECTOR_CHANGED, () => {
                 sparks.clear();
                 state.current.pending = [];

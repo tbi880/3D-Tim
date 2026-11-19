@@ -44,3 +44,6 @@ export const TIDE_STRESS = Object.freeze({
     nose: 0.5,
     wander: 14,
 });
+
+/** The warning the pilot reads at each stage of the damage (i18n keys), first stage first. */
+export const TIDE_ALERTS = Object.freeze(['hud.tideCracked', 'hud.tideTumble', 'hud.tideFailed']);

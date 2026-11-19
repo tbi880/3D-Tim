@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { TIDE_ALERTS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { hasTranslation } from '../i18n/index.js';
 import { isTouchDevice, watchTouchDevice } from '../input/device.js';
@@ -64,12 +65,40 @@ const percent = (fraction) => `${Math.round(Math.max(0, Math.min(1, fraction)) *
  * target. The panels then name whose they are (WatchTag) and show no keys: these do not fly it.
  */
 
+/** What a failed readout shows instead of its figure. */
+const RUBBISH = ['ERR', '--', '###', '0x3F', 'NaN', '?%', '1E9', '////'];
+/** A failed readout changes this often (ms), and this seldom shows the true figure for a moment. */
+const RUBBISH_MS = 140;
+const TRUTH_SHOWS = 0.22;
+
+/**
+ * A figure on the ship's own instruments. With the instruments failed - the last stage of what
+ * a black hole's pull does to the ship (`hud.fault`, state/TidalDamage.js) - it reads rubbish,
+ * the true figure showing through now and then.
+ */
+function useReadout(text) {
+    const failed = useGameStore((state) => (state.hud?.fault ?? 0) >= 3);
+    const [rubbish, setRubbish] = useState(null);
+    useEffect(() => {
+        if (!failed) {
+            setRubbish(null);
+            return undefined;
+        }
+        const scramble = () => setRubbish(Math.random() < TRUTH_SHOWS ? null : RUBBISH[Math.floor(Math.random() * RUBBISH.length)]);
+        scramble();
+        const timer = setInterval(scramble, RUBBISH_MS);
+        return () => clearInterval(timer);
+    }, [failed]);
+    return failed && rubbish !== null ? rubbish : text;
+}
+
 function Meter({ label, value, tone, warning = false, live = false }) {
+    const figure = useReadout(percent(value));
     return (
         <div className={`eod-meter eod-meter--${tone} ${warning ? 'eod-meter--warning' : ''} ${live ? 'eod-meter--live' : ''}`}>
             <span className="eod-meter-label">{label}</span>
             <div className="eod-meter-track"><div className="eod-meter-fill" style={{ width: percent(value) }} /></div>
-            <span className="eod-meter-value">{percent(value)}</span>
+            <span className="eod-meter-value">{figure}</span>
         </div>
     );
 }
@@ -190,6 +219,7 @@ function CompactShipPanel() {
 function WeaponsPanel({ ability }) {
     const hud = useGameStore((state) => state.hud);
     const t = useT();
+    const speed = useReadout(String(hud?.speed ?? 0));
     if (!hud) return null;
     return (
         <div className="eod-panel eod-weapons">
@@ -202,7 +232,7 @@ function WeaponsPanel({ ability }) {
             </div>
             <div className="eod-speed">
                 <span className="eod-meter-label">{t('hud.speed')}</span>
-                <span className="eod-speed-value">{hud.speed}</span>
+                <span className="eod-speed-value">{speed}</span>
                 <span className="eod-speed-unit">m/s</span>
                 <span className="eod-meter-label">{t('hud.throttle')} {percent(hud.throttle)}</span>
             </div>
@@ -284,6 +314,8 @@ function ShipAlerts() {
     if (hud.cannonLock === 2) alerts.push('hud.cannonLocked');
     else if (hud.cannonLock === 1) alerts.push('hud.cannonTracking');
     if (escort && escort.hull < 0.3) alerts.push('hud.escortCritical');
+    // A black hole's pull is taking the ship apart (state/TidalDamage.js): the worst of it that has happened so far.
+    if (hud.fault >= 1) alerts.push(TIDE_ALERTS[Math.min(hud.fault, TIDE_ALERTS.length) - 1]);
     if (hud.hull < 0.3) alerts.push('hud.hullCritical');
     else if (hud.shield <= 0.01 && hud.shieldDown <= 0) alerts.push('hud.shieldsDown');
     if (alerts.length === 0 && hud.shieldDown <= 0 && !hud.cloaked && !hud.disarmed) return null;
@@ -350,26 +382,45 @@ function Toast() {
 }
 
 /**
- * The latest hit on the player's ship, for a moment after it lands: { kind: 'shield' | 'hull', id },
- * else null.
+ * The latest hit on the player's ship, for a moment after it lands: { kind: 'shield' | 'hull' | 'knock', id },
+ * else null. (`knock`: nothing fired on it - debris struck it.)
  */
 function useDamageFlash(session) {
     const [flash, setFlash] = useState(null);
 
     useEffect(() => {
         let timer = null;
-        const off = session.world.events.on(GAME_EVENTS.HIT, ({ target, shield, amount }) => {
-            if (!target || target !== session.world.player || amount <= 0) return;
-            setFlash({ kind: shield ? 'shield' : 'hull', id: Date.now() });
+        const show = (kind) => {
+            setFlash({ kind, id: Date.now() });
             clearTimeout(timer);
             timer = setTimeout(() => setFlash(null), 320);
-        });
+        };
+        const offs = [
+            session.world.events.on(GAME_EVENTS.HIT, ({ target, shield, amount }) => {
+                if (!target || target !== session.world.player || amount <= 0) return;
+                show(shield ? 'shield' : 'hull');
+            }),
+            // Debris striking the hull in a black hole's pull (state/TidalDamage.js): a knock, and on a phone that can, a buzz in the hand.
+            session.world.events.on(GAME_EVENTS.TIDE_STRIKE, ({ strike }) => {
+                show('knock');
+                if (isTouchDevice()) buzz(strike.stage > 0 ? [60, 40, 120] : Math.round(25 + 50 * strike.strength));
+            }),
+        ];
         return () => {
-            off();
+            offs.forEach((off) => off());
             clearTimeout(timer);
         };
     }, [session]);
     return flash;
+}
+
+/** Shakes the phone, where the browser lets a page do that (Android; an iPhone has no such thing). */
+function buzz(pattern) {
+    try {
+        globalThis.navigator?.vibrate?.(pattern);
+    } catch {
+        // A browser that refuses is a browser without it.
+    }
 }
 
 /** Screen-edge flash when the player's ship is hit: blue for shields, red for hull. */
@@ -478,6 +529,32 @@ function ScreenFade({ session }) {
 }
 
 /**
+ * A ship a black hole is taking apart, near its end (state/TidalDamage.js `dread`): the edges
+ * of the picture close in, dark and red. Followed every animation frame, like the fade.
+ * (A flat screen only: in a headset VRHud's veil does it.)
+ */
+function TideVeil({ session }) {
+    const ref = useRef(null);
+
+    useEffect(() => {
+        let frame = 0;
+        let shown = -1;
+        const update = () => {
+            const dread = Math.round(session.tidal.dread * 100) / 100;
+            if (ref.current && dread !== shown) {
+                shown = dread;
+                ref.current.style.opacity = String(dread);
+            }
+            frame = requestAnimationFrame(update);
+        };
+        frame = requestAnimationFrame(update);
+        return () => cancelAnimationFrame(frame);
+    }, [session]);
+
+    return <div ref={ref} className="eod-tide-veil" style={{ opacity: 0 }} />;
+}
+
+/**
  * Phones and tablets: a pared-down HUD. The lower corners belong to the thumbs (stick, buttons:
  * ui/TouchControls.jsx), so what is there to be read hugs the top edge, small, and what is
  * there to be pressed - the match's comeback, dock and buttons - sits between the thumbs with the
@@ -574,14 +651,24 @@ export default function GameHud({ session, markerCanvasRef, radarCanvasRef }) {
     const inFlight = (phase === PHASE.PLAYING || phase === PHASE.PAUSED) && !ceremony;
     const flash = useDamageFlash(session);
     const touch = useTouchLayout();
+    // How far a black hole's pull has the instruments failing (0..3): they flicker, then smear, then fail (hud.css).
+    const fault = useGameStore((state) => state.hud?.fault ?? 0);
 
     return (
-        // A hit on the bare hull (shield down) knocks the instruments: their panels jump and smear (hud.css).
-        <div className={`eod-hud ${touch ? 'eod-hud--touch' : 'eod-hud--desktop'}`} data-phase={phase} data-scrambled={flash?.kind === 'hull' ? '' : undefined}>
+        // A hit on the bare hull (shield down) knocks every panel: they jump and smear (hud.css). Debris striking
+        // the hull knocks the ship's own instruments only - what a pilot needs to get away stays readable.
+        <div
+            className={`eod-hud ${touch ? 'eod-hud--touch' : 'eod-hud--desktop'}`}
+            data-phase={phase}
+            data-scrambled={flash?.kind === 'hull' ? '' : undefined}
+            data-knocked={flash?.kind === 'knock' ? '' : undefined}
+            data-fault={inFlight && fault > 0 ? fault : undefined}
+        >
             <canvas ref={markerCanvasRef} className="eod-marker-canvas" />
             <DamageFlash flash={flash} />
             <WarpFlash session={session} />
             <ScreenFade session={session} />
+            <TideVeil session={session} />
             {inFlight && touch && <TouchHud session={session} radarCanvasRef={radarCanvasRef} />}
             {inFlight && !touch && <DesktopHud session={session} radarCanvasRef={radarCanvasRef} />}
         </div>

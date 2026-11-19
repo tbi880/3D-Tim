@@ -5,6 +5,7 @@ import { isTouchDevice, watchTouchDevice } from '../input/device.js';
 import { useGameStore } from '../state/gameStore.js';
 import { preloadVRFlightStick } from '../xr/VRFlightStick.jsx';
 import { useVRActive, useVRSupported, vr } from '../xr/vrState.js';
+import { CanopyCrackPane } from './CanopyCracks.jsx';
 import { ambientLight } from './cabinLighting.js';
 import CockpitCabin, { CABIN_FILE, CABIN_SCALE, SPARK_EMITTERS, preloadCockpitCabin } from './CockpitCabin.jsx';
 import CockpitSparks from './CockpitSparks.jsx';
@@ -53,9 +54,14 @@ export default function Cockpit({ baseFov, session }) {
     useEffect(() => {
         if (!seated) return undefined;
         const { world } = session;
-        return world.events.on(GAME_EVENTS.HIT, (hit) => {
-            if (isHullHitOnPlayer(world, hit)) ambientLight.disturb(KNOCK_BASE + hit.amount * KNOCK_PER_DAMAGE);
-        });
+        const offs = [
+            world.events.on(GAME_EVENTS.HIT, (hit) => {
+                if (isHullHitOnPlayer(world, hit)) ambientLight.disturb(KNOCK_BASE + hit.amount * KNOCK_PER_DAMAGE);
+            }),
+            // So does debris striking the hull in a black hole's pull (state/TidalDamage.js).
+            world.events.on(GAME_EVENTS.TIDE_STRIKE, ({ strike }) => ambientLight.disturb(strike.stage > 0 ? 1 : 0.3 + 0.5 * strike.strength)),
+        ];
+        return () => offs.forEach((off) => off());
     }, [session, seated]);
 
     useFrame((_, delta) => {
@@ -79,6 +85,10 @@ export default function Cockpit({ baseFov, session }) {
                         </Suspense>
                     </ModelErrorBoundary>
                     <CockpitSparks session={session} emitters={inVR ? SPARK_EMITTERS.headset : SPARK_EMITTERS.screen} scale={CABIN_SCALE} />
+                    {/* The canopy, cracked by a black hole's pull: on the glass round the cabin. */}
+                    <group scale={CABIN_SCALE}>
+                        <CanopyCrackPane session={session} />
+                    </group>
                 </>
             )}
         </group>

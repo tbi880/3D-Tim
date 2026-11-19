@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BATTLE_ROYALE } from '../config/battleRoyale.js';
 import { CHARACTERS } from '../config/characters.js';
+import { TIDE_ALERTS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { translate } from '../i18n/index.js';
 import { EVENT_TONE, HEAD_UP_EFFECTS, describeLoadout, eventAlerts, jumpStatusText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
@@ -77,6 +78,20 @@ const PANEL_INTERVAL = 0.1;
 const GLITCH_PER_HIT = 0.55;
 const GLITCH_PER_DAMAGE = 0.03;
 const GLITCH_DECAY = 2.2;
+/**
+ * A black hole's pull taking the ship apart (`hud.fault`, 1..3; state/TidalDamage.js): the
+ * panel never clears below this much scrambling at each stage, and at the first two it tears
+ * harder for a moment this many times a second. Debris striking the hull scrambles it as a hit does.
+ */
+const FAULT_GLITCH = [0, 0.16, 0.6];
+const FAULT_BURSTS = [0.3, 0.9, 0];
+const FAULT_BURST = 0.5;
+const STRIKE_GLITCH = 0.5;
+/** While a fault lasts the panel is redrawn this often (s): fast enough to read as a failing display, without a redraw every frame. */
+const FAULT_PANEL_INTERVAL = 0.05;
+/** What a failed readout shows instead of its figure. */
+const RUBBISH = ['ERR', '--', '###', '0x3F', 'NaN', '?%', '1E9', '////'];
+const rubbish = () => RUBBISH[Math.floor(Math.random() * RUBBISH.length)];
 
 /** Must match ui/CommsPanel.jsx. */
 const TYPE_SPEED = 55;
@@ -325,6 +340,8 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         if (hud.cannonLock === 2) alerts.push('hud.cannonLocked');
         else if (hud.cannonLock === 1) alerts.push('hud.cannonTracking');
         if (state.escort && state.escort.hull < 0.3) alerts.push('hud.escortCritical');
+        // A black hole's pull is taking the ship apart (state/TidalDamage.js): the worst of it so far.
+        if (hud.fault >= 1) alerts.push(TIDE_ALERTS[Math.min(hud.fault, TIDE_ALERTS.length) - 1]);
         if (hud.hull < 0.3) alerts.push('hud.hullCritical');
         else if (hud.shield <= 0.01 && hud.shieldDown <= 0) alerts.push('hud.shieldsDown');
         const lines = alerts.map((key) => t(key));
@@ -585,7 +602,8 @@ const ABILITY_TOP = 232;
 const GEAR_ROWS_TOP = ABILITY_TOP + ABILITY_BLOCK_HEIGHT + 10;
 const GEAR_ROW_WIDTHS = [382, 640];
 
-function drawPanel(panel, session, state, t, glitch = 0) {
+/** (Exported so the panel can be looked at on a plain canvas, without a headset.) */
+export function drawPanel(panel, session, state, t, glitch = 0) {
     const { ctx, canvas } = panel;
     const { width, height } = canvas;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -602,16 +620,33 @@ function drawPanel(panel, session, state, t, glitch = 0) {
     ctx.lineWidth = 2;
     ctx.stroke();
 
+    // The instruments have failed (the last stage of a black hole's damage): every gauge reads anything, in the red of a fault.
+    const failed = hud.fault >= 3;
+    const read = (value) => (failed ? Math.random() : value);
+    const faultTone = (color) => (failed ? '#ff4b6e' : color);
+    if (failed) {
+        ctx.strokeStyle = 'rgba(255, 75, 110, 0.8)';
+        ctx.stroke();
+    }
+
     // Left: the ship's own gauges.
     ctx.font = `600 22px ${FONT}`;
     ctx.textBaseline = 'alphabetic';
-    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[0], GAUGES_WIDTH, t('hud.shields'), hud.shield, '#59d0ff', hud.shield <= 0.01);
-    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[1], GAUGES_WIDTH, t('hud.hull'), hud.hull, '#ff9a5c', hud.hull < 0.3);
-    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[2], GAUGES_WIDTH, t('hud.energy'), hud.energy, '#ffd36b', hud.beamDepleted);
-    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[3], GAUGES_WIDTH, t('hud.boost'), hud.boost, hud.boosting ? '#ffffff' : '#b28cff');
+    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[0], GAUGES_WIDTH, t('hud.shields'), read(hud.shield), faultTone('#59d0ff'), failed || hud.shield <= 0.01);
+    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[1], GAUGES_WIDTH, t('hud.hull'), read(hud.hull), faultTone('#ff9a5c'), failed || hud.hull < 0.3);
+    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[2], GAUGES_WIDTH, t('hud.energy'), read(hud.energy), faultTone('#ffd36b'), failed || hud.beamDepleted);
+    drawMeter(ctx, GAUGES_LEFT, GAUGE_ROWS[3], GAUGES_WIDTH, t('hud.boost'), read(hud.boost), faultTone(hud.boosting ? '#ffffff' : '#b28cff'), failed);
 
     // Watching a comrade fly: whose instruments these are, along the top edge over the radar.
     if (hud.watching) drawWatchTag(ctx, state, t, width / 2, 33);
+    // Failed: the fault, blinking, in the same place.
+    else if (failed && Math.random() < 0.7) {
+        ctx.textAlign = 'center';
+        ctx.font = `700 21px ${FONT}`;
+        ctx.fillStyle = '#ff4b6e';
+        ctx.fillText(wrapText(ctx, t('hud.tideFailed'), WATCH_TAG_WIDTH + 120)[0], width / 2, 33);
+        ctx.textAlign = 'left';
+    }
 
     // Middle: radar (drawn on its own canvas first: drawRadar clears the square it draws in).
     const radar = radarCanvas();
@@ -628,8 +663,9 @@ function drawPanel(panel, session, state, t, glitch = 0) {
     ctx.textAlign = 'left';
     ctx.fillStyle = 'rgba(190, 225, 255, 0.85)';
     ctx.font = `600 20px ${FONT}`;
-    ctx.fillText(`${t('hud.speed')}  ${hud.speed} m/s`, right, 52);
-    ctx.fillText(`${t('hud.throttle')}  ${percentText(hud.throttle)}`, right, 80);
+    if (failed) ctx.fillStyle = '#ff4b6e';
+    ctx.fillText(`${t('hud.speed')}  ${failed ? rubbish() : hud.speed} m/s`, right, 52);
+    ctx.fillText(`${t('hud.throttle')}  ${failed ? rubbish() : percentText(hud.throttle)}`, right, 80);
     ctx.fillText(t('hud.torpedoes'), right, 116);
     for (let index = 0; index < hud.torpedoCapacity; index++) {
         ctx.fillStyle = index < hud.torpedoes ? '#b6ff3d' : 'rgba(182, 255, 61, 0.18)';
@@ -667,6 +703,8 @@ function drawPanel(panel, session, state, t, glitch = 0) {
 const VEIL_FLASH_SECONDS = 1.4;
 /** How white the veil goes at most when a planet is swallowed (`world.tide.flash` at 1): less than on a flat screen, which does not fill the eyes. */
 const TIDE_FLASH = 0.45;
+/** How far the veil closes in, dark red, on a ship about to be lost to the black hole (`dread` at 1): it is all round the eyes, so only a little. */
+const TIDE_DREAD = 0.3;
 
 export default function VRHud({ game, seatRef }) {
     const { session, input } = game;
@@ -711,6 +749,11 @@ export default function VRHud({ game, seatRef }) {
     useEffect(() => session.world.events.on(GAME_EVENTS.HIT, (hit) => {
         if (!isHullHitOnPlayer(session.world, hit)) return;
         state.current.glitch = Math.min(1, state.current.glitch + GLITCH_PER_HIT + hit.amount * GLITCH_PER_DAMAGE);
+    }), [session]);
+
+    // Debris striking the hull in a black hole's pull knocks the panel too.
+    useEffect(() => session.world.events.on(GAME_EVENTS.TIDE_STRIKE, ({ strike }) => {
+        state.current.glitch = Math.min(1, state.current.glitch + (strike.stage > 0 ? 1 : STRIKE_GLITCH * (0.5 + strike.strength)));
     }), [session]);
 
     useFrame((_, delta) => {
@@ -758,9 +801,14 @@ export default function VRHud({ game, seatRef }) {
 
         // Instrument panel: it rides with the cabin, and is redrawn every frame while scrambled.
         local.panelTimer -= delta;
-        local.glitch = Math.max(0, local.glitch - GLITCH_DECAY * delta);
-        if (local.panelTimer <= 0 || local.glitch > 0.02) {
-            local.panelTimer = PANEL_INTERVAL;
+        // A black hole's pull has the instruments failing: the scrambling never clears, and tears harder now and then.
+        const fault = store.hud?.alive ? Math.min(3, store.hud.fault ?? 0) : 0;
+        const least = fault > 0 ? FAULT_GLITCH[fault - 1] : 0;
+        if (fault > 0 && Math.random() < FAULT_BURSTS[fault - 1] * delta) local.glitch = Math.min(1, local.glitch + FAULT_BURST);
+        local.glitch = Math.max(least, local.glitch - GLITCH_DECAY * delta);
+        // (Every frame while a hit's scramble fades; at a steady fault, only often enough to look alive.)
+        if (local.panelTimer <= 0 || local.glitch > least + 0.02) {
+            local.panelTimer = least > 0 ? FAULT_PANEL_INTERVAL : PANEL_INTERVAL;
             drawPanel(panel, session, store, t, local.glitch);
         }
         panel.mesh.visible = flying && Boolean(store.hud?.alive);
@@ -771,9 +819,14 @@ export default function VRHud({ game, seatRef }) {
         const fade = session.world.screenFade ?? 0;
         // (And, more gently, for the flash of the planet the player is at being swallowed by the black hole.)
         const white = Math.max((local.flash / VEIL_FLASH_SECONDS) ** 2, session.world.tide.flash * TIDE_FLASH);
-        if (white > fade) {
+        // (And dark red, a little, as a ship the black hole is taking apart nears its end: state/TidalDamage.js `dread`.)
+        const dread = session.tidal.dread * TIDE_DREAD;
+        if (white > fade && white >= dread) {
             veil.material.color.setRGB(1, 1, 1);
             veil.material.opacity = white;
+        } else if (dread > fade) {
+            veil.material.color.setRGB(0.3, 0.01, 0);
+            veil.material.opacity = dread;
         } else {
             veil.material.color.setRGB(0, 0, 0);
             veil.material.opacity = fade;

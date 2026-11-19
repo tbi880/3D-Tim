@@ -15,3 +15,6 @@ export const viewPose = {
     fov: 68,
     pixelHeight: 1080,
 };
+
+/** The pilot's eye relative to the ship's centre, in the ship's own axes (inside the Kestrel's canopy): where the cabin is hung in the first-person view. */
+export const COCKPIT_EYE = new Vector3(0, 1.25, -3.4);

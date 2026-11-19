@@ -75,4 +75,12 @@ export const GAME_EVENTS = Object.freeze({
     ABILITY: 'ability',
     /** { ship, first } - a ship's hull is mending by itself (a pilot's memory metal): sent as it starts (`first`), and again every little while it goes on */
     MENDING: 'mending',
+    /**
+     * { strike } - a piece of debris is about to strike the hull of the ship flown on this
+     * device, in a black hole's pull (state/TidalDamage.js `strike`: it lands in `strike.lands`
+     * seconds). Only a picture and a sound: nothing is simulated, nothing is sent.
+     */
+    TIDE_INCOMING: 'tideIncoming',
+    /** { strike } - and it has struck. */
+    TIDE_STRIKE: 'tideStrike',
 });

@@ -976,3 +976,65 @@ html.eod-in-game .site-settings-toggle { display: none; }
 .eod-vr-benchmark { margin: 6px auto 0; border-collapse: collapse; font: 12px/1.5 ui-monospace, Menlo, monospace; color: rgba(215, 232, 245, 0.92); background: rgba(4, 14, 26, 0.8); }
 .eod-vr-benchmark th, .eod-vr-benchmark td { padding: 1px 8px; text-align: right; border-bottom: 1px solid rgba(89, 208, 255, 0.18); }
 .eod-vr-benchmark th:first-child, .eod-vr-benchmark td:first-child { text-align: left; }
+
+/* ---- A black hole's pull taking the ship apart (state/TidalDamage.js) ----------------------
+   `data-fault` on the HUD is the stage of the damage, 1 to 3. Only the ship's own instruments
+   fail - its gauges, its target, its radar: what a pilot needs to get away (the match's status,
+   the jump and map buttons, the dock) is never touched.
+   (`translate` / `scale`, not `transform`, as for a hull hit: some panels are placed with a transform.) */
+.eod-damage-flash--knock { box-shadow: inset 0 0 110px 26px rgba(255, 226, 180, 0.3); }
+/* Near the end the edges of the picture close in, dark and red. */
+.eod-tide-veil { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at center, rgba(40, 0, 0, 0) 36%, rgba(80, 6, 2, 0.5) 76%, rgba(8, 0, 0, 0.92) 100%); }
+
+.eod-hud[data-fault="1"] :is(.eod-status, .eod-weapons, .eod-ship-compact, .eod-target, .eod-radar) { animation: eod-fault-flicker 5.3s steps(1, jump-none) infinite; }
+.eod-hud[data-fault="2"] :is(.eod-status, .eod-weapons, .eod-ship-compact, .eod-target, .eod-radar) { animation: eod-fault-smear 1.9s steps(1, jump-none) infinite; }
+.eod-hud[data-fault="3"] :is(.eod-status, .eod-weapons, .eod-ship-compact, .eod-target, .eod-radar) { animation: eod-fault-failed 0.47s steps(1, jump-none) infinite; border-color: var(--eod-red); }
+/* Not all in step: each instrument fails in its own time. */
+.eod-hud[data-fault] :is(.eod-weapons, .eod-target) { animation-delay: -0.31s; }
+.eod-hud[data-fault] .eod-radar { animation-delay: -0.17s; }
+/* A hit still shows over a fault; and debris striking the hull knocks the same instruments (GameHud `data-knocked`), never the match's panels. */
+.eod-hud[data-scrambled][data-fault] :is(.eod-panel, .eod-radar) { animation: eod-scramble 0.32s steps(6, jump-none); }
+.eod-hud[data-knocked] :is(.eod-status, .eod-weapons, .eod-ship-compact, .eod-target, .eod-radar) { animation: eod-scramble 0.32s steps(6, jump-none); }
+/* Failed: the bars jump about and the figures (GameHud useReadout) are rubbish. */
+.eod-hud[data-fault="3"] :is(.eod-status, .eod-weapons, .eod-ship-compact, .eod-target) .eod-meter-fill { transform-origin: left center; transition: none; animation: eod-fault-bar 0.83s steps(1, jump-none) infinite; }
+.eod-hud[data-fault="3"] .eod-meter:nth-child(2n) .eod-meter-fill { animation-duration: 0.61s; animation-delay: -0.2s; }
+.eod-hud[data-fault="3"] .eod-meter:nth-child(3n) .eod-meter-fill { animation-duration: 1.07s; animation-delay: -0.45s; }
+.eod-hud[data-fault="3"] :is(.eod-meter-value, .eod-speed-value) { color: var(--eod-red); }
+
+@keyframes eod-fault-flicker {
+    0%, 100% { opacity: 1; filter: none; translate: 0 0; }
+    46% { opacity: 0.35; filter: brightness(1.6); }
+    47% { opacity: 1; filter: none; }
+    48% { opacity: 0.6; }
+    49% { opacity: 1; }
+    81% { opacity: 0.5; translate: -2px 0; }
+    82% { opacity: 1; translate: 0 0; }
+}
+@keyframes eod-fault-smear {
+    0%, 100% { opacity: 1; filter: none; translate: 0 0; scale: 1 1; }
+    12% { translate: -5px 0; filter: blur(1px) brightness(1.5); opacity: 0.6; }
+    16% { translate: 4px 0; scale: 1 0.95; filter: hue-rotate(-30deg); opacity: 1; }
+    20% { translate: 0 0; scale: 1 1; filter: none; }
+    55% { opacity: 0.4; filter: blur(1.4px); }
+    58% { translate: 3px 0; opacity: 0.9; filter: none; }
+    62% { translate: 0 0; opacity: 1; }
+    88% { scale: 1.02 0.9; opacity: 0.5; }
+    91% { scale: 1 1; opacity: 1; }
+}
+/* (hue-rotate turns the instruments' blues and greens to the red of a fault.) */
+@keyframes eod-fault-failed {
+    0% { translate: -6px 0; scale: 1.03 0.92; filter: hue-rotate(-150deg) saturate(1.8) blur(1.2px) brightness(1.5); opacity: 0.55; }
+    22% { translate: 5px 0; scale: 1 1; filter: hue-rotate(-150deg) saturate(1.8) blur(0.4px); opacity: 1; }
+    41% { translate: -2px 0; scale: 1 0.9; filter: hue-rotate(-150deg) saturate(1.8) blur(1.5px) brightness(0.5); opacity: 0.3; }
+    63% { translate: 3px 0; scale: 1 1; filter: hue-rotate(-150deg) saturate(1.8); opacity: 0.85; }
+    82% { translate: 0 0; filter: hue-rotate(-150deg) saturate(1.8); opacity: 0.15; }
+    90%, 100% { translate: 0 0; scale: 1 1; filter: hue-rotate(-150deg) saturate(1.8) brightness(1.3); opacity: 1; }
+}
+@keyframes eod-fault-bar {
+    0% { scale: 0.2 1; }
+    17% { scale: 1 1; }
+    31% { scale: 0.55 1; }
+    48% { scale: 0.05 1; }
+    66% { scale: 0.8 1; }
+    84%, 100% { scale: 0.35 1; }
+}
