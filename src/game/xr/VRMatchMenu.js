@@ -97,7 +97,7 @@ export function buildMatchMenu(game, state, t, view) {
     if (state.matchPanel === MATCH_PANEL.EQUIPMENT) return equipment(presenter, match, t);
     // Shot down: the choice of where to come back stays up until the pilot is (the map can be looked at
     // meanwhile, and it is put away to watch a comrade fly).
-    if (isDownMenuOpen(state)) return respawn(presenter, match, t);
+    if (isDownMenuOpen(state)) return respawn(session, presenter, match, t);
     return null;
 }
 
@@ -490,7 +490,7 @@ function equipment(presenter, match, t) {
  * line saying what the trigger does moves to the panel's foot, and when there are many rows
  * the rules make room for them.
  */
-function respawn(presenter, match, t) {
+function respawn(session, presenter, match, t) {
     const { you } = match;
     if (you.out) {
         return {

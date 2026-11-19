@@ -28,6 +28,8 @@ const INPUT_PRIORITY = -3;
  */
 const AUTO_RECENTER = [{ frame: 20, turn: true }, { frame: 90, turn: false }];
 const MENU_REDRAW_INTERVAL = 0.2;
+/** Menu errors written to the console: after that they are only counted (it is tried again five times a second). */
+const MENU_ERRORS_LOGGED = 5;
 /**
  * The headset's depth range. three takes it from the camera it renders with, which in VR is
  * its own XR camera (near 0.1 m, far 2 km by default), not the game camera - so without this
@@ -75,6 +77,7 @@ export default function VRCameraRig({ game }) {
     const menuTimer = useRef(0);
     // The screen the menu panel last showed (see the menu's frame callback); null while it is away.
     const menuScreen = useRef(null);
+    const menuErrors = useRef(0);
 
     const menu = useMemo(() => new VRMenu(game), [game]);
     const menuPanel = useMemo(() => createCanvasPanel({ gl, width: MENU_TEXTURE[0], height: MENU_TEXTURE[1], meters: MENU_METERS, renderOrder: 1003 }), [gl]);
@@ -248,8 +251,20 @@ export default function VRCameraRig({ game }) {
         if (menu.dirty || menuTimer.current <= 0 || screen !== menuScreen.current) {
             menuScreen.current = screen;
             menuTimer.current = MENU_REDRAW_INTERVAL;
-            menu.draw(menuPanel, state, (key, params) => translate(state.settings.locale, key, params));
-            menuPanel.mesh.visible = isMenuShown(menu.place);
+            try {
+                menu.draw(menuPanel, state, (key, params) => translate(state.settings.locale, key, params));
+                menuPanel.mesh.visible = isMenuShown(menu.place);
+            } catch (error) {
+                // A menu that cannot be drawn costs the menu, never the picture: this runs before
+                // the frame is drawn, so an error let out of here leaves the headset black for as
+                // long as the menu is wanted (a pilot shot down saw nothing until their clone was
+                // out). The panel is put away rather than left showing another screen's rows, the
+                // error goes into the session's report, and the next try waits for the next redraw.
+                menuPanel.mesh.visible = false;
+                menu.dirty = false;
+                vrPerformance.failed(error);
+                if (menuErrors.current++ < MENU_ERRORS_LOGGED) console.error('[Echoes of Dawn] The VR menu could not be drawn:', error);
+            }
         }
     });
 
