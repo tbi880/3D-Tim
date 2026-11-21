@@ -35,3 +35,15 @@ Reading the numbers:
   again) and distrust small differences.
 - A window that is not in front pauses the game (`blur`); `vr.sh` resumes it, and so should
   anything that waits a while before measuring.
+
+## The simulation alone
+
+```
+node tools/game-perf/match-bench.mjs        # from the project's folder: three whole matches, timed and fingerprinted
+```
+
+No browser: a host, two guests and computer-flown players, stepped at 60 Hz in Node
+(`match-bench.mjs` says how). Each line ends in a digest of everything simulated, bit for
+bit - run it before and after a change that is meant to leave the game as it was, and the
+digests must be the same. With `node --cpu-prof` in front it leaves a profile that Chrome's
+DevTools opens (Performance, Load profile).
