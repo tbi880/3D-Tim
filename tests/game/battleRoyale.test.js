@@ -3344,6 +3344,47 @@ test('on a player\'s device one key docks and lets go; while docked the helm is 
     assert.equal(ann.session.waypoint, null, 'nothing more to fly to here');
 });
 
+test('on a player\'s device the dock\'s marker is on the dock of the station here, whichever station was marked before the jump', () => {
+    const match = createTestMatch(['host', 'ann'], { start: { settings: { pace: 'quick', bots: 'none' } } });
+    match.run(0.5);
+    const [ann] = match.clients;
+    const mode = match.server.mode;
+    const contestant = mode.contestants.get('ann');
+    const marked = () => ann.session.waypoint?.labelKey === 'mp.waypoint.dock';
+    // Out to the stargate's planet, station by station, taking none of them: its station faces the other way from the rest.
+    for (;;) {
+        const place = mode.placeOf(contestant);
+        for (const ship of [...place.zone.world.ships]) if (!ship.isPlayer && ship.faction !== FACTION.NEUTRAL) place.zone.world.removeShip(ship);
+        match.run(0.5);
+        assert.ok(marked(), `the dock at ${place.planet.id} is marked`);
+        const off = ann.session.waypoint.position.distanceTo(place.station.mouth);
+        assert.ok(off < 1, `at ${place.planet.id} the marker is ${Math.round(off)} m from the dock's mouth`);
+        const next = PLANETS[PLANETS.indexOf(place.planet.id) + 1];
+        if (!next) break;
+        contestant.jumpReadyAt = 0;
+        ann.match.presenter.client.request(BR_REQUEST.JUMP, { to: next });
+        match.run(BATTLE_ROYALE.jump.spool + 1.5);
+        assert.equal(mode.placeOf(contestant).planet.id, next, 'the jump was made');
+    }
+});
+
+test('on a player\'s device the dock of a swallowed planet\'s station is not marked: nobody can dock there any more', () => {
+    const match = createTestMatch(['host', 'ann'], { start: { settings: { pace: 'quick', bots: 'none' } } });
+    match.run(0.5);
+    const [ann] = match.clients;
+    const mode = match.server.mode;
+    const place = mode.placeOf(mode.contestants.get('ann'));
+    for (const ship of [...place.zone.world.ships]) if (!ship.isPlayer && ship.faction !== FACTION.NEUTRAL) place.zone.world.removeShip(ship);
+    match.run(0.5);
+    assert.equal(ann.session.waypoint?.labelKey, 'mp.waypoint.dock');
+
+    match.server.time = mode.clock.schedule[place.orbit].goneAt;
+    match.run(0.5);
+    assert.equal(place.status, PLANET_STATUS.SWALLOWED);
+    assert.equal(ann.ui.match.you.alive, true);
+    assert.equal(ann.session.waypoint, null);
+});
+
 test('on a player\'s device a dock another ship is in says whose it is, and pressing the key is answered that it is taken', () => {
     const match = createTestMatch(['host', 'ann'], { start: { settings: { pace: 'quick' } } });
     match.run(0.5);

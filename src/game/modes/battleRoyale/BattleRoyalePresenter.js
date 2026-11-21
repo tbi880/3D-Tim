@@ -45,8 +45,6 @@ export const planetName = (planetId) => t(`mp.planet.${String(planetId)}`);
 export const factionName = (faction) => t(`mp.faction.${String(faction)}`);
 const equipmentName = (item) => t(`mp.equipment.${String(item)}.name`);
 
-const scratchOffset = new Vector3();
-
 /** The planet the stargate stands at. */
 const GATE_PLANET = STAR_SYSTEM.planets.find((planet) => planet.gate);
 /** Most ships shown going through the gate at the end, besides the player's own. */
@@ -58,6 +56,8 @@ const playerClass = (classId) => (SHIP_CLASSES[classId]?.behavior === 'player' ?
 /** Seconds the warp streaks take to fade once the ship has arrived. */
 const WARP_EXIT_SECONDS = 1.4;
 
+/** The mouth of a station's dock, in the station's own axes: where the dock's waypoint is pinned. */
+const DOCK_MOUTH = BATTLE_ROYALE.station.mouth;
 /** What marks a waypoint as the supply pod's (the dock's is known by its anchor). */
 const POD_WAYPOINT = 'supplyPod';
 /** How strongly a solar flare shows (World `flare.glare`) while only its alarm is up, and how fast the glare comes and goes (1/s). */
@@ -785,19 +785,24 @@ export class BattleRoyalePresenter {
 
     /**
      * Keeps the marker on the dock of the station here for as long as it is worth flying
-     * to: until the player's own side holds it. (A supply pod here has the marker first: `followEvents`.)
+     * to: until the player's own side holds it, or the planet is swallowed and nobody can dock
+     * there any more. (A supply pod here has the marker first: `followEvents`.)
+     *
+     * The marker is given as a point of the station itself (the mouth, in the station's own
+     * axes), not as a place worked out once: the next planet's station is turned another way -
+     * the one at the stargate faces the opposite way from the rest - and a marker made at one
+     * station is still there after a jump to another that is not the player's side's either.
      */
     markDock() {
         const { session } = this;
         const state = this.client?.state;
         const here = state?.planets?.find((planet) => planet.id === state.you?.planet);
-        const station = state?.you?.alive && here && here.owner !== state.you.faction && !this.docked
-            ? session.world.findByTag(STATION_TAG) : null;
+        const worthIt = state?.you?.alive && here && here.owner !== state.you.faction && here.status !== PLANET_STATUS.SWALLOWED && !this.docked;
+        const station = worthIt ? session.world.findByTag(STATION_TAG) : null;
         if (!station) {
             if (session.waypoint?.placement.anchor === STATION_TAG) session.setWaypoint(null);
         } else if (!session.waypoint) {
-            const offset = scratchOffset.fromArray(BATTLE_ROYALE.station.mouth).applyQuaternion(station.quaternion).toArray();
-            session.setWaypoint({ placement: { anchor: STATION_TAG, offset }, labelKey: 'mp.waypoint.dock' });
+            session.setWaypoint({ placement: { anchor: STATION_TAG, local: DOCK_MOUTH }, labelKey: 'mp.waypoint.dock' });
         }
     }
 

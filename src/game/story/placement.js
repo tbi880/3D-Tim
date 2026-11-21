@@ -14,6 +14,8 @@ const IDENTITY = Object.freeze(new Quaternion());
  *              measured in the anchor's own frame ('around' = any direction near its horizon)
  *   distance - how far from the anchor
  *   offset   - extra world-space `[x, y, z]`
+ *   local    - extra `[x, y, z]` in the anchor's own axes: a point on the anchor itself (the
+ *              door of a station), which stays on it however the anchor is turned
  */
 export function resolvePlacement(world, placement, out = new Vector3()) {
     if (Array.isArray(placement)) return out.fromArray(placement);
@@ -43,6 +45,11 @@ export function resolvePlacement(world, placement, out = new Vector3()) {
         out.addScaledVector(scratchDirection, distance);
     }
     if (placement.offset) out.add(scratchAxis.fromArray(placement.offset));
+    if (placement.local) {
+        scratchAxis.fromArray(placement.local);
+        if (anchorShip) scratchAxis.applyQuaternion(anchorShip.quaternion);
+        out.add(scratchAxis);
+    }
     return out;
 }
 
