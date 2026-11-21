@@ -25,6 +25,34 @@ function checkStagePlugin() {
   };
 }
 
+/**
+ * Keeps the WebXR emulator out of production builds.
+ *
+ * @react-three/xr's store can load Meta's emulator (`iwer`, with five scanned rooms to stand
+ * in) through a dynamic `import('./emulate.js')`. The game creates its store with
+ * `emulate: false` (src/game/xr/vrState.js), so nothing ever asks for it - but the bundler
+ * cannot know that, and built it anyway: six chunks, 6.3 MB, which the service worker then
+ * fetched for every visitor as part of its precache. In a build the import resolves to a few
+ * lines that say so instead. The dev server is left alone (tools/game-perf uses the emulator).
+ */
+function dropXrEmulatorPlugin() {
+  const STUB_ID = '\0xr-emulator-stub';
+  const XR_STORE = /[\\/]@pmndrs[\\/]xr[\\/]dist[\\/]store\.js$/;
+  return {
+    name: 'drop-xr-emulator',
+    apply: 'build',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (source === './emulate.js' && importer && XR_STORE.test(importer.split('?')[0])) return STUB_ID;
+      return null;
+    },
+    load(id) {
+      if (id !== STUB_ID) return null;
+      return 'export function emulate() { throw new Error("The WebXR emulator is not part of production builds (vite.config.js dropXrEmulatorPlugin)."); }';
+    },
+  };
+}
+
 function staticFilePlugin() {
   return {
     name: 'serve-static-files',
@@ -84,6 +112,7 @@ export default defineConfig(({ command, mode }) => {
 
     plugins: [
       checkStagePlugin(),
+      dropXrEmulatorPlugin(),
       staticFilePlugin(),
       react({
         babel: {
