@@ -3,7 +3,6 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faChevronRight, faChevronLeft, faLock, faVrCardboard, faFileDownload } from '@fortawesome/free-solid-svg-icons';
 import "./css/menu.css";
 import { getMenuLockMapFromLocalStorage, isCasinoUnlocked } from "../pages/Status";
-import { url } from "../Settings";
 
 const Menu = forwardRef(({ isPortraitPhoneScreen, setDisplayOverlayCallback }, refMenu) => {
     // menu open/close
@@ -189,7 +188,7 @@ const Menu = forwardRef(({ isPortraitPhoneScreen, setDisplayOverlayCallback }, r
         onPointerDown(e.clientX);
         // attach document listeners for move/up so dragging not lost when pointer leaves element
         const onMouseMoveDoc = (ev) => onPointerMove(ev.clientX);
-        const onMouseUpDoc = (ev) => {
+        const onMouseUpDoc = () => {
             onPointerUp();
             document.removeEventListener('mousemove', onMouseMoveDoc);
             document.removeEventListener('mouseup', onMouseUpDoc);

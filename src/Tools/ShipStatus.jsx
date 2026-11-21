@@ -1,5 +1,5 @@
 import { Progress, Typography } from "antd";
-import { forwardRef, useContext, useEffect, useState } from "react";
+import { forwardRef, useContext, useState } from "react";
 import "./css/menu.css";
 import { estHitTimeCountDownContext } from "../sharedContexts/EstHitTimeCountDownProvider";
 import { hullTemperatureContext } from "../sharedContexts/HullTemperatureProvider";
@@ -7,9 +7,9 @@ import { coreEnergyContext } from "../sharedContexts/CoreEnergyProvider";
 import { CaretUpOutlined, CaretDownOutlined } from "@ant-design/icons";
 
 
-const ShipStatus = forwardRef(({ isPortraitPhoneScreen, isHide, onClick }, refShipStatus, hideSwitchFromOutside = false) => {
-    const [stepsCount, setStepsCount] = useState(6);
-    const [stepsGap, setStepsGap] = useState(5);
+const ShipStatus = forwardRef(({ isHide, onClick }, refShipStatus) => {
+    const [stepsCount] = useState(6);
+    const [stepsGap] = useState(5);
     const { estHitTimeCountDown } = useContext(estHitTimeCountDownContext);
     const { hullTemperature } = useContext(hullTemperatureContext);
     const { coreEnergy } = useContext(coreEnergyContext);

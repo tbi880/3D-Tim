@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useRef } from "react";
-import { onChange, val } from '@theatre/core';
-import { all } from "axios";
+import { useCallback, useRef } from "react";
+import { onChange } from '@theatre/core';
 
 export function useCasinoControl({
     casinoSheet = null,
@@ -11,7 +10,6 @@ export function useCasinoControl({
     setShowPlaceBets = () => { },
     setShowSwitchCard = () => { },
     setIsOpeningFirstCard = () => { },
-    mainBetChoiceRef = null,
     changeUserStatusInRoom = async () => { },
     resetRoundState = () => { },
     setBaccaratPointDisplayManager = () => { },

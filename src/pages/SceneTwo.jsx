@@ -12,7 +12,7 @@ import Robots from '../modelComponents/Robot';
 import { Suspense, useState, useEffect, useContext } from 'react';
 import { useComposerMultisampling } from '../hooks/useComposerMultisampling';
 import PreloadAssets from '../modelComponents/PreloadAssets';
-import { editable as e, PerspectiveCamera } from '@theatre/r3f'
+import { PerspectiveCamera } from '@theatre/r3f'
 import { bucketURL, stageOfENV } from '../Settings';
 import Loading from '../modelComponents/Loading';
 import { Environment, useGLTF } from '@react-three/drei';
@@ -40,9 +40,10 @@ function SceneTwo({ scene2Sheet, scene2Project, startPoint, unloadPoints, onSequ
     const audioElement = useAudioElement(musicUrl);
     useSequenceUnloadSceneChecker(scene2Sheet.sequence, unloadPoints, onSequencePass);
     useSequenceAutoSave('scene2', scene2Sheet.sequence);
-    const { taskBoardContent, setTaskBoardContent } = useContext(TaskBoardContentContext);
+    const { setTaskBoardContent } = useContext(TaskBoardContentContext);
+    // eslint-disable-next-line no-unused-vars -- not read, but taking it subscribes this component to it: left as it was
     const { messageApi } = useContext(GlobalNotificationContext);
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { playOnce } = useContext(SheetSequencePlayControlContext);
     const [gate] = useState(() => createSuspenseGate());
 
 
@@ -112,7 +113,7 @@ function SceneTwo({ scene2Sheet, scene2Project, startPoint, unloadPoints, onSequ
 
 
 
-    const [taskBoardContentMap, setTaskBoardContentMap] = useState({
+    const [taskBoardContentMap] = useState({
         0: "I am now awaken in the ship. What happened to the ship? Let me find out by asking the AI. ( Click on the AI to start the conversation )",
         1: "Okay, so the ship is in danger... I need to get the command chamber as quickly as possible to save the ship. In order to do so, I need to find the root access first, since I am the only one on ship know the early life of the mighty captain Tim, that's why i am here. Let me go to the bridge to check the structure of the ship first, then decide where to go next.",
         2: "Seems the ship is in a bad shape, can't handle too long, maybe just a few hours left. Let me decide where should i go next. ( Click on one of the buttons to decide where to go next )",

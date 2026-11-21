@@ -3,8 +3,9 @@ import { getUserDisableUnnecessaryComponentAnimation, getUserDpr, getUserAntiali
 
 export const graphicSettingContext = createContext();
 export const GraphicSettingProvider = ({ children }) => {
-    const [dpr, setDpr] = useState(() => getUserDpr() ?? (isPortraitPhoneScreen ? 1 : 1.5));
-    const [antialias, setAntialias] = useState(() => getUserAntialias() ?? (isPortraitPhoneScreen ? false : true));
+    // (Both getters fall back to a default of their own, so they never come back empty.)
+    const [dpr, setDpr] = useState(() => getUserDpr());
+    const [antialias, setAntialias] = useState(() => getUserAntialias());
     const [disableUnnecessaryComponentAnimation, setDisableUnnecessaryComponentAnimation] = useState(() => getUserDisableUnnecessaryComponentAnimation() ?? (window.innerHeight > window.innerWidth ? true : false));
 
     useEffect(() => {

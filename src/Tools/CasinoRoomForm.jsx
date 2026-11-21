@@ -1,4 +1,4 @@
-import React, { useState, useContext } from 'react';
+import { useState, useContext } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faDoorOpen, faPlus, faCheck } from '@fortawesome/free-solid-svg-icons';
 import './css/general.css';
@@ -10,10 +10,10 @@ import { casinoFormContext } from '../sharedContexts/CasinoFormProvider';
 export default function CasinoRoomForm({ sceneSheet, isPortraitPhoneScreen, fetchRoomStatus, levelOfBets, setLevelOfBets, levels, LevelMap, roomName, setRoomName, setRoomId, setCountdownMs }) {
     const [mode, setMode] = useState('join'); // 'join' | 'create'
     const [isSubmitting, setIsSubmitting] = useState(false);
-    const { joinRoom, createRoom, joining, creating, currentRoom } = useRoomStore();
+    const { joinRoom, createRoom } = useRoomStore();
     const { messageApi } = useContext(GlobalNotificationContext);
-    const { showCasinoForm, setShowCasinoForm } = useContext(casinoFormContext);
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { setShowCasinoForm } = useContext(casinoFormContext);
+    const { playOnce } = useContext(SheetSequencePlayControlContext);
 
     // join
     const [joinRoomId, setJoinRoomId] = useState('');

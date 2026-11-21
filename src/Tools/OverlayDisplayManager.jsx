@@ -13,7 +13,7 @@ import BaccaratGraphBoard from "./BaccaratGraphBoard";
 
 export function OverlayDisplayManager({ isPortraitPhoneScreen }) {
     const tourStartSceneURI = "/bridge";
-    const [location, setLocation] = useLocation();
+    const [location] = useLocation();
     const [shouldDisplayTaskBoard, setShouldDisplayTaskBoard] = useState(false);
     const [shouldDisplayAuthPanel, setShouldDisplayAuthPanel] = useState(false);
     const [shouldDisplayBaccaratGraphBoard, setShouldDisplayBaccaratGraphBoard] = useState(false);

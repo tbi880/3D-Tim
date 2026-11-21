@@ -34,6 +34,8 @@ export default [
 
             // Errors: what is wrong whoever reads it.
             'react-hooks/rules-of-hooks': 'error',
+            // (`_name` for a parameter that has to be there; `{ [key]: gone, ...rest }` is how a key is left out.)
+            'no-unused-vars': ['error', { argsIgnorePattern: '^_', ignoreRestSiblings: true }],
             // (A CJK range in xr/canvasPanel.js holds the ideographic space on purpose.)
             'no-irregular-whitespace': ['error', { skipRegExps: true }],
 

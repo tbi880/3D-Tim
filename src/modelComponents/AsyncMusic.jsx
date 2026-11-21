@@ -41,7 +41,7 @@ export function createAudioLoader(url) {
 
 
 
-function AsyncMusic({ audioBuffer, sequence, startPoint, lowVolumePoints, highVolumePoints, maxVolume, isLoaded }) {
+function AsyncMusic({ audioBuffer, sequence, startPoint, lowVolumePoints, highVolumePoints, maxVolume }) {
     // const [audioBuffer, setAudioBuffer] = useState(null);
     const audioContextRef = useRef(null);
     const gainNodeRef = useRef(null);

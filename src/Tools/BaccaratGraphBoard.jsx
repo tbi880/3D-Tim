@@ -11,7 +11,7 @@ const BaccaratGraphBoard = ({
 
     const [showBoard, setShowBoard] = useState(false);
 
-    const { baccaratGraphBoardContent, setBaccaratGraphBoardContent } = useContext(BaccaratGraphBoardContentContext);
+    const { baccaratGraphBoardContent } = useContext(BaccaratGraphBoardContentContext);
 
     const toggleBoard = () => {
         setShowBoard(!showBoard);

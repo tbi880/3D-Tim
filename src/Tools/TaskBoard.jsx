@@ -10,7 +10,7 @@ const TaskBoard = forwardRef(({
     setDisplayOverlayCallback
 }, refTaskBoard) => {
     const [showTaskBoard, setShowTaskBoard] = useState(false);
-    const { taskBoardContent, setTaskBoardContent } = useContext(TaskBoardContentContext);
+    const { taskBoardContent } = useContext(TaskBoardContentContext);
 
     const toggleTaskBoard = () => {
         setShowTaskBoard(!showTaskBoard);

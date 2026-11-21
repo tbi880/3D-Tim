@@ -9,7 +9,7 @@ export const TheatreStudioProvider = ({ children }) => {
     useEffect(() => {
         if (stageOfENV !== "prod") {
             (async () => {
-                const [core, studio, extension] = await Promise.all([
+                const [, studio, extension] = await Promise.all([
                     import('@theatre/core'),
                     import('@theatre/studio'),
                     import('@theatre/r3f/dist/extension'),

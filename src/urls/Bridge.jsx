@@ -5,7 +5,7 @@ import { Helmet } from 'react-helmet';
 import { SheetProvider } from '@theatre/r3f';
 import SceneTwo from '../pages/SceneTwo';
 import scene2State from '../scene2.json';
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { GlobalNotificationContext } from '../sharedContexts/GlobalNotificationProvider';
 import { CanvasProvider } from '../sharedContexts/CanvasProvider';
 import DoublePlayTimeSpeedButton from '../Tools/DoublePlayTimeSpeedButton';

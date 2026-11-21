@@ -2,7 +2,7 @@ import { useGLTF } from '@react-three/drei'
 import { editable as e } from '@theatre/r3f';
 import { bucketURL } from '../Settings';
 
-function Galaxy({ sequence }) {
+function Galaxy() {
     const galaxyModel = useGLTF(bucketURL + "galaxy.glb", true, true)
 
 

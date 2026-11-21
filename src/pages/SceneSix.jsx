@@ -1,6 +1,6 @@
 import Galaxy from '../modelComponents/Galaxy';
 import ShipOutside from '../modelComponents/ShipOutside';
-import { Suspense, useState, useCallback, useEffect, useRef, useContext, useMemo } from 'react';
+import { Suspense, useState, useCallback, useEffect, useContext } from 'react';
 import { editable as e, PerspectiveCamera } from '@theatre/r3f'
 import { bucketURL, stageOfENV } from '../Settings';
 import AnyModel from '../modelComponents/AnyModel';
@@ -19,13 +19,13 @@ import { createSuspenseGate, SuspenseGate } from '../utils/createSuspenseGate';
 
 const SCENE6_CLICKABLE_POINTS = [84.3];
 
-function SceneSix({ scene6Sheet, scene6Project, startPoint, unloadPoint, onSequencePass, isPortraitPhoneScreen }) {
+function SceneSix({ scene6Sheet, scene6Project, isPortraitPhoneScreen }) {
     const musicUrl = bucketURL + 'music/bgm6.mp3';
     const [outAmbientIntensity, setOutAmbientIntensity] = useState(1);
-    const [backgroundColor, setBackgroundColor] = useState("black");
+    const [backgroundColor] = useState("black");
 
     const { messageApi } = useContext(GlobalNotificationContext);
-    const { taskBoardContent, setTaskBoardContent } = useContext(TaskBoardContentContext);
+    const { setTaskBoardContent } = useContext(TaskBoardContentContext);
     useSequenceAutoSave('scene6', scene6Sheet.sequence);
     const [gate] = useState(() => createSuspenseGate());
     const [showComponents, toggleComponentDisplay] = useComponentDisplayManager({
@@ -78,7 +78,7 @@ function SceneSix({ scene6Sheet, scene6Project, startPoint, unloadPoint, onSeque
         });
     }, []);
 
-    const [taskBoardContentMap, setTaskBoardContentMap] = useState({
+    const [taskBoardContentMap] = useState({
         0: "Now click on the viewport to start the final plan.",
     });
 

@@ -17,7 +17,7 @@ function AuthorizationCheckForm({ scene5Sheet, isPortraitPhoneScreen }) {
     const { token: turnstileToken, containerRef: captchaRef, refreshTurnstile } = useTurnstile();
 
     const { messageApi } = useContext(GlobalNotificationContext);
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { playOnce } = useContext(SheetSequencePlayControlContext);
 
 
     const handleAfterPlay = () => {

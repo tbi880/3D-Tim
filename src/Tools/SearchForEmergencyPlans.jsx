@@ -9,9 +9,9 @@ import { SheetSequencePlayControlContext } from '../sharedContexts/SheetSequence
 
 function SearchForEmergencyPlans({ scene5Sheet, isPortraitPhoneScreen }) {
     const [isOutputDone, setIsOutputDone] = useState(false);
-    const { showSearchForEmergencyPlansLayer, setShowSearchForEmergencyPlansLayer } = useContext(searchForEmergencyPlansContext);
+    const { setShowSearchForEmergencyPlansLayer } = useContext(searchForEmergencyPlansContext);
     const { messageApi } = useContext(GlobalNotificationContext);
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { rate } = useContext(SheetSequencePlayControlContext);
 
 
     const handleAfterPlay = () => {
@@ -61,7 +61,7 @@ function SearchForEmergencyPlans({ scene5Sheet, isPortraitPhoneScreen }) {
             typeSpeed: 1,
             loop: false,
             showCursor: false,
-            onStringTyped: (index) => {
+            onStringTyped: () => {
                 // 获取当前已完成的文本
                 const currentText = typingRef.current.innerText;
 

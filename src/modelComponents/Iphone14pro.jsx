@@ -10,9 +10,9 @@ import { SheetSequencePlayControlContext } from '../sharedContexts/SheetSequence
 
 
 export function Iphone14pro({ title, clickablePoint, sequence }) {
-  const { nodes, materials, scene } = useGLTF(bucketURL + 'iphone-transformed.glb');
+  const { scene } = useGLTF(bucketURL + 'iphone-transformed.glb');
   const [opacity, setOpacity] = useState(1); // 初始透明度设置为1（不透明）
-  const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+  const { playOnce } = useContext(SheetSequencePlayControlContext);
 
 
   const play = useCallback(() => {

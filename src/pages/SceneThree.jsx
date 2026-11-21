@@ -35,7 +35,7 @@ import { createSuspenseGate, SuspenseGate } from '../utils/createSuspenseGate';
 const SCENE3_CLICKABLE_POINTS = [30, 31, 50, 50.5, 51, 51.5, 64];
 const SCENE3_JUMP_POINTS_MAP = [[51.5, 64]];
 
-function SceneThree({ scene3Sheet, scene3Project, startPoint, unloadPoint, onSequencePass, isPortraitPhoneScreen }) {
+function SceneThree({ scene3Sheet, scene3Project, unloadPoint, onSequencePass, isPortraitPhoneScreen }) {
     const composerMultisampling = useComposerMultisampling();
     const [showComponents, toggleComponentDisplay] = useComponentDisplayManager({
         loadingComponents: {
@@ -101,7 +101,8 @@ function SceneThree({ scene3Sheet, scene3Project, startPoint, unloadPoint, onSeq
     const audioElement = useAudioElement(musicUrl);
     useSequenceUnloadSceneChecker(scene3Sheet.sequence, [unloadPoint], onSequencePass);
     useSequenceAutoSave('scene3', scene3Sheet.sequence);
-    const { taskBoardContent, setTaskBoardContent } = useContext(TaskBoardContentContext);
+    const { setTaskBoardContent } = useContext(TaskBoardContentContext);
+    // eslint-disable-next-line no-unused-vars -- not read, but taking it subscribes this component to it: left as it was
     const { messageApi } = useContext(GlobalNotificationContext);
 
 
@@ -127,7 +128,7 @@ function SceneThree({ scene3Sheet, scene3Project, startPoint, unloadPoint, onSeq
     }, []);
 
 
-    const [taskBoardContentMap, setTaskBoardContentMap] = useState({
+    const [taskBoardContentMap] = useState({
         0: "Seems I am inside of the Tim's memory, let me have a look at the early life of Tim. (Click on the viewport to start.)",
         1: "Okay, what is the phone on that desk? Let me have a look.",
         2: "An email from the University of Auckland? Fast track offer? He must be one of the top student when he was in high school. (Click on the phone to keep going.)",

@@ -1,13 +1,4 @@
 "use memo";
-let nextScene = sessionStorage.getItem('nextScene') || "sceneOne";
-let nextSceneStartPoint = JSON.parse(sessionStorage.getItem('nextSceneStartPoint')) || 0;
-let engineeringHasBeenAccessed = JSON.parse(localStorage.getItem('engineeringHasBeenAccessed')) || false;
-let shipHangerHasBeenAccessed = JSON.parse(localStorage.getItem('shipHangerHasBeenAccessed')) || false;
-let rootAccess = JSON.parse(localStorage.getItem('rootAccess')) || false;
-let userDpr = JSON.parse(localStorage.getItem('userDpr')) ?? (window.innerHeight > window.innerWidth ? 1 : 1.5);
-let userAntialias = JSON.parse(localStorage.getItem('userAntialias')) ?? (window.innerHeight > window.innerWidth ? false : true);
-let userDisableUnnecessaryComponentAnimation = JSON.parse(localStorage.getItem('userDisableUnnecessaryComponentAnimation')) ?? (window.innerHeight > window.innerWidth ? true : false);
-
 
 export const scene_uri_map = {
     "sceneOne": "/",

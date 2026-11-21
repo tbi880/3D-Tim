@@ -16,7 +16,7 @@ function ProgrammingFuture({ position, rotation, sequence, unloadPoint, onSequen
     const theatreKey = "future scene";
     const animation1 = useAnimations(futureModel.animations, futureModel.scene)
     const action1 = animation1.actions[animationName]
-    const { dpr, setDpr, antialias, setAntialias, disableUnnecessaryComponentAnimation, setDisableUnnecessaryComponentAnimation } = useContext(graphicSettingContext);
+    const { disableUnnecessaryComponentAnimation } = useContext(graphicSettingContext);
 
     useEffect(() => {
         if (disableUnnecessaryComponentAnimation) {

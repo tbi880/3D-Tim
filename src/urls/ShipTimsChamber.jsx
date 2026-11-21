@@ -29,14 +29,13 @@ import { useJumpToNextScene } from '../hooks/useJumpToNextScene';
 function ShipTimsChamber({ isPortraitPhoneScreen }) {
     const scene5Project = getProject('Scene5', { state: scene5State });
     const scene5Sheet = scene5Project.sheet('Scene5');
+    // eslint-disable-next-line no-unused-vars -- not read, but taking it subscribes this component to it: left as it was
     const [location, setLocation] = useLocation();
-    const tourStartSceneURI = "/ship_captains_chamber";
     const refShipStatus = useRef(null);
-    const [open, setOpen] = useState(false);
     const [isHide, setIsHide] = useState(false);
-    const { showSendDistressSignalForm, setShowSendDistressSignalForm } = useContext(sendDistressSignalContext);
-    const { showAuthorizationCheckForm, setShowAuthorizationCheckForm } = useContext(authorizationCheckContext);
-    const { showSearchForEmergencyPlansLayer, setShowSearchForEmergencyPlansLayer } = useContext(searchForEmergencyPlansContext);
+    const { showSendDistressSignalForm } = useContext(sendDistressSignalContext);
+    const { showAuthorizationCheckForm } = useContext(authorizationCheckContext);
+    const { showSearchForEmergencyPlansLayer } = useContext(searchForEmergencyPlansContext);
     const { showHeaderSubTitle, setShowHeaderSubTitle } = useContext(headerSubTitleContext);
 
     const { checkThenJumpToTheNextScene } = useJumpToNextScene();

@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { bucketURL } from '../Settings';
 
 
-function ShipInside({ sequence, unloadPoint, onSequencePass }) {
+function ShipInside() {
     const { scene } = useGLTF(bucketURL + "shipinside-transformed.glb", true, true);
     const [opacity, setOpacity] = useState(1); // 初始透明度设置为1（不透明）
 

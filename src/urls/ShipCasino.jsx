@@ -28,20 +28,20 @@ function ShipCasino({ isPortraitPhoneScreen }) {
     const card2Sheet = casinoProject.sheet('Card2');
     const casinoSheet = casinoProject.sheet('Casino');
     const chipSheet = casinoProject.sheet('Chip');
-    const { showCasinoForm, setShowCasinoForm } = useContext(casinoFormContext);
+    const { showCasinoForm } = useContext(casinoFormContext);
     const [showPlaceBets, setShowPlaceBets] = useState(false);
     const [roomName, setRoomName] = useState("");
     const [roomId, setRoomId] = useState(null);
     const [moneyInRoom, setMoneyInRoom] = useState(null);
     const [statusInRoom, setStatusInRoom] = useState(null);
-    const [betSides, setBetSides] = useState([]);
+    const [, setBetSides] = useState([]);
     const [countdownMs, setCountdownMs] = useState(0);
     const [displayCountDown, setDisplayCountDown] = useState(0);
     const [isOpeningFirstCard, setIsOpeningFirstCard] = useState(true);
     const [showSwitchCard, setShowSwitchCard] = useState(false);
-    const [resultList, setResultList] = useState([]);
+    const [, setResultList] = useState([]);
     const [levelOfBets, setLevelOfBets] = useState('lv1');
-    const { baccaratGraphBoardContent, setBaccaratGraphBoardContent } = useContext(BaccaratGraphBoardContentContext);
+    const { setBaccaratGraphBoardContent } = useContext(BaccaratGraphBoardContentContext);
     const [gameHands, setGameHands] = useState([]);
     const [playersData, setPlayersData] = useState(null);
 
@@ -65,7 +65,7 @@ function ShipCasino({ isPortraitPhoneScreen }) {
     // main bet choices
     const [mainChoice, setMainChoice] = useState(null); // 'Player' | 'Banker' | 'Tie'
     const [mainBetValue, setMainBetValue] = useState(0);
-    const [winningSides, setWinningSides] = useState(null); // 'Player' | 'Banker' | 'Tie'    
+    const [, setWinningSides] = useState(null); // 'Player' | 'Banker' | 'Tie'    
 
     // side bets
     const [sideOpen, setSideOpen] = useState(false);

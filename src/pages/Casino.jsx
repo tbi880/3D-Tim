@@ -1,7 +1,7 @@
 import { Suspense, useCallback, useEffect, useRef, useContext, useState } from 'react';
 import { useComposerMultisampling } from '../hooks/useComposerMultisampling';
 import PreloadAssets from '../modelComponents/PreloadAssets';
-import { editable as e, PerspectiveCamera } from '@theatre/r3f'
+import { PerspectiveCamera } from '@theatre/r3f'
 import { bucketURL, stageOfENV } from '../Settings';
 import AnyModel from '../modelComponents/AnyModel';
 import { Environment } from '@react-three/drei';
@@ -25,7 +25,7 @@ import { createSuspenseGate, SuspenseGate } from '../utils/createSuspenseGate';
 function Casino({ casinoSheet, card2Sheet, chipSheet, casinoProject, isPortraitPhoneScreen, setShowPlaceBets, mainChoice, setMainChoice, mainBetValue, setMainBetValue, roomId, token, setStatusInRoom, setCountdownMs, setBetSides, isOpeningFirstCard, setIsOpeningFirstCard, setShowSwitchCard, setResultList, setWinningSides, gameHands, setGameHands, setBaccaratPointDisplayManager, setPlayersData }) {
     const composerMultisampling = useComposerMultisampling();
     const { messageApi } = useContext(GlobalNotificationContext);
-    const { showCasinoForm, setShowCasinoForm } = useContext(casinoFormContext);
+    const { setShowCasinoForm } = useContext(casinoFormContext);
     const mainBetChoiceRef = useRef(mainChoice);
     mainBetChoiceRef.current = mainChoice;
     const profile = useAuthStore(state => state.profile);
@@ -156,7 +156,7 @@ function Casino({ casinoSheet, card2Sheet, chipSheet, casinoProject, isPortraitP
             await changeUserStatusInRoom("waiting");
         };
 
-        const NextGameLastHand = async (data) => {
+        const NextGameLastHand = async () => {
             messageApi('info', 'The next round is the last hand of this shoe.', 5);
         };
 

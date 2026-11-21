@@ -18,7 +18,7 @@ function DistressSignalForm({ scene5Sheet, isPortraitPhoneScreen }) {
     const { showSendDistressSignalForm, setShowSendDistressSignalForm } = useContext(sendDistressSignalContext);
     const { token: turnstileToken, containerRef: captchaRef, refreshTurnstile } = useTurnstile();
     const { messageApi } = useContext(GlobalNotificationContext);
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { setIsSequencePlaying, rate, setTargetPosition } = useContext(SheetSequencePlayControlContext);
 
     const handleAfterPlay = () => {
         if (window.location.pathname.includes('/ship_captains_chamber')) {

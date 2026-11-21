@@ -2,7 +2,7 @@ import { Tour } from 'antd';
 import React from 'react';
 
 
-const TourGuide = React.forwardRef((props, ref) => {
+const TourGuide = React.forwardRef((props, _ref) => {
     const { stepsConfig, onClose, open, onChange } = props;
     const steps = stepsConfig.map(step => ({
         ...step,

@@ -2,7 +2,7 @@ import Galaxy from '../modelComponents/Galaxy';
 import { Suspense, useCallback, useEffect, useRef, useContext, useState } from 'react';
 import { useComposerMultisampling } from '../hooks/useComposerMultisampling';
 import PreloadAssets from '../modelComponents/PreloadAssets';
-import { editable as e, PerspectiveCamera } from '@theatre/r3f'
+import { PerspectiveCamera } from '@theatre/r3f'
 import { bucketURL, stageOfENV } from '../Settings';
 import AnyModel from '../modelComponents/AnyModel';
 import { Environment } from '@react-three/drei';
@@ -16,11 +16,13 @@ import ManagedEffectComposer from '../modelComponents/ManagedEffectComposer';
 import { createSuspenseGate, SuspenseGate } from '../utils/createSuspenseGate';
 
 
-function Quarter({ quarterSheet, quarterProject, onSequencePass, isPortraitPhoneScreen }) {
+function Quarter({ quarterSheet, quarterProject, isPortraitPhoneScreen }) {
     const composerMultisampling = useComposerMultisampling();
     const planetNumberRef = useRef(6);
     const [gate] = useState(() => createSuspenseGate());
+    // eslint-disable-next-line no-unused-vars -- not read, but taking it subscribes this component to it: left as it was
     const { showHeaderSubTitle, setShowHeaderSubTitle } = useContext(headerSubTitleContext);
+    // eslint-disable-next-line no-unused-vars -- not read, but taking it subscribes this component to it: left as it was
     const { messageApi } = useContext(GlobalNotificationContext);
     const [showComponents, toggleComponentDisplay] = useComponentDisplayManager({
         loadingComponents: {

@@ -44,28 +44,28 @@ const SCENE5_JUMP_POINTS_MAP = [[41, 55], [69, 75], [186, 207]];
 const SIGNAL_SENT_KEY = "sceneState_scene5_signalSent";
 const SIMULATION_DONE_KEY = "sceneState_scene5_simulationDone";
 
-function SceneFive({ scene5Sheet, scene5Project, startPoint, unloadPoint, onSequencePass, isPortraitPhoneScreen }) {
+function SceneFive({ scene5Sheet, scene5Project, unloadPoint, onSequencePass, isPortraitPhoneScreen }) {
     const composerMultisampling = useComposerMultisampling();
     const musicUrl = bucketURL + 'music/bgm5.mp3';
     const alarmLightRef = useRef(null);
     const [warningFrequency, setWarningFrequency] = useState(10000);
     const [outAmbientIntensity, setOutAmbientIntensity] = useState(0);
-    const [backgroundColor, setBackgroundColor] = useState("black");
+    const [backgroundColor] = useState("black");
     const [isWarped, setIsWarped] = useState(false);
     const unloadPointsMemo = useMemo(() => [unloadPoint], [unloadPoint]);
     useSequenceUnloadSceneChecker(scene5Sheet.sequence, unloadPointsMemo, onSequencePass);
     useSequenceAutoSave('scene5', scene5Sheet.sequence);
-    const { estHitTimeCountDown, setEstHitTimeCountDown, initEstHitTimeCountDown } = useContext(estHitTimeCountDownContext);
-    const { hullTemperature, setHullTemperature, initHullTemperature } = useContext(hullTemperatureContext);
-    const { coreEnergy, setCoreEnergy, initCoreEnergy } = useContext(coreEnergyContext);
-    const { showSendDistressSignalForm, setShowSendDistressSignalForm } = useContext(sendDistressSignalContext);
-    const { showAuthorizationCheckForm, setShowAuthorizationCheckForm } = useContext(authorizationCheckContext);
-    const { showSearchForEmergencyPlansLayer, setShowSearchForEmergencyPlansLayer } = useContext(searchForEmergencyPlansContext);
-    const { showHeaderSubTitle, setShowHeaderSubTitle } = useContext(headerSubTitleContext);
+    const { setEstHitTimeCountDown, initEstHitTimeCountDown } = useContext(estHitTimeCountDownContext);
+    const { setHullTemperature, initHullTemperature } = useContext(hullTemperatureContext);
+    const { setCoreEnergy, initCoreEnergy } = useContext(coreEnergyContext);
+    const { setShowSendDistressSignalForm } = useContext(sendDistressSignalContext);
+    const { setShowAuthorizationCheckForm } = useContext(authorizationCheckContext);
+    const { setShowSearchForEmergencyPlansLayer } = useContext(searchForEmergencyPlansContext);
+    const { setShowHeaderSubTitle } = useContext(headerSubTitleContext);
     const { messageApi } = useContext(GlobalNotificationContext);
     const audioElement = useAudioElement(musicUrl);
     const [gate] = useState(() => createSuspenseGate());
-    const { taskBoardContent, setTaskBoardContent } = useContext(TaskBoardContentContext);
+    const { setTaskBoardContent } = useContext(TaskBoardContentContext);
     const [showComponents, toggleComponentDisplay] = useComponentDisplayManager({
         loadingComponents: {
             preloadAssets: true,
@@ -145,7 +145,7 @@ function SceneFive({ scene5Sheet, scene5Project, startPoint, unloadPoint, onSequ
         _setSimulationDone(value);
         try { sessionStorage.setItem(SIMULATION_DONE_KEY, String(value)); } catch { /* ignore */ }
     }, []);
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { rate, playOnce } = useContext(SheetSequencePlayControlContext);
 
     const finishLoading = useCallback(() => {
         scene5Project.ready.then(() => {
@@ -265,7 +265,7 @@ function SceneFive({ scene5Sheet, scene5Project, startPoint, unloadPoint, onSequ
         return () => clearInterval(interval);
     }, [isWarped]);
 
-    const [taskBoardContentMap, setTaskBoardContentMap] = useState({
+    const [taskBoardContentMap] = useState({
         0: "The warning is constantly flashing, the ship is in extreme danger. ",
         1: "Finally, I have answered the root access question, I can now access the ship's every system. Let me ask the AI for some updates on the ship's status.",
         2: "Oh my god, I did not expect the ship to be in such a bad state. The ship's hull temperature is rising rapidly, and the hull surface has reached a red-hot state. The main thrusters lack sufficient power to escape the star's gravity. While the power is being restored, I need to find some other ways to save the ship.",

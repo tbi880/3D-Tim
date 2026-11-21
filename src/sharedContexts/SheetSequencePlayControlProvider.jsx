@@ -1,4 +1,4 @@
-import { createContext, useRef, useState } from "react";
+import { createContext, useRef } from "react";
 
 
 export const SheetSequencePlayControlContext = createContext();
@@ -25,7 +25,7 @@ export const SheetSequencePlayControlProvider = ({ children }) => {
         setIsSequencePlaying(true);
         setTargetPosition(range[1]);
         if (targetPosition.current > range[0]) {
-            sequence.play({ range: range, rate: rate.current }).then((result) => { setIsSequencePlaying(false); });
+            sequence.play({ range: range, rate: rate.current }).then(() => { setIsSequencePlaying(false); });
         }
     }
 

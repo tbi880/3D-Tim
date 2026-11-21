@@ -8,9 +8,9 @@ import { useLocation } from 'wouter';
 
 export function DoublePlayTimeSpeedButton({ sheetSequence }) {
     const [doublePlayTimeSpeed, setDoublePlayTimeSpeed] = useState(false);
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { isSequencePlaying, setIsSequencePlaying, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
     const [uri, setUri] = useState('');
-    const [location, setLocation] = useLocation();
+    const [location] = useLocation();
 
     const handleDoublePlayTimeSpeed = () => {
         setDoublePlayTimeSpeed((prevValue) => !prevValue);

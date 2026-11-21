@@ -32,8 +32,10 @@ const AuthPanel = ({
     const loginAction = useAuthStore(state => state.login);
     const registerAction = useAuthStore(state => state.register);
     const initFromStorage = useAuthStore(state => state.initFromStorage);
+    // eslint-disable-next-line no-unused-vars -- not read, but taking it subscribes this component to it: left as it was
     const token = useAuthStore(state => state.token);
     const profile = useAuthStore(state => state.profile);
+    // eslint-disable-next-line no-unused-vars -- not read, but taking it subscribes this component to it: left as it was
     const isAuthenticated = useAuthStore(state => state.isAuthenticated);
     const initializing = useAuthStore(state => state.initializing);
     const adminSetMoney = useAuthStore(s => s.adminSetMoney);
@@ -134,7 +136,7 @@ const AuthPanel = ({
             const userId = Number(adminAddMoneyUserId);
             const money = Number(adminAddMoney);
             await adminSetMoney(userId, money, messageApi);
-        } catch (err) {
+        } catch {
             messageApi('error', 'Server error while updating money', 1);
         } finally {
             setIsSubmitting(false);

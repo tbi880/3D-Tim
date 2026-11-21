@@ -18,7 +18,7 @@ function ViewPort({ screenTitle, position, rotation, sequence, stopPoint, unload
     const { animations, scene } = ViewPortModel;
     const { actions } = useAnimations(animations, scene);
     const sphereRef = useRef(); // Ref for the clickable sphere
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { playOnce } = useContext(SheetSequencePlayControlContext);
 
 
 

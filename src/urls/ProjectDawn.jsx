@@ -8,7 +8,7 @@ import { getProject } from '@theatre/core';
 import { CanvasProvider } from '../sharedContexts/CanvasProvider';
 
 
-function ProjectDawn({ vrSupported, isPortraitPhoneScreen }) {
+function ProjectDawn({ isPortraitPhoneScreen }) {
     const scene6Project = getProject('Scene6', { state: scene6State });
     const scene6Sheet = scene6Project.sheet('Scene6');
 

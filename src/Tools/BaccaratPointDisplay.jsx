@@ -3,8 +3,13 @@ import { bucketURL } from "../Settings";
 import { useMemo } from "react";
 
 export const BaccaratPointDisplay = ({ gameHands, baccaratPointDisplayManager }) => {
+    // Nothing to show until both hands are dealt. The display itself is a component of its
+    // own because its hooks may not come after this early return.
     if (!gameHands || gameHands.length < 2) return null;
+    return <BaccaratPoints gameHands={gameHands} baccaratPointDisplayManager={baccaratPointDisplayManager} />;
+};
 
+const BaccaratPoints = ({ gameHands, baccaratPointDisplayManager }) => {
     const { playerHand, bankerHand } = useMemo(() => {
         const normalize = (hand) => {
             if (!hand) return [];

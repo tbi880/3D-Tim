@@ -8,10 +8,10 @@ function parseJwt(token) {
         const decoded = atob(padded.replace(/-/g, '+').replace(/_/g, '/'));
         try {
             return JSON.parse(decodeURIComponent(escape(decoded)));
-        } catch (e) {
+        } catch {
             return JSON.parse(decoded);
         }
-    } catch (e) {
+    } catch {
         return null;
     }
 }
@@ -56,7 +56,7 @@ export const useAuthStore = create((set, get) => ({
                     const resp = await axiosInstance.get('profile');
                     set({ profile: resp.data });
                     localStorage.setItem(LS_PROFILE_KEY, JSON.stringify(resp.data));
-                } catch (e) {
+                } catch {
                     set({ profile: null });
                     localStorage.removeItem(LS_PROFILE_KEY);
                 }
@@ -123,7 +123,7 @@ export const useAuthStore = create((set, get) => ({
                     const profileResp = await axiosInstance.get('profile');
                     set({ profile: profileResp.data });
                     localStorage.setItem(LS_PROFILE_KEY, JSON.stringify(profileResp.data));
-                } catch (e) {
+                } catch {
                     set({ profile: null });
                     localStorage.removeItem(LS_PROFILE_KEY);
                     notify('warning', 'Logged in but failed to fetch profile.', 3);

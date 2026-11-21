@@ -9,7 +9,7 @@ import ViewPort from '../modelComponents/ViewPort';
 // import AsyncMusic, { createAudioLoader } from '../modelComponents/AsyncMusic';
 import { Suspense, useState, useEffect, useContext } from 'react';
 import PreloadAssets from '../modelComponents/PreloadAssets';
-import { editable as e, PerspectiveCamera } from '@theatre/r3f'
+import { PerspectiveCamera } from '@theatre/r3f'
 import { bucketURL } from '../Settings';
 import StreamMusic from '../modelComponents/StreamMusic';
 import { Environment, useGLTF } from '@react-three/drei';
@@ -26,12 +26,13 @@ const SCENE1_CLICKABLE_POINTS = [0.034, 27.5, 30, 30.5, 31, 31.5, 32, 32.5, 39];
 const SCENE1_JUMP_POINTS_MAP = [[32.5, 39]];
 
 
-function SceneOne({ scene1Sheet, scene1Project, unloadPoint, onSequencePass, isPortraitPhoneScreen }) {
+function SceneOne({ scene1Sheet, scene1Project, unloadPoint, onSequencePass }) {
     useSequenceAutoSave('scene1', scene1Sheet.sequence);
+    // eslint-disable-next-line no-unused-vars -- not read, but taking it subscribes this component to it: left as it was
     const { messageApi } = useContext(GlobalNotificationContext);
     const musicUrl = bucketURL + 'music/bgm1.mp3';
-    const [year, setYear] = useState(new Date().getFullYear());
-    const [month, setMonth] = useState(new Date().getMonth());
+    const [year] = useState(new Date().getFullYear());
+    const [month] = useState(new Date().getMonth());
     const monthNames = ["January", "February", "March", "April", "May", "June",
         "July", "August", "September", "October", "November", "December"];
     const monthName = monthNames[month];

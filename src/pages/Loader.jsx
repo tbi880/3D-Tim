@@ -86,9 +86,6 @@ function Loader({ isIntroNeeded = true, extraContent, onFinished, onFadeComplete
         }
     }, [onFinished]);
 
-    const timer1Ref = useRef(null);
-    const timer2Ref = useRef(null);
-
     useEffect(() => {
         if (simulatedProgress >= actualProgress) return;
 

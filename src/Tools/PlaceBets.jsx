@@ -1,7 +1,6 @@
-import React, { useState, useEffect, useContext } from 'react';
+import { useState, useEffect, useContext } from 'react';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faPlus, faMinus, faEye, faEyeSlash } from '@fortawesome/free-solid-svg-icons';
-import { Slider } from 'antd';
+import { faEye, faEyeSlash } from '@fortawesome/free-solid-svg-icons';
 import './css/general.css';
 import { GlobalNotificationContext } from '../sharedContexts/GlobalNotificationProvider';
 import { useAuthStore } from '../hooks/useAuthStore';

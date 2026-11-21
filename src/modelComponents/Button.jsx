@@ -11,7 +11,7 @@ function Button({ title, position, buttonLength, rotation, clickablePoint, IsPre
     const theatreKey = ("Button-" + title).trim();
     const [visible, setVisible] = useState(false);
     const { messageApi } = useContext(GlobalNotificationContext);
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { setIsSequencePlaying, rate, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
 
 
     useEffect(() => {
@@ -88,7 +88,7 @@ function Button({ title, position, buttonLength, rotation, clickablePoint, IsPre
         >
             <RoundedBox args={[buttonLength ? buttonLength : 1, 0.2, 0.1]} radius={0.05} smoothness={4} onClick={play}
                 onPointerOver={(e) => { e.stopPropagation(); setHovered(true); }} // 鼠标悬停时设置hovered为true
-                onPointerOut={(e) => { setHovered(false); }}
+                onPointerOut={() => { setHovered(false); }}
             >
                 {/* 应用动态透明度到材质 */}
                 <meshStandardMaterial attach="material" color={boxColor} opacity={opacity} transparent={true} />

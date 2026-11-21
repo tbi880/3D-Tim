@@ -52,7 +52,7 @@ function AnyModel(props) {
     const [isPlaying, setIsPlaying] = useState(false);
     const timeBasedMapForModelNodeVisibilityRef = useRef({});
     const nodesInTransition = useRef(new Map());
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { playOnce } = useContext(SheetSequencePlayControlContext);
     const holdTimerRef = useRef(null);
     const isHoldingRef = useRef(false);
     const pointerDownTimeRef = useRef(0);
@@ -297,7 +297,7 @@ function AnyModel(props) {
                 hover(true);
             }
         },
-        onClick: (e) => {
+        onClick: () => {
             if (props.clickablePoint && play) play();
             if (props.interactablePoints?.length && props.onClickPass) {
                 const pos = props.sequence.position;

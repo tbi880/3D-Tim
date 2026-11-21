@@ -23,7 +23,7 @@ function InfoScreenDisplay({ title, content, sequence, stopPoints = [], loadPoin
     const [pages, setPages] = useState([]); // 二维数组，保存页和行
     const animation1 = useAnimations(screenModel.animations, screenModel.scene)
     const action1 = animation1.actions[animationnames[0]]
-    const { dpr, setDpr, antialias, setAntialias, disableUnnecessaryComponentAnimation, setDisableUnnecessaryComponentAnimation } = useContext(graphicSettingContext);
+    const { disableUnnecessaryComponentAnimation } = useContext(graphicSettingContext);
 
 
     function checkForHowManyPagesAreNeeded() {
@@ -98,7 +98,6 @@ function InfoScreenDisplay({ title, content, sequence, stopPoints = [], loadPoin
     // 将文本分割为页和行的函数
     const splitTextIntoPagesAndLines = (text, maxCharsPerLine = 15, maxLinesPerPage = 14) => {
         const words = text.split(' ');
-        let currentPage = [];
         let currentLine = words[0];
         let currentPageLines = [];
 

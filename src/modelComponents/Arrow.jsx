@@ -18,7 +18,7 @@ function Arrow({ screenTitle, isNext, position, rotation, sequence, stopPoints, 
     const { actions } = useAnimations(animations, scene);
     const theatreKey = ("arrow: " + screenTitle + (isNext ? " Next" : " Back")).trim();
     const sphereRef = useRef(); // Ref for the clickable sphere
-    const { isSequencePlaying, setIsSequencePlaying, rate, setRate, targetPosition, setTargetPosition, playOnce } = useContext(SheetSequencePlayControlContext);
+    const { playOnce } = useContext(SheetSequencePlayControlContext);
 
 
     const play = useCallback(() => {
