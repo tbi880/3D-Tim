@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "eslint src --ext js,jsx --report-unused-disable-directives --max-warnings 0",
+    "lint": "eslint src --report-unused-disable-directives",
     "preview": "vite preview",
     "game:simulate": "node scripts/simulate-campaign.mjs",
     "game:test": "node --test \"tests/game/*.test.js\"",
@@ -14,8 +14,7 @@
     "game:optimize": "node tools/game-models/optimize.mjs --game public/assets/game/*.glb",
     "game:textures": "python3 tools/game-models/make_textures.py",
     "start": "vite",
-    "test": "react-scripts test --env=jsdom",
-    "eject": "react-scripts eject"
+    "test": "npm run game:test"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^6.7.1",

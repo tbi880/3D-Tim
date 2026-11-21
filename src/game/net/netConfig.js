@@ -156,6 +156,7 @@ export const NET = Object.freeze({
  */
 export const ICE_SERVERS = Object.freeze([{ urls: 'stun:stun.l.google.com:19302' }]);
 
+// eslint-disable-next-line no-useless-escape -- the brackets of an IPv6 address, escaped alike so they read as a pair
 const ICE_URL = /^(stun|turn|turns):[A-Za-z0-9.\-_~:?=\[\]%]{1,200}$/;
 const MAX_ICE_SERVERS = 8;
 const MAX_ICE_URLS = 8;

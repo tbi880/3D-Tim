@@ -54,6 +54,7 @@ export const CHAT = Object.freeze({
 // Everything that is not for reading: C0 and C1 controls, zero-width and bidirectional
 // marks (a line must not be able to rewrite the look of the one beside it), line and
 // paragraph separators, the byte order mark.
+// eslint-disable-next-line no-control-regex -- the control characters are what it is looking for
 const UNREADABLE = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g;
 
 /**
