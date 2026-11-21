@@ -1,7 +1,7 @@
 import { Vector3, Quaternion } from 'three';
 import { abilityOf, passiveOf } from '../config/abilities.js';
 import { PLAYER } from '../config/gameConfig.js';
-import { clamp } from './math.js';
+import { clamp, hypot3 } from './math.js';
 
 let nextShipId = 1;
 
@@ -318,7 +318,7 @@ export class Ship {
             const dx = Math.abs(scratchLocal.x - box.centre.x) - box.half.x;
             const dy = Math.abs(scratchLocal.y - box.centre.y) - box.half.y;
             const dz = Math.abs(scratchLocal.z - box.centre.z) - box.half.z;
-            const outside = Math.hypot(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0));
+            const outside = hypot3(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0));
             best = Math.min(best, outside + Math.min(Math.max(dx, dy, dz), 0));
         }
         return best;

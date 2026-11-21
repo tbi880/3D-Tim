@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Quaternion, Vector3 } from 'three';
 import {
-    approach, clamp, createRng, forwardOf, lookRotation, randomInCone, randomRange, randomUnitVector, rightOf, turnTowards, upOf,
+    approach, clamp, createRng, forwardOf, hypot3, lookRotation, randomInCone, randomRange, randomUnitVector, rightOf, turnTowards, upOf,
 } from '../../src/game/core/math.js';
 
 /** The vector helpers the simulation is built on (core/math.js). A ship's nose is its local -Z. */
@@ -81,4 +81,27 @@ test('random directions are unit length, and the ones in a cone stay inside it',
     assert.ok(widest <= 0.3 + 1e-9, `${widest}`);
     assert.ok(widest > 0.25, 'and fill it out to the edge');
     assert.ok(randomInCone(rng, axis, 0, out).distanceTo(axis) < 1e-9, 'a cone of no width is the axis');
+});
+
+test('hypot3 is Math.hypot to the last bit, so a match plays out as it always did', () => {
+    const rng = createRng(2026);
+    // The distances a hull is asked for: metres to kilometres, fractions of a millimetre, and
+    // very often nothing at all along an axis (a point level with a box's face).
+    const pick = () => {
+        const kind = rng();
+        if (kind < 0.3) return 0;
+        const size = kind < 0.6 ? 5000 : kind < 0.9 ? 40 : 1e-3;
+        return (rng() * 2 - 1) * size;
+    };
+    for (let i = 0; i < 200000; i++) {
+        const x = pick();
+        const y = pick();
+        const z = pick();
+        const expected = Math.hypot(x, y, z);
+        const actual = hypot3(x, y, z);
+        if (!Object.is(actual, expected)) assert.fail(`hypot3(${x}, ${y}, ${z}) is ${actual}, Math.hypot gives ${expected}`);
+    }
+    assert.equal(hypot3(0, 0, 0), 0);
+    assert.equal(hypot3(3, 4, 0), 5);
+    assert.equal(hypot3(0, 0, -7), 7);
 });
