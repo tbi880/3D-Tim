@@ -204,7 +204,8 @@ const TUTORIAL_AMBER = '#ffb648';
  * the page: what the step is about, the control to use, named for the VR controllers, and how
  * to go on. The game stands still behind it. A step just done leaves a green tick for a moment.
  * No pointing in here: an info card goes on with A, and the tutorial is switched off in the
- * pause menu.
+ * pause menu. A flight tip (`tutorial.tip`) is the same card by itself: no count, and no word
+ * about switching the tutorial off.
  */
 export function drawTutorialCard(ctx, tutorial, t) {
     const centre = VIEW_LOGICAL[0] / 2;
@@ -228,7 +229,8 @@ export function drawTutorialCard(ctx, tutorial, t) {
     ctx.font = `400 14px ${FONT}`;
     const lines = wrapText(ctx, tutorialText(t, `tutorial.${tutorial.id}.text`, platform, tutorialParams(t, tutorial)) ?? '', inner);
     const keys = tutorialKeys(t, tutorial.id, platform).join('  /  ');
-    const height = 64 + lines.length * 20 + (keys ? 30 : 0) + (tutorial.needsTarget ? 20 : 0) + 42;
+    const { tip } = tutorial;
+    const height = 64 + lines.length * 20 + (keys ? 30 : 0) + (tutorial.needsTarget ? 20 : 0) + (tip ? 30 : 42);
     const top = TUTORIAL_CARD_TOP;
 
     roundRect(ctx, left, top, TUTORIAL_CARD_WIDTH, height, 8);
@@ -242,9 +244,9 @@ export function drawTutorialCard(ctx, tutorial, t) {
     ctx.font = `600 10px ${FONT}`;
     ctx.fillStyle = TUTORIAL_AMBER;
     ctx.textAlign = 'left';
-    ctx.fillText(`❚❚ ${t('tutorial.header')}`, left + 18, y);
+    ctx.fillText(`❚❚ ${t(tip ? 'tutorial.tipHeader' : 'tutorial.header')}`, left + 18, y);
     ctx.textAlign = 'right';
-    ctx.fillText(`${tutorial.index} / ${tutorial.total}`, left + TUTORIAL_CARD_WIDTH - 18, y);
+    if (!tip) ctx.fillText(`${tutorial.index} / ${tutorial.total}`, left + TUTORIAL_CARD_WIDTH - 18, y);
     y += 28;
     ctx.textAlign = 'left';
     ctx.font = `700 19px ${FONT}`;
@@ -273,6 +275,10 @@ export function drawTutorialCard(ctx, tutorial, t) {
     ctx.textAlign = 'center';
     ctx.font = `600 11px ${FONT}`;
     ctx.fillStyle = 'rgba(215, 238, 255, 0.85)';
+    if (tip) {
+        ctx.fillText(tutorialText(t, 'tutorial.tipHint', platform), centre, top + height - 14);
+        return;
+    }
     ctx.fillText(tutorial.kind === 'info' ? tutorialText(t, 'tutorial.nextHint', platform) : t('tutorial.waiting'), centre, top + height - 28);
     ctx.font = `400 10px ${FONT}`;
     ctx.fillStyle = 'rgba(200, 225, 240, 0.55)';

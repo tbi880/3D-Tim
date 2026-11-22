@@ -47,6 +47,9 @@ function useElementBox(selector) {
  * HUD the step is about, and a card says what to do. Nothing here takes the pointer except the
  * card's two buttons: the pilot answers an action step on the real controls (the keys, the
  * mouse, the on-screen stick and buttons under the veil), exactly as they will in a fight.
+ *
+ * A flight tip (`tutorial.tip`) is the same card standing by itself: no count, nothing to skip,
+ * one button to say it has been read.
  */
 export default function TutorialOverlay({ session }) {
     const tutorial = useGameStore((state) => state.tutorial);
@@ -59,7 +62,7 @@ export default function TutorialOverlay({ session }) {
     const box = useElementBox(selector);
 
     if (!tutorial || phase !== PHASE.PLAYING || vrActive) return null;
-    const { id, kind, platform, index, total } = tutorial;
+    const { id, kind, platform, index, total, tip } = tutorial;
     const title = t(`tutorial.${id}.title`);
 
     if (!asking) {
@@ -83,8 +86,8 @@ export default function TutorialOverlay({ session }) {
             ) : <div className="eod-tutorial-veil" />}
             <div key={id} className={`eod-tutorial-card eod-tutorial-card--${place}`}>
                 <div className="eod-tutorial-head">
-                    <span>❚❚ {t('tutorial.header')}</span>
-                    <span>{index} / {total}</span>
+                    <span>❚❚ {t(tip ? 'tutorial.tipHeader' : 'tutorial.header')}</span>
+                    {!tip && <span>{index} / {total}</span>}
                 </div>
                 <h3 className="eod-tutorial-title">{title}</h3>
                 <p className="eod-tutorial-text">{tutorialText(t, `tutorial.${id}.text`, platform, tutorialParams(t, tutorial))}</p>
@@ -99,13 +102,15 @@ export default function TutorialOverlay({ session }) {
                     </p>
                 )}
                 <div className="eod-tutorial-actions">
-                    <button type="button" className="eod-tutorial-button" onClick={() => session.handleAction(TUTORIAL_ACTION.SKIP)}>
-                        {t('tutorial.skip')}
-                    </button>
-                    <span className="eod-tutorial-waiting">{isInfo ? tutorialText(t, 'tutorial.nextHint', platform) : t('tutorial.waiting')}</span>
+                    {!tip && (
+                        <button type="button" className="eod-tutorial-button" onClick={() => session.handleAction(TUTORIAL_ACTION.SKIP)}>
+                            {t('tutorial.skip')}
+                        </button>
+                    )}
+                    <span className="eod-tutorial-waiting">{isInfo ? tutorialText(t, tip ? 'tutorial.tipHint' : 'tutorial.nextHint', platform) : t('tutorial.waiting')}</span>
                     {isInfo && (
                         <button type="button" className="eod-tutorial-button eod-tutorial-button--primary" onClick={() => session.handleAction(TUTORIAL_ACTION.NEXT)}>
-                            {t(id === TUTORIAL_LAST_STEP ? 'tutorial.finish' : 'tutorial.next')} ▸
+                            {t(tip ? 'tutorial.gotIt' : id === TUTORIAL_LAST_STEP ? 'tutorial.finish' : 'tutorial.next')} ▸
                         </button>
                     )}
                 </div>

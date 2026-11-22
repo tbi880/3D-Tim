@@ -16,6 +16,7 @@ import { Quaternion, Vector3 } from 'three';
 import { FACTION } from '../src/game/config/gameConfig.js';
 import { SHIP_CLASSES } from '../src/game/config/shipClasses.js';
 import { weakestFirst } from '../src/game/core/refit.js';
+import { TUTORIAL_ACTION } from '../src/game/config/tutorial.js';
 import { GameSession, PHASE } from '../src/game/state/GameSession.js';
 import { loadSave, writeSave } from '../src/game/state/saveGame.js';
 
@@ -198,6 +199,8 @@ function fly(session, stop, focused = true) {
     let seconds = 0;
     while (seconds < MAX_STORY_SECONDS) {
         session.comms.skip();
+        // A flight tip stops the game for a pilot to read (state/FlightTips.js): the autopilot has read it.
+        if (session.tutorial.awaitsNext) session.handleAction(TUTORIAL_ACTION.NEXT);
         session.update(STEP, autopilot(session, focused));
         // At a refit the autopilot shores up the ship's weakest ratings.
         if (session.pendingRefit) session.applyRefit(weakestFirst(session.pendingRefit.classId, session.pendingRefit.points));

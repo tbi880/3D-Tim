@@ -12,6 +12,7 @@ import { CAMPAIGN, STARTING_SECTOR } from '../story/campaign.js';
 import { resolvePlacement } from '../story/placement.js';
 import { StoryDirector } from '../story/StoryDirector.js';
 import { CommsQueue, estimateReadingTime } from './CommsQueue.js';
+import { FlightTips } from './FlightTips.js';
 import { MatchChat } from './MatchChat.js';
 import { MatchVoice } from './MatchVoice.js';
 import { MessageFeed } from './MessageFeed.js';
@@ -155,6 +156,8 @@ export class GameSession {
         this.configureVoice();
         /** The first-flight tutorial: it can stop the game until the pilot has tried a control (state/Tutorial.js). */
         this.tutorial = new Tutorial(this);
+        /** The flight tips: single cards that come up once, when the pilot is seen to need them (state/FlightTips.js). */
+        this.tips = new FlightTips(this);
         /** The damage a black hole's pull does to the pilot's own ship, as it is seen and heard (state/TidalDamage.js). */
         this.tidal = new TidalDamage(this.world.events);
         /**
@@ -190,6 +193,7 @@ export class GameSession {
                 // A match keeps its own score, per player.
                 if (!this.match && killer?.isPlayer && ship.faction === FACTION.UMBRA) this.recordKill(ship);
             }),
+            this.world.events.on(GAME_EVENTS.HIT, (hit) => this.tips.noteHit(hit)),
         ];
 
         this.enterTitle();
@@ -353,6 +357,7 @@ export class GameSession {
         this.toastTimer = 0;
         this.pendingRefit = null;
         this.tutorial.cancel();
+        this.tips.reset();
         this.playback = null;
         this.ui.set({ refit: null, hint: null, titleCard: null, toast: null, gameOverReason: null, stats: null, finalScore: null, playback: null });
         this.showOnHud({ objective: null, progress: null, escort: null, boss: null, target: null });
@@ -362,6 +367,8 @@ export class GameSession {
 
     updateSettings(partial) {
         Object.assign(this.settings, partial);
+        // Switched back on, the tutorial starts over: the flight tips it has shown with it.
+        if (partial.tutorial && !('tipsSeen' in partial)) this.settings.tipsSeen = [];
         // A match flies at the difficulty its host chose; the setting applies again afterwards.
         if (partial.difficulty && !this.match) this.world.setDifficulty(partial.difficulty);
         if (partial.locale) setLocale(partial.locale);
@@ -642,6 +649,7 @@ export class GameSession {
             // (A recording played back is not time the player took: it does not count against the final score.)
             if (!this.playback) this.stats.time += dt;
             this.checkFailure(dt);
+            this.tips.update(dt, controls);
         }
         this.updateWaypoint();
         this.updateTimers(dt);

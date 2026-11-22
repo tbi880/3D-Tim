@@ -1117,4 +1117,14 @@ export default {
     'tutorial.pause.keys.touch': 'II',
     'tutorial.pause.text.vr': 'Hold B to pause and open the menu at any time; click the left stick to re-centre your seat. Jumps need nothing from you: when a sector is clear, VEGA takes you on to the next. Good luck, Commander.',
     'tutorial.pause.keys.vr': 'Hold B / left stick click',
+
+    // ---- Flight tips (config/tutorial.js TUTORIAL_TIPS): each shown once ---------------------
+    'tutorial.tipHeader': 'Flight tip · game paused',
+    'tutorial.gotIt': 'Got it',
+    'tutorial.tipHint': 'Click Got it or press Enter',
+    'tutorial.tipHint.touch': 'Tap Got it to go on',
+    'tutorial.tipHint.vr': 'Press A to go on',
+
+    'tutorial.pursuit.title': 'Can\'t catch them?',
+    'tutorial.pursuit.text': 'Turning after a hostile and it never comes into the ring? Your ship is not turning fast enough. Stop circling with it: fly straight in one direction to open the range, then turn hard onto the hostile and keep it dead ahead. That way you can hold your fire on it until it is destroyed.',
 };

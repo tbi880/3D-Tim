@@ -101,6 +101,8 @@ export function defaultSettings() {
         voiceAll: true,
         /** The first-flight tutorial in the prologue: on until it has been finished or skipped (state/Tutorial.js). */
         tutorial: true,
+        /** The flight tips already shown, by id (config/tutorial.js TUTORIAL_TIPS): each comes up once. */
+        tipsSeen: [],
     };
 }
 
@@ -115,6 +117,7 @@ export function loadSettings() {
     if (isTouchDevice()) settings.cameraMode = 'chase';
     if (!GRAPHICS[settings.graphics]) settings.graphics = DEFAULT_GRAPHICS;
     settings.tutorial = Boolean(settings.tutorial);
+    settings.tipsSeen = Array.isArray(settings.tipsSeen) ? settings.tipsSeen.filter((tipId) => typeof tipId === 'string') : [];
     // Left in the settings saved by builds that still had the auto-fire assist.
     delete settings.autoFire;
     return settings;

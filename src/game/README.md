@@ -438,6 +438,15 @@ It is the `tutorial` setting: on for a new pilot, switched off by the last step 
 and back on from the settings menu. To teach a new control, add a step to `TUTORIAL_STEPS`
 and `TUTORIAL_ORDER`, its texts, and its id to a `tutorial(...)` beat in `story/chapters/prologue.js`.
 
+**Flight tips** – single cards of the same kind that are not part of the first flight
+(`TUTORIAL_TIPS` in `config/tutorial.js`): each comes up once, the first time the pilot is seen
+to need it, whatever the `tutorial` setting says, and is remembered in the `tipsSeen` setting
+(switching the tutorial back on forgets them). `state/FlightTips.js` watches the story being
+flown and decides when; `Tutorial.showTip` puts the card up. The one there is, `pursuit`, is for
+a pilot who keeps turning after an enemy and cannot get it into the beams' ring
+(`state/PursuitWatch.js` has the test, `PURSUIT_TIP` its numbers). Never in a match, and not
+while the first-flight tutorial is still being taught. `flightTips.test.js` flies it headlessly.
+
 **The black box's flight log** – at the buoy the prologue plays `flightLog()`
 (`story/flightLog.js`, tuned in `config/flightLog.js`): the last flight of a Federation pilot,
 with the player at that pilot's helm from the first second to the last. It is a battle royale

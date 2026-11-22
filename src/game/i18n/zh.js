@@ -1117,4 +1117,14 @@ export default {
     'tutorial.pause.keys.touch': 'II',
     'tutorial.pause.text.vr': '长按 B 随时暂停并打开菜单；按下左摇杆重置座位位置。跃迁不用你操作：清空一个星区后，织女会带你跳往下一站。祝你好运，指挥官。',
     'tutorial.pause.keys.vr': '长按 B / 按下左摇杆',
+
+    // ---- Flight tips (config/tutorial.js TUTORIAL_TIPS): each shown once ---------------------
+    'tutorial.tipHeader': '飞行提示 · 游戏已暂停',
+    'tutorial.gotIt': '明白了',
+    'tutorial.tipHint': '点击“明白了”或按 Enter',
+    'tutorial.tipHint.touch': '点“明白了”继续',
+    'tutorial.tipHint.vr': '按 A 继续',
+
+    'tutorial.pursuit.title': '追不上敌人？',
+    'tutorial.pursuit.text': '一直跟着敌人转，却总是没法把它套进圆环？那是转向不够快。别跟着它绕圈：先朝一个方向一直飞，拉开距离，再突然转向敌人，让它保持在你的正前方。这样更容易连续命中，把它击毁。',
 };

@@ -126,6 +126,34 @@ export const TUTORIAL_TIMING = Object.freeze({
 });
 
 /**
+ * Flight tips: cards of the same kind that are not part of the first flight. Each is shown once,
+ * the first time the pilot is seen to need it (state/FlightTips.js decides when), stops the game
+ * like an `info` step and waits for "Got it". Which have been shown is the `tipsSeen` setting;
+ * switching the tutorial back on forgets them, so they can be shown again.
+ *
+ * Texts are `tutorial.<id>.title` and `.text`, with the same optional twins as a step's.
+ */
+export const TUTORIAL_TIPS = Object.freeze({
+    /** How to get a ship that out-turns you in front of the guns (state/PursuitWatch.js). */
+    pursuit: { kind: 'info' },
+});
+
+/**
+ * When the `pursuit` tip is due: the pilot has kept turning after an enemy for `seconds` and
+ * still has nothing in the beams' ring (state/PursuitWatch.js has the whole test).
+ */
+export const PURSUIT_TIP = Object.freeze({
+    /** Seconds of turning after an enemy with nothing to fire at. */
+    seconds: 3,
+    /** Stick deflection (0..1, both axes together) from which the pilot is turning in earnest. */
+    stick: 0.5,
+    /** The stick points at the enemy when the two directions are within this cosine of each other (0.5: 60 degrees). */
+    towardCos: 0.5,
+    /** How near the enemy has to be for this to be a fight: this many times the beams' range. */
+    reach: 1.5,
+});
+
+/**
  * @param {string} stepId
  * @param {string} platform TUTORIAL_PLATFORM
  * @param {{ ability?: object | null } | null} [ship] the ship being flown (a step about its ability needs it to have one)

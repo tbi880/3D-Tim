@@ -27,7 +27,7 @@ export const useGameStore = create(() => ({
     toast: null,
     /** The open refit window ({ points, classId, upgrades }, GameSession.openRefit) or null. */
     refit: null,
-    /** The tutorial card on screen ({ id, kind, state, index, total, platform, needsTarget }, state/Tutorial.js) or null. */
+    /** The tutorial card on screen ({ id, kind, state, tip, index, total, platform, needsTarget }, state/Tutorial.js) or null. */
     tutorial: null,
     /** The recording the story is playing back with the player at its helm (its id: GameSession `playback`), or null. */
     playback: null,
