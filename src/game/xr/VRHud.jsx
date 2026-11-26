@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { BATTLE_ROYALE } from '../config/battleRoyale.js';
+import { TUTORIAL_TIPS } from '../config/tutorial.js';
 import { CHARACTERS } from '../config/characters.js';
 import { TIDE_ALERTS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
@@ -14,12 +15,14 @@ import { PHASE, SESSION_EVENTS } from '../state/GameSession.js';
 import { useGameStore } from '../state/gameStore.js';
 import { TUTORIAL_STATE } from '../state/Tutorial.js';
 import { drawMarkers, drawRadar } from '../ui/markerRenderer.js';
+import { FIGURE_SIZE, TIP_FIGURES } from '../ui/tipFigures.js';
 import { tutorialKeys, tutorialParams, tutorialText } from '../ui/tutorialText.js';
 import { createCanvasPanel, drawMeter, roundRect, wrapText } from './canvasPanel.js';
 import { isStoryShown } from './menuPlacement.js';
 import { drawStoryCaption, storyCaption } from './vrCaption.js';
 import { ABILITY_BLOCK_HEIGHT, drawAbilityBlock, drawGearRows } from './vrLoadout.js';
 import { FEED_TOP, drawMessageFeed, drawVoiceStrip } from './vrMessageFeed.js';
+import { drawTipFigure } from './vrTipFigure.js';
 
 /**
  * The flight HUD inside the headset. Everything hangs off the pilot's seat (the player
@@ -230,7 +233,10 @@ export function drawTutorialCard(ctx, tutorial, t) {
     const lines = wrapText(ctx, tutorialText(t, `tutorial.${tutorial.id}.text`, platform, tutorialParams(t, tutorial)) ?? '', inner);
     const keys = tutorialKeys(t, tutorial.id, platform).join('  /  ');
     const { tip } = tutorial;
-    const height = 64 + lines.length * 20 + (keys ? 30 : 0) + (tutorial.needsTarget ? 20 : 0) + (tip ? 30 : 42);
+    // (A tip's picture, under its words: ui/tipFigures.js, as wide as the text.)
+    const figure = tip ? TIP_FIGURES[TUTORIAL_TIPS[tutorial.id]?.figure] ?? null : null;
+    const figureHeight = figure ? Math.round((inner * FIGURE_SIZE[1]) / FIGURE_SIZE[0]) : 0;
+    const height = 64 + lines.length * 20 + (keys ? 30 : 0) + (tutorial.needsTarget ? 20 : 0) + (figure ? figureHeight + 12 : 0) + (tip ? 30 : 42);
     const top = TUTORIAL_CARD_TOP;
 
     roundRect(ctx, left, top, TUTORIAL_CARD_WIDTH, height, 8);
@@ -271,6 +277,10 @@ export function drawTutorialCard(ctx, tutorial, t) {
         ctx.font = `700 12px ${FONT}`;
         ctx.fillStyle = locked ? '#7dffa8' : TUTORIAL_AMBER;
         ctx.fillText(locked ? t('tutorial.targetLocked') : tutorialText(t, 'tutorial.needTarget', platform), left + 18, y);
+    }
+    if (figure) {
+        drawTipFigure(ctx, figure, t, left + 18, y + 12, inner, FONT);
+        ctx.textBaseline = 'alphabetic';
     }
     ctx.textAlign = 'center';
     ctx.font = `600 11px ${FONT}`;

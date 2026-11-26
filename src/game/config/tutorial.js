@@ -132,10 +132,11 @@ export const TUTORIAL_TIMING = Object.freeze({
  * switching the tutorial back on forgets them, so they can be shown again.
  *
  * Texts are `tutorial.<id>.title` and `.text`, with the same optional twins as a step's.
+ * `figure` names the picture on the card (ui/tipFigures.js), drawn under its words.
  */
 export const TUTORIAL_TIPS = Object.freeze({
     /** How to get a ship that out-turns you in front of the guns (state/PursuitWatch.js). */
-    pursuit: { kind: 'info' },
+    pursuit: { kind: 'info', figure: 'pursuit' },
 });
 
 /**

@@ -849,6 +849,9 @@ html.eod-in-game .site-settings-toggle { display: none; }
     letter-spacing: 0.01em;
     color: #e6f3ff;
 }
+/* The picture on a flight tip's card (ui/TipFigure.jsx): its tracks' dashes run the way the ships fly. */
+.eod-tutorial-figure { display: block; width: 100%; height: auto; font-family: 'Segoe UI', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+.eod-tutorial-figure-track { animation: eod-tutorial-track 0.9s linear infinite; }
 .eod-tutorial-keys { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .eod-tutorial-keys kbd {
     padding: 5px 12px;
@@ -903,6 +906,9 @@ html.eod-in-game .site-settings-toggle { display: none; }
     /* A little right of centre: the left edge of a small phone holds the objective, the status bars and the stick. */
     .eod-tutorial-card { top: 44%; left: 53%; width: min(370px, calc(100vw - 520px)); min-width: 250px; gap: 5px; padding: 8px 11px 8px; }
     .eod-tutorial-card--top { top: 6px; }
+    /* A card with a picture is wider, over the stick and the buttons: nothing is flown while it is read. Its picture stays small enough for the card to fit a phone's height. */
+    .eod-tutorial-card--figure { left: 50%; width: min(540px, calc(100vw - 24px)); }
+    .eod-tutorial-figure { max-width: 380px; align-self: center; }
     .eod-tutorial-head { font-size: 8px; }
     .eod-tutorial-title { font-size: 13px; }
     .eod-tutorial-text { font-size: 11.5px; line-height: 1.45; }
@@ -914,6 +920,8 @@ html.eod-in-game .site-settings-toggle { display: none; }
     .eod-tutorial-done { top: 30%; font-size: 11px; padding: 5px 12px; }
 }
 @keyframes eod-tutorial-fade { from { opacity: 0; } to { opacity: 1; } }
+/* (One dash and one gap of ui/tipFigures.js `track`: the pattern lands on itself, so the loop has no jump.) */
+@keyframes eod-tutorial-track { to { stroke-dashoffset: -9; } }
 @keyframes eod-tutorial-pulse { 50% { border-color: #fff; box-shadow: 0 0 0 200vmax rgba(2, 8, 16, 0.5), 0 0 26px 6px rgba(255, 182, 72, 0.9), inset 0 0 18px rgba(255, 182, 72, 0.4); } }
 @keyframes eod-tutorial-key { 50% { background: #ffe0a8; transform: translateY(1px); box-shadow: 0 1px 0 rgba(140, 90, 10, 0.9); } }
 @keyframes eod-tutorial-card { from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)); } to { opacity: 1; transform: translate(-50%, -50%); } }

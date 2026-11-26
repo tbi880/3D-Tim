@@ -1126,5 +1126,12 @@ export default {
     'tutorial.tipHint.vr': 'Press A to go on',
 
     'tutorial.pursuit.title': 'Can\'t catch them?',
-    'tutorial.pursuit.text': 'Turning after a hostile and it never comes into the ring? Your ship is not turning fast enough. Stop circling with it: fly straight in one direction to open the range, then turn hard onto the hostile and keep it dead ahead. That way you can hold your fire on it until it is destroyed.',
+    'tutorial.pursuit.text': 'Turning after a hostile and it never comes into the ring? Your ship is not turning fast enough. Stop circling with it: ① fly straight in one direction to open the range, ② then turn hard onto the hostile, ③ and keep it dead ahead, where you can hold your fire on it until it is destroyed.',
+    // (The words on the tip's picture, ui/tipFigures.js: its two halves, the two ships.)
+    'tutorial.pursuit.figure.bad': '✗ Circling with it',
+    'tutorial.pursuit.figure.badNote': 'It always stays outside the ring',
+    'tutorial.pursuit.figure.good': '✓ Straight, then turn hard',
+    'tutorial.pursuit.figure.you': 'You',
+    'tutorial.pursuit.figure.ring': 'Ring',
+    'tutorial.pursuit.figure.hostile': 'Hostile',
 };

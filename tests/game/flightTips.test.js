@@ -11,6 +11,7 @@ import { GameSession, PHASE } from '../../src/game/state/GameSession.js';
 import { PursuitWatch } from '../../src/game/state/PursuitWatch.js';
 import { loadSettings, saveSettings } from '../../src/game/state/saveGame.js';
 import { TUTORIAL_STATE } from '../../src/game/state/Tutorial.js';
+import { FIGURE_SIZE, TIP_FIGURES } from '../../src/game/ui/tipFigures.js';
 
 /**
  * The flight tips: the one about an enemy that out-turns the pilot (state/PursuitWatch.js says
@@ -296,6 +297,46 @@ test('every tip has its words in both languages, for every kind of controls', ()
         }
         for (const key of ['tutorial.tipHeader', 'tutorial.gotIt', 'tutorial.tipHint', 'tutorial.tipHint.touch', 'tutorial.tipHint.vr']) {
             assert.ok(dictionary[key], key);
+        }
+    }
+});
+
+test('every tip\'s picture is whole: shapes both renderers can draw, inside its box, with its words in both languages', () => {
+    const [width, height] = FIGURE_SIZE;
+    for (const [tipId, tip] of Object.entries(TUTORIAL_TIPS)) {
+        if (!tip.figure) continue;
+        const shapes = TIP_FIGURES[tip.figure];
+        assert.ok(Array.isArray(shapes) && shapes.length > 0, `${tipId}: its picture exists`);
+        for (const shape of shapes) {
+            const where = `${tip.figure}: ${JSON.stringify(shape)}`;
+            if (shape.kind === 'path') {
+                // (Only what an SVG path and a canvas Path2D both read: commands and plain numbers.)
+                assert.match(shape.d, /^M[-\d., MLHVAQZ]+$/, where);
+                assert.ok(shape.fill || shape.stroke, where);
+                // Every number of a path is a coordinate, a radius or a flag: none may leave the box.
+                for (const number of shape.d.match(/-?\d+(\.\d+)?/g)) {
+                    assert.ok(Number(number) >= 0 && Number(number) <= width, where);
+                }
+            } else if (shape.kind === 'circle') {
+                assert.ok(shape.x - shape.r >= 0 && shape.x + shape.r <= width && shape.y - shape.r >= 0 && shape.y + shape.r <= height, where);
+                assert.ok(shape.fill || shape.stroke, where);
+            } else {
+                assert.equal(shape.kind, 'text', where);
+                assert.ok(shape.x >= 0 && shape.x <= width && shape.y >= shape.size * 0.7 && shape.y <= height, where);
+                assert.ok(shape.size >= 10 && shape.fill, where);
+                assert.ok([undefined, 'middle', 'end'].includes(shape.anchor), where);
+                if (shape.key) {
+                    for (const dictionary of [en, zh]) assert.ok(dictionary[shape.key], shape.key);
+                } else {
+                    assert.ok(shape.text, where);
+                }
+            }
+        }
+        // The steps the words count are on the picture, in order.
+        const numbers = shapes.filter((shape) => shape.kind === 'text' && shape.text).map((shape) => shape.text);
+        for (const dictionary of [en, zh]) {
+            const counted = ['①', '②', '③'].filter((mark) => dictionary[`tutorial.${tipId}.text`].includes(mark)).length;
+            assert.deepEqual(numbers, Array.from({ length: counted }, (_, index) => String(index + 1)), tipId);
         }
     }
 });

@@ -446,6 +446,8 @@ flown and decides when; `Tutorial.showTip` puts the card up. The one there is, `
 a pilot who keeps turning after an enemy and cannot get it into the beams' ring
 (`state/PursuitWatch.js` has the test, `PURSUIT_TIP` its numbers). Never in a match, and not
 while the first-flight tutorial is still being taught. `flightTips.test.js` flies it headlessly.
+A tip's `figure` is the picture under its words: shapes as plain data in `ui/tipFigures.js`,
+drawn as an SVG on the page (`ui/TipFigure.jsx`) and on the headset's canvas (`xr/vrTipFigure.js`).
 
 **The black box's flight log** – at the buoy the prologue plays `flightLog()`
 (`story/flightLog.js`, tuned in `config/flightLog.js`): the last flight of a Federation pilot,

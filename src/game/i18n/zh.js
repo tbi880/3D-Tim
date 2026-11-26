@@ -1126,5 +1126,12 @@ export default {
     'tutorial.tipHint.vr': '按 A 继续',
 
     'tutorial.pursuit.title': '追不上敌人？',
-    'tutorial.pursuit.text': '一直跟着敌人转，却总是没法把它套进圆环？那是转向不够快。别跟着它绕圈：先朝一个方向一直飞，拉开距离，再突然转向敌人，让它保持在你的正前方。这样更容易连续命中，把它击毁。',
+    'tutorial.pursuit.text': '一直跟着敌人转，却总是没法把它套进圆环？那是转向不够快。别跟着它绕圈：① 先朝一个方向一直飞，拉开距离；② 再突然转向敌人；③ 让它保持在你的正前方，就能连续命中，把它击毁。',
+    // (The words on the tip's picture, ui/tipFigures.js: its two halves, the two ships.)
+    'tutorial.pursuit.figure.bad': '✗ 跟着敌人绕圈',
+    'tutorial.pursuit.figure.badNote': '怎么转，它都在圆环外',
+    'tutorial.pursuit.figure.good': '✓ 先直飞，再急转',
+    'tutorial.pursuit.figure.you': '你',
+    'tutorial.pursuit.figure.ring': '圆环',
+    'tutorial.pursuit.figure.hostile': '敌人',
 };

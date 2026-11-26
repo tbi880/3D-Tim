@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { TUTORIAL_ACTION, TUTORIAL_LAST_STEP, TUTORIAL_STEPS } from '../config/tutorial.js';
+import { TUTORIAL_ACTION, TUTORIAL_LAST_STEP, TUTORIAL_STEPS, TUTORIAL_TIPS } from '../config/tutorial.js';
 import { PHASE } from '../state/GameSession.js';
 import { useGameStore, useT } from '../state/gameStore.js';
 import { TUTORIAL_STATE } from '../state/Tutorial.js';
 import { useVRActive } from '../xr/vrState.js';
+import TipFigure from './TipFigure.jsx';
 import { tutorialKeys, tutorialParams, tutorialText } from './tutorialText.js';
 
 /** Room left around a spotlit HUD element, in pixels. */
@@ -49,7 +50,7 @@ function useElementBox(selector) {
  * mouse, the on-screen stick and buttons under the veil), exactly as they will in a fight.
  *
  * A flight tip (`tutorial.tip`) is the same card standing by itself: no count, nothing to skip,
- * one button to say it has been read.
+ * one button to say it has been read, and a picture of what its words say (ui/TipFigure.jsx).
  */
 export default function TutorialOverlay({ session }) {
     const tutorial = useGameStore((state) => state.tutorial);
@@ -76,6 +77,7 @@ export default function TutorialOverlay({ session }) {
     const keys = tutorialKeys(t, id, platform);
     const isInfo = kind === 'info';
     const place = TUTORIAL_STEPS[id]?.place ?? 'centre';
+    const figure = tip ? TUTORIAL_TIPS[id]?.figure ?? null : null;
     return (
         <div className="eod-tutorial">
             {box ? (
@@ -84,13 +86,14 @@ export default function TutorialOverlay({ session }) {
                     style={{ left: box.left - SPOT_PADDING, top: box.top - SPOT_PADDING, width: box.width + SPOT_PADDING * 2, height: box.height + SPOT_PADDING * 2 }}
                 />
             ) : <div className="eod-tutorial-veil" />}
-            <div key={id} className={`eod-tutorial-card eod-tutorial-card--${place}`}>
+            <div key={id} className={`eod-tutorial-card eod-tutorial-card--${place} ${figure ? 'eod-tutorial-card--figure' : ''}`}>
                 <div className="eod-tutorial-head">
                     <span>❚❚ {t(tip ? 'tutorial.tipHeader' : 'tutorial.header')}</span>
                     {!tip && <span>{index} / {total}</span>}
                 </div>
                 <h3 className="eod-tutorial-title">{title}</h3>
                 <p className="eod-tutorial-text">{tutorialText(t, `tutorial.${id}.text`, platform, tutorialParams(t, tutorial))}</p>
+                {figure && <TipFigure name={figure} t={t} />}
                 {keys.length > 0 && (
                     <div className="eod-tutorial-keys">
                         {keys.map((key) => <kbd key={key}>{key}</kbd>)}
