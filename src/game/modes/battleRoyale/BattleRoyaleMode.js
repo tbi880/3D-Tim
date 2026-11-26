@@ -15,6 +15,7 @@ import { WORLD_EVENT } from '../../net/protocol.js';
 import { LOYALTY, LoyaltyRecord, dealSides, grantSide, isPirate } from './allegiance.js';
 import { chooseArrival, scatterAround, threatAt } from './arrival.js';
 import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, DROP_END, JUMP_REFUSAL, RESPAWN_REFUSAL } from './battleRoyaleProtocol.js';
+import { cleanMatchRecord } from './battleRoyaleState.js';
 import { BotPilot, seatBots } from './bots.js';
 import { Hangar, berthCarrier, restoreHangars } from './carriers.js';
 import { CollapseClock, PLANET_STATUS } from './collapse.js';
@@ -33,6 +34,8 @@ const scratchFall = {};
 const ARRIVAL_SEED = 0x51ed270b;
 /** Metres nearer to a spot ships have just arrived at that a hostile hull may have come before the next ship stops following them there. */
 const MUSTER_SLACK = 100;
+/** Seconds before a pilot's ship is lost in which having hit it counts as having helped shoot it down (an assist). */
+const ASSIST_SECONDS = 10;
 const sumLevels = (upgrades) => Object.values(upgrades).reduce((sum, levels) => sum + levels, 0);
 /** `[those that pass, the rest]`. */
 const partition = (list, test) => [list.filter(test), list.filter((item) => !test(item))];
@@ -46,6 +49,13 @@ class Contestant {
         this.score = 0;
         this.kills = 0;
         this.deaths = 0;
+        /** Of `kills`, the ships a pilot flew (a person's or a computer-flown player's); and the pilots they helped shoot down. */
+        this.pilotKills = 0;
+        this.assists = 0;
+        /** The other pilots who have hit this one's ship, and when they last did (player id -> match time): who gets an assist when it is lost. */
+        this.hitBy = new Map();
+        /** True for a pilot who left the match while their side was still in it (see `onPlayerLeft`). */
+        this.leftEarly = false;
         /** Refit points not yet spent. */
         this.points = 0;
         /** Calls for reinforcements not yet used. */
@@ -336,6 +346,9 @@ export class BattleRoyaleMode {
                 score: contestant.score,
                 kills: contestant.kills,
                 deaths: contestant.deaths,
+                pilotKills: contestant.pilotKills,
+                assists: contestant.assists,
+                leftEarly: contestant.leftEarly,
                 points: contestant.points,
                 summons: contestant.summons,
                 jumpReadyIn: contestant.jumpReadyAt - time,
@@ -377,7 +390,7 @@ export class BattleRoyaleMode {
         this.introLeft = Math.max(0, seconds(data.introLeft));
         this.introSkips = new Set((Array.isArray(data.introSkips) ? data.introSkips : []).filter((id) => server.pilots.has(id)));
         this.startedAt = seconds(data.startedAt);
-        this.result = data.result && typeof data.result === 'object' ? { winner: side(data.result.winner) } : null;
+        this.result = data.result && typeof data.result === 'object' ? { winner: side(data.result.winner), record: cleanMatchRecord(data.result.record) } : null;
         this.sidesAtStart = new Set((Array.isArray(data.sidesAtStart) ? data.sidesAtStart : []).map(side).filter(Boolean));
         this.outSides = new Set((Array.isArray(data.outSides) ? data.outSides : []).map(side).filter(Boolean));
         this.clock = CollapseClock.resume(data.clock, map.count, BATTLE_ROYALE.collapse)
@@ -419,6 +432,9 @@ export class BattleRoyaleMode {
             contestant.score = count(saved.score);
             contestant.kills = count(saved.kills);
             contestant.deaths = count(saved.deaths);
+            contestant.pilotKills = count(saved.pilotKills);
+            contestant.assists = count(saved.assists);
+            contestant.leftEarly = Boolean(saved.leftEarly);
             contestant.points = count(saved.points);
             contestant.summons = count(saved.summons);
             contestant.jumpReadyAt = time + seconds(saved.jumpReadyIn);
@@ -1495,6 +1511,8 @@ export class BattleRoyaleMode {
     // ---- What happens to ships ---------------------------------------------------------------
 
     onDamage(zone, target, source, amount) {
+        // Who has hit a pilot's ship, and when: whoever did shortly before it is lost helped shoot it down.
+        if (target.isPlayer && source.isPlayer && source.pilotId !== target.pilotId) this.contestants.get(target.pilotId)?.hitBy.set(source.pilotId, this.server.time);
         // Only a player turning their guns on their own side's computer-flown ships is counted.
         if (!source.isPlayer || target.isPlayer || target.faction !== source.faction || isPirate(source.faction)) return;
         const contestant = this.contestants.get(source.pilotId);
@@ -1528,6 +1546,7 @@ export class BattleRoyaleMode {
         if (victim) {
             victim.alive = false;
             victim.deaths += 1;
+            this.creditAssists(victim, scorer);
             // (A pilot of a side that is already out - one who turned pirate after the pirates were - does not come back.)
             victim.respawnAt = this.outSides.has(victim.faction) ? null : this.server.time + this.respawnWait(victim.respawns);
             victim.chooseUntil = null;
@@ -1544,6 +1563,7 @@ export class BattleRoyaleMode {
         if (scorer && scorer !== victim) {
             const points = victim ? BATTLE_ROYALE.score.playerKill : BATTLE_ROYALE.score.ships[ship.classId] ?? 0;
             scorer.kills += 1;
+            if (victim) scorer.pilotKills += 1;
             scorer.score += points;
             if (points > 0) scorer.pilot.tell(WORLD_EVENT.SCORE, points, ship.classId, scorer.score);
         }
@@ -1562,9 +1582,24 @@ export class BattleRoyaleMode {
         if (kill) this.server.announce(FEED_TYPE.KILL, kill);
     }
 
+    /**
+     * An assist for every pilot who hit `victim`'s ship in its last seconds and is neither the one who
+     * shot it down nor, by now, of the victim's own side. The ship is gone: so is the list of who hit it.
+     */
+    creditAssists(victim, scorer) {
+        const since = this.server.time - ASSIST_SECONDS;
+        for (const [id, at] of victim.hitBy) {
+            const helper = this.contestants.get(id);
+            if (helper && helper !== scorer && at >= since && helper.faction !== victim.faction) helper.assists += 1;
+        }
+        victim.hitBy.clear();
+    }
+
     onPlayerLeft(pilot) {
         const contestant = this.contestants.get(pilot.id);
         if (!contestant) return;
+        // Walking out on a side that is still in the match is another thing than leaving once it is out (the match's record says which).
+        contestant.leftEarly = !this.result && !this.outSides.has(contestant.faction);
         contestant.alive = false;
         contestant.respawnAt = null;
         contestant.chooseUntil = null;
@@ -1678,8 +1713,32 @@ export class BattleRoyaleMode {
 
     finish(winner) {
         if (this.result) return;
-        this.result = { winner };
+        // The record is taken now and never again: what happens while the ending plays is not part of the match.
+        this.result = { winner, record: this.matchRecord() };
         this.server.publishState();
+    }
+
+    /**
+     * The match as it goes on record, taken the moment it is decided: every pilot's part in it,
+     * those who left included. Every device is told the same (`describeState`), and each reports
+     * it to the lobby server, which settles the match on what most of them say
+     * (net/lobby/LanMultiplayer.js `reportResult`).
+     */
+    matchRecord() {
+        return [...this.contestants.values()].map((contestant) => ({
+            id: contestant.pilot.id,
+            name: contestant.pilot.name,
+            classId: contestant.pilot.classId,
+            bot: contestant.pilot.bot,
+            faction: contestant.faction,
+            kills: contestant.kills,
+            pilotKills: contestant.pilotKills,
+            deaths: contestant.deaths,
+            assists: contestant.assists,
+            score: contestant.score,
+            left: contestant.pilot.gone,
+            early: contestant.pilot.gone && contestant.leftEarly,
+        }));
     }
 
     // ---- What each player is told ------------------------------------------------------------
@@ -1693,6 +1752,7 @@ export class BattleRoyaleMode {
             matchId: this.info.matchId,
             phase: this.result ? MATCH_PHASE.OVER : MATCH_PHASE.PLAYING,
             winner: this.result?.winner ?? null,
+            record: this.result?.record ?? null,
             time: Math.round(time),
             // The collapse clock, to a hundredth: what every device times the planets' falls by (planetFall.js).
             clock: this.introLeft > 0 ? null : Math.round(this.clock.time * 100) / 100,

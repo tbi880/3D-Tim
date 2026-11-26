@@ -13,6 +13,9 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *   mode: 'battleRoyale', matchId,
  *   phase,                MATCH_PHASE
  *   winner,               the winning side once the match is over, or null (nobody won)
+ *   record,               once the match is over: every pilot's part in it, those who left included (null before) -
+ *                         [{ id, name, classId, bot, faction, kills, pilotKills, deaths, assists, score, left, early }];
+ *                         what each device reports to the lobby server (cleanMatchRecord)
  *   time,                 seconds played
  *   clock,                seconds on the collapse clock, to a hundredth (null before anybody is in the system):
  *                         what the planets' `fallsAt` / `goneAt` are times on (planetFall.js FallClock)
@@ -209,6 +212,29 @@ function cleanTeammate(raw) {
 }
 
 /**
+ * The match's record (`BattleRoyaleMode.matchRecord`) with every field of the type it should be,
+ * or null for none: every pilot's part in a match that is over, as it is reported to the lobby
+ * server. Used for what the host sends and for what a checkpoint holds.
+ */
+export function cleanMatchRecord(raw) {
+    if (!Array.isArray(raw) || raw.length === 0) return null;
+    return raw.slice(0, 16).map((entry) => ({
+        id: String(entry?.id ?? '').slice(0, 64),
+        name: String(entry?.name ?? '').slice(0, 40),
+        classId: String(entry?.classId ?? ''),
+        bot: Boolean(entry?.bot),
+        faction: oneOf(PLAYER_FACTIONS, entry?.faction, PLAYER_FACTIONS[0]),
+        kills: count(entry?.kills),
+        pilotKills: count(entry?.pilotKills),
+        deaths: count(entry?.deaths),
+        assists: count(entry?.assists),
+        score: count(entry?.score),
+        left: Boolean(entry?.left),
+        early: Boolean(entry?.left) && Boolean(entry?.early),
+    }));
+}
+
+/**
  * Checks a match state received from the host. Returns a clean copy with every field of
  * the type the UI expects, or null if it is not a battle royale state at all.
  */
@@ -221,6 +247,7 @@ export function sanitizeBattleRoyaleState(raw) {
         matchId: String(raw.matchId ?? ''),
         phase: raw.phase,
         winner: sideOrNull(raw.winner),
+        record: cleanMatchRecord(raw.record),
         time: count(raw.time),
         clock: seconds(raw.clock),
         intro: seconds(raw.intro),

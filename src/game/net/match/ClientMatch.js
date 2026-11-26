@@ -101,8 +101,10 @@ export class ClientMatch {
      *        elsewhere (NET.hostLostTimeout; across the internet NET.internetHostLostTimeout)
      * @param {() => number} [params.now] clock in seconds
      */
-    constructor({ info, localPlayerId, link, presenter = null, interpolationDelay = NET.interpolationDelay, onHostLost = null, linkReport = null, hostLostTimeout = NET.hostLostTimeout, now = defaultNow }) {
+    constructor({ info, localPlayerId, link, presenter = null, interpolationDelay = NET.interpolationDelay, onHostLost = null, linkReport = null, hostLostTimeout = NET.hostLostTimeout, now = defaultNow, onDecided = null }) {
         this.info = info;
+        /** Called once, with the match's state, when the host says the match is decided (not for a lost link). */
+        this.onDecided = onDecided;
         this.localPlayerId = localPlayerId;
         this.link = link;
         this.presenter = presenter;
@@ -810,6 +812,7 @@ export class ClientMatch {
         this.state = state;
         this.session.ui.set({ match: { ...state, localId: this.localPlayerId, rtt: this.rtt } });
         if (!isMatchOver(state.phase)) return;
+        if (!wasOver && state.phase === MATCH_PHASE.OVER) this.onDecided?.(state);
         // The helm is nobody's once the match is decided.
         this.world.controlsLocked = true;
         const showResults = () => { if (this.session.match) this.session.showMatchResults(); };

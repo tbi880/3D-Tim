@@ -2743,7 +2743,7 @@ test('bots count for their side: it is not beaten while one of them flies, and t
         if (other !== comrade && other.pilot.ship?.alive) destroyShip(other.pilot.zone.world, other.pilot.ship, comrade.pilot.ship);
     }
     game.run(0.3);
-    assert.deepEqual(game.mode.result, { winner: ann.faction });
+    assert.equal(game.mode.result.winner, ann.faction);
     assert.ok(comrade.score >= 4 * BATTLE_ROYALE.score.playerKill, 'and a bot shot down is a player\'s kill');
 });
 

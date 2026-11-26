@@ -10,6 +10,7 @@ const SERVER_EVENTS = Object.freeze({
     Signal: 'onSignal',
     Kicked: 'onKicked',
     MatchHostChanged: 'onMatchHostChanged',
+    MatchSettled: 'onMatchSettled',
 });
 
 /** The server's refusals reach us inside SignalR's error text; this finds the code ("lan.roomFull"). */
@@ -40,7 +41,7 @@ export class LobbyClient {
      * @param {() => string | null} params.getToken the signed-in player's token, or null to play as a guest
      * @param {{ HubConnectionBuilder: Function, LogLevel: object }} params.signalR the @microsoft/signalr module (passed in so tests can replace it)
      * @param {object} params.handlers { onRoomUpdated(room), onRoomClosed(code), onRoomListChanged(rooms), onMatchStarted(start),
-     *        onSignal(signal), onKicked(code), onMatchHostChanged(ruling), onDisconnected() }
+     *        onSignal(signal), onKicked(code), onMatchHostChanged(ruling), onMatchSettled(settlement), onDisconnected() }
      */
     constructor({ url, getToken, signalR, handlers }) {
         this.url = url;
@@ -149,6 +150,11 @@ export class LobbyClient {
      * line of succession. Answers who runs the match: `{ matchId, term, hostPlayerId }`.
      */
     putMatchSnapshot(matchId, term, snapshot, succession) { return this.invoke('PutMatchSnapshot', matchId, term, snapshot, succession); }
+    /**
+     * How the match ended, as this device was told by its host: `{ winner, players: [the match's record] }`. Every
+     * device reports; the server settles the match on what most of them say and answers the room with `MatchSettled`.
+     */
+    reportMatchResult(matchId, result) { return this.invoke('ReportMatchResult', matchId, result); }
     /** This device has lost the match's host. Answers who runs the match now: `{ matchId, term, hostPlayerId, snapshot }`. */
     reportHostLost(matchId, term) { return this.invoke('ReportHostLost', matchId, term); }
 }

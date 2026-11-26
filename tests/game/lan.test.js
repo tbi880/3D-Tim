@@ -77,7 +77,7 @@ test('the client connects as a guest without a token, and with one when signed i
     assert.equal(guest.log.url, '/hub');
     assert.equal(guest.log.options.accessTokenFactory, undefined);
     assert.deepEqual(guest.log.invoked, [['GetSession']]);
-    assert.deepEqual(guest.log.events.sort(), ['Kicked', 'MatchHostChanged', 'MatchStarted', 'RoomClosed', 'RoomListChanged', 'RoomUpdated', 'Signal']);
+    assert.deepEqual(guest.log.events.sort(), ['Kicked', 'MatchHostChanged', 'MatchSettled', 'MatchStarted', 'RoomClosed', 'RoomListChanged', 'RoomUpdated', 'Signal']);
 
     const account = fakeSignalR();
     await new LobbyClient({ url: '/hub', getToken: () => 'jwt', signalR: account.signalR, handlers: {} }).connect();

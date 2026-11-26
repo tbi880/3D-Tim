@@ -78,7 +78,45 @@ export const initialLanState = () => ({
     matching: false,
     /** A public room's countdown: the time (`Date.now()` milliseconds) the server starts the match at, or null. */
     startsAt: null,
+    /**
+     * What the lobby server made of the last match (`onMatchSettled`): `{ matchId, queue, status, mine }`, where `mine` is
+     * what it gave this player's account (experience, level, rank), or null for a guest. Null until a match is settled.
+     */
+    settlement: null,
 });
+
+/** How long after a report of a match's end failed to reach the lobby server it is tried again (seconds), and how often. */
+const RESULT_RETRY_DELAYS = Object.freeze([2, 5, 10]);
+
+/** A number the lobby server sent, or 0. */
+const numberOr0 = (value) => (Number.isFinite(value) ? value : 0);
+
+/**
+ * The lobby server's settlement of a match, as this player sees it: checked, with their own line picked out.
+ * Null for something that is not a settlement.
+ */
+export function readSettlement(raw, playerId) {
+    if (!raw || typeof raw !== 'object' || typeof raw.matchId !== 'string') return null;
+    const line = (Array.isArray(raw.players) ? raw.players : []).find((player) => player?.playerId === playerId);
+    return {
+        matchId: raw.matchId,
+        queue: String(raw.queue ?? ''),
+        status: String(raw.status ?? ''),
+        mine: line ? {
+            outcome: String(line.outcome ?? ''),
+            xpGained: numberOr0(line.xpGained),
+            level: Math.max(1, numberOr0(line.level)),
+            levelXp: numberOr0(line.levelXp),
+            levelXpNeeded: numberOr0(line.levelXpNeeded),
+            leveledUp: Boolean(line.leveledUp),
+            ladderChange: numberOr0(line.ladderChange),
+            tier: typeof line.tier === 'string' ? line.tier : null,
+            division: numberOr0(line.division),
+            points: numberOr0(line.points),
+            placementsLeft: numberOr0(line.placementsLeft),
+        } : null,
+    };
+}
 
 /**
  * Multiplayer, from the lobby to the match and back: the one object the menus talk to. It
@@ -181,6 +219,10 @@ export class LanMultiplayer {
         this.uploading = false;
         /** While trying to get back to the lobby server during a match: { attempt, timer }. */
         this.lobbyRetry = null;
+        /** A report of a match's end that has not reached the lobby server yet: { matchId, result, attempt, timer }. */
+        this.resultReport = null;
+        /** Called when the lobby server has settled a match this device played in (the account's career has changed). */
+        this.onSettled = null;
         this.lobby = createLobby({
             onRoomUpdated: (room) => this.onRoomUpdated(room),
             onRoomClosed: () => this.onRoomClosed(),
@@ -189,6 +231,7 @@ export class LanMultiplayer {
             onSignal: (signal) => this.onSignal(signal),
             onKicked: () => this.onKicked(),
             onMatchHostChanged: (ruling) => this.onMatchHost(ruling),
+            onMatchSettled: (settlement) => this.onMatchSettled(settlement),
             onDisconnected: () => this.onDisconnected(),
         });
         store.set({ pilotName: cleanName(nameStore.load()), loadout: cleanLoadout(loadoutStore?.load()) });
@@ -506,10 +549,12 @@ export class LanMultiplayer {
                 presenter: mode.createPresenter(this.state.loadout),
                 onHostLost: () => this.onHostLost(),
                 linkReport: () => this.fitness(),
+                onDecided: (state) => this.reportResult(info.matchId, state),
             });
             return this.client;
         };
-        this.store.set({ matching: false, startsAt: null });
+        this.stopResultReport();
+        this.store.set({ matching: false, startsAt: null, settlement: null });
         this.matchHostId = info.hostPlayerId;
         this.succession = null;
         this.refereeTerm = 0;
@@ -530,6 +575,53 @@ export class LanMultiplayer {
             return;
         }
         this.session.beginMatch(createClient(link));
+    }
+
+    // ---- The match's end, for the record ------------------------------------------------------
+
+    /**
+     * Tells the lobby server how the match ended, as this device was told by its host: who won,
+     * and every pilot's part (the match's `record`). Every device does: the server did not see the
+     * match, and settles it - experience, rank, the account's history - on what most of them
+     * say, so no one device's word decides it. A report that does not get through (the lobby
+     * connection is being made again) is tried a few more times.
+     */
+    reportResult(matchId, state) {
+        if (!Array.isArray(state?.record) || !this.state.room) return;
+        this.stopResultReport();
+        this.resultReport = { matchId, result: { winner: state.winner ?? null, players: state.record }, attempt: 0, timer: null };
+        this.sendResultReport(this.resultReport);
+    }
+
+    async sendResultReport(report) {
+        try {
+            await this.lobby.reportMatchResult(report.matchId, report.result);
+        } catch (error) {
+            // Refused is refused (the match is settled already, or is not this room's any more); unreachable is worth another try.
+            const delay = codeOf(error) === LOBBY_ERROR.OFFLINE ? RESULT_RETRY_DELAYS[report.attempt] : undefined;
+            if (this.resultReport !== report) return;
+            if (delay === undefined) {
+                this.resultReport = null;
+                return;
+            }
+            report.attempt += 1;
+            report.timer = this.timers.setTimeout(() => this.sendResultReport(report), delay * 1000);
+            return;
+        }
+        if (this.resultReport === report) this.resultReport = null;
+    }
+
+    stopResultReport() {
+        if (this.resultReport) this.timers.clearTimeout(this.resultReport.timer);
+        this.resultReport = null;
+    }
+
+    /** The lobby server has settled a match: what it gave this player's account is kept for the results screen. */
+    onMatchSettled(raw) {
+        const settlement = readSettlement(raw, this.state.me?.playerId);
+        if (!settlement) return;
+        this.store.set({ settlement });
+        this.onSettled?.(settlement);
     }
 
     createServer(info, options) {

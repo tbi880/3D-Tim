@@ -30,6 +30,8 @@ export class FakeLobbyServer {
         this.now = () => 0;
         /** Every snapshot a host sent: { playerId, term, snapshot }. */
         this.snapshots = [];
+        /** Every report of a match's end a device sent: { playerId, matchId, result }. */
+        this.results = [];
         /** True while a device that reconnects cannot reach the server either. */
         this.offline = false;
         /** Answer nothing to these lobby calls (their promise never settles), by method name: a server out of reach for them. */
@@ -229,6 +231,15 @@ export class FakeLobbyServer {
                 if (changed) server.announceHost(room);
                 return server.ruling(room, false);
             },
+            async reportMatchResult(matchId, result) {
+                const pending = hang('reportMatchResult');
+                if (pending) return pending;
+                if (server.offline) throw new LobbyError('lan.offline');
+                const room = myRoom();
+                if (room.state !== 'InMatch' || room.matchId !== matchId) throw new LobbyError('lan.noMatchRunning');
+                server.results.push({ playerId: me.playerId, matchId, result: JSON.parse(JSON.stringify(result)) });
+                return null;
+            },
             async reportHostLost(matchId, term) {
                 const pending = hang('reportHostLost');
                 if (pending) return pending;
@@ -349,6 +360,11 @@ export class FakeLobbyServer {
 
     broadcast(room) {
         this.toRoom(room, (client) => client.handlers.onRoomUpdated(this.snapshot(room)));
+    }
+
+    /** Tells a room what the server made of its match (the backend's MatchSettled). */
+    settle(room, settlement) {
+        this.toRoom(room, (client) => client.handlers.onMatchSettled(JSON.parse(JSON.stringify(settlement))));
     }
 
     /** The lobby server goes away for everybody (the internet drops; the Wi-Fi is still there). */
