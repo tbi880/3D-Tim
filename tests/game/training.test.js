@@ -315,10 +315,12 @@ test('a card is worded for its variant and the controls in use, and filled in wi
     assert.ok(text.includes('Shift') && text.includes(en['ability.breachTorpedo.name']) && text.includes('10 more seconds'), text);
     assert.equal(/\{\w+\}/.test(text), false, 'nothing left unfilled');
     assert.deepEqual(cardKeys(t, desk), ['Shift', '3', 'Q']);
-    // A ship with no ability to press is not told to press it; a phone has no power to divert.
+    // A ship with no ability to press is not told to press it; a phone is told of its own buttons, the power button among them.
     assert.deepEqual(cardKeys(t, card({ variant: 'plain' })), ['Shift', '3']);
     const phone = card({ params, platform: TUTORIAL_PLATFORM.TOUCH });
-    assert.equal(cardText(t, phone, 'text', tutorialParams(t, phone)).includes('defence'), false);
+    assert.ok(cardText(t, phone, 'text', tutorialParams(t, phone)).includes('tap POWER until it reads defence'));
+    assert.deepEqual(cardKeys(t, phone), ['Hold BURN', 'POWER button', 'Ability button']);
+    assert.deepEqual(cardKeys(t, card({ variant: 'plain', platform: TUTORIAL_PLATFORM.TOUCH })), ['Hold BURN', 'POWER button']);
     assert.deepEqual(cardKeys(t, card({ platform: TUTORIAL_PLATFORM.VR })), ['Left grip', 'X', 'Y']);
     // A variant without a line of its own has the card's.
     assert.equal(cardText(t, card({ variant: 'plain' }), 'title'), en['tutorial.mpDanger.title']);

@@ -526,7 +526,11 @@ headlessly the same way (`tutorial.test.js` flies the first-flight tutorial like
 finger): a stick under the left thumb steers and the right thumb has four buttons in a
 diamond, like a gamepad's face buttons: FIRE below, TORP to the left, BURN to the right, LOCK
 above; a ship with an ability has a fifth, smaller button off the diamond's lower left corner,
-which shows the ability's short name, what it is doing, and a dial of its charge. Stick and buttons keep clear of the screen edges, so a thumb at full reach stays on the
+which shows the ability's short name, what it is doing, and a dial of its charge. POWER is a
+small button in the diamond's upper right corner, between LOCK and BURN: a tap steps the power
+mode on (balanced, attack, defense - the `power:cycle` action, as X does in a headset), the
+button reads the mode in use and takes its colour, and the change is said in words for a
+moment with the warnings at the top centre (`PowerNote`), where no thumb covers it. Stick and buttons keep clear of the screen edges, so a thumb at full reach stays on the
 glass. The throttle is one finger slid up or down anywhere else on the screen
 (`input/throttleSwipe.js`, read by `InputController` on the view under the controls): the
 swipe is relative, starting from the throttle the ship has, half a screen height from idle to
@@ -537,8 +541,8 @@ any of them can be held while another finger swipes. The throttle shows as a bar
 percentage in the status panel top left (it lights up during a swipe, showing what the finger
 asks for); there is no throttle control to hit on the screen. A tap on LOCK takes the hostile nearest the
 crosshair (R on a keyboard); kept down, it steps through the others (T). Holding FIRE plays the beams on whatever is
-inside the aiming ring. The top bar has pause,
-skip, view and power. The HUD needs the long side of the screen, so portrait shows a
+inside the aiming ring. Pause is alone in the top left corner; a comms line is
+shown whole or skipped by a tap on it, and the view stays in chase. The HUD needs the long side of the screen, so portrait shows a
 "turn your phone" notice. Hints that name keys have a `.touch` twin in the i18n files.
 
 While the game is open the page under it holds still (`input/pageLock.js`): no double-tap or

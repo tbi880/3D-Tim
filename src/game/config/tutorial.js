@@ -10,8 +10,8 @@
  *
  * Fields of a step:
  *   kind       'info' | 'action'
- *   platforms  where the control exists (default: everywhere). A phone has no roll, view or
- *              power controls, so those steps are left out there.
+ *   platforms  where the control exists (default: everywhere). A phone has no roll or view
+ *              controls, so those steps are left out there.
  *   done       one-shot actions (see input/InputController.js) that complete the step
  *   allow      other one-shot actions let through while the step waits (the rest are ignored)
  *   signal     a held control (the tests are TUTORIAL_SIGNALS in state/Tutorial.js): the step
@@ -89,8 +89,8 @@ export const TUTORIAL_STEPS = Object.freeze({
         target: { [DESKTOP]: '.eod-status', [TOUCH]: '.eod-ship-compact' },
     },
     power: {
-        kind: 'action', platforms: STICKS, done: ['power:attack', 'power:defense', 'power:cycle'], practice: 1,
-        target: { [DESKTOP]: '.eod-power' },
+        kind: 'action', done: ['power:attack', 'power:defense', 'power:cycle'], practice: 1,
+        target: { [DESKTOP]: '.eod-power', [TOUCH]: '[data-tutorial="power"]' },
     },
     torpedo: {
         kind: 'action', allow: LOCK_ACTIONS, waitForHostile: true, needsTarget: true,

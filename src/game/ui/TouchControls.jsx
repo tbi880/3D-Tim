@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { POWER_MODE_ORDER } from '../config/gameConfig.js';
 import { PHASE } from '../state/GameSession.js';
 import { useGameStore, useT } from '../state/gameStore.js';
 import { abilityStateText } from './abilityText.js';
@@ -19,11 +20,13 @@ const LOCK_REPEAT_MS = 650;
  *                 the left, BURN (hold) to the right, LOCK above (tap: the hostile nearest the
  *                 crosshair, like R on a keyboard; held: steps through the others, like T);
  *                 the ship's ability (config/abilities.js), if it has one, is a fifth button
- *                 off the diamond's lower left corner, where it is reached but never brushed
+ *                 off the diamond's lower left corner, where it is reached but never brushed;
+ *                 POWER, a small one in the diamond's upper right corner, steps the power mode
+ *                 on (balanced, attack, defense: 1 / 2 / 3 on a keyboard) and shows the one in use
  *   top left    - pause
  *
- * Phones keep only what a thumb pilot needs: the view is locked to chase, the power mode stays
- * balanced, and a comms line is revealed or skipped by tapping it (CommsPanel.jsx).
+ * Phones keep only what a thumb pilot needs: the view is locked to chase, and a comms line is
+ * revealed or skipped by tapping it (CommsPanel.jsx).
  *
  * The `data-tutorial` names are how the first-flight tutorial finds a button to light up
  * (config/tutorial.js).
@@ -47,6 +50,35 @@ function AbilityButton({ session }) {
         >
             {t(`ability.${ability.id}.short`)}
             {ability.state !== 'ready' && <small>{abilityStateText(t, ability)}</small>}
+        </button>
+    );
+}
+
+/**
+ * The power button: it shows the mode the ship is in - by name, by colour and by which of its
+ * three pips is lit - and a tap steps to the next one. In a match it is the host that changes
+ * the mode, so the button shows what the ship has, not what was last asked for; the change is
+ * also said in words at the top centre (GameHud.jsx PowerNote), where no thumb is over it.
+ */
+function PowerButton({ session }) {
+    const t = useT();
+    // Not the power of a ship the player is only watching: this button does not divert it.
+    const mode = useGameStore((state) => (state.hud && !state.hud.watching ? state.hud.powerMode : null));
+    if (!mode) return null;
+    return (
+        <button
+            type="button"
+            className={`eod-touch-button eod-touch-button--power eod-touch-button--power-${mode}`}
+            data-tutorial="power"
+            aria-label={`${t('hud.power')}: ${t(`hud.power.${mode}`)}`}
+            onPointerDown={() => session.handleAction('power:cycle')}
+        >
+            <small>{t('hud.power')}</small>
+            {/* Keyed by the mode: the name comes in anew, with a flash, each time it changes. */}
+            <strong key={mode}>{t(`hud.power.${mode}.short`)}</strong>
+            <span className="eod-touch-power-pips">
+                {POWER_MODE_ORDER.map((each) => <i key={each} className={each === mode ? 'eod-touch-power-pip--lit' : undefined} />)}
+            </span>
         </button>
     );
 }
@@ -138,6 +170,7 @@ export default function TouchControls({ input, session }) {
                 <button type="button" className="eod-touch-button eod-touch-button--right" data-tutorial="boost" {...hold('boost')}>{t('hud.boost')}</button>
                 <button type="button" className="eod-touch-button eod-touch-button--bottom eod-touch-button--fire" data-tutorial="fire" {...hold('firePrimary')}>{t('hud.fire')}</button>
                 <AbilityButton session={session} />
+                <PowerButton session={session} />
             </div>
             <button type="button" className="eod-touch-pause" aria-label={t('controls.pause')} {...tap('pause')}>II</button>
         </div>

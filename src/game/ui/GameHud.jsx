@@ -191,8 +191,8 @@ function StatusPanel({ ability }) {
 }
 
 /**
- * Phones: one small panel in place of the two corner gauges (the thumbs own the lower corners,
- * and the power mode is not offered on touch screens). The throttle row is the only place the
+ * Phones: one small panel in place of the two corner gauges (the thumbs own the lower corners;
+ * the power mode is on the button that changes it, ui/TouchControls.jsx). The throttle row is the only place the
  * throttle shows: while a finger is sliding to set it (input/throttleSwipe.js) the row lights
  * up and shows what the finger asks for, otherwise what the ship has.
  */
@@ -333,14 +333,46 @@ function ShipAlerts() {
     );
 }
 
+/** How long the words about a change of power mode stay up (ms). */
+const POWER_NOTE_MS = 2600;
+
+/**
+ * Phones: the power mode the pilot has just switched to and what it does, said for a moment
+ * with the warnings - the button that switches it (ui/TouchControls.jsx) is under their thumb
+ * when it changes. It follows the ship, not the tap: in a match the host makes the change.
+ * Nothing is said of a mode the ship merely turns up in (a new ship after being shot down, a
+ * comrade's ship being watched).
+ */
+function PowerNote() {
+    const mode = useGameStore((state) => (state.hud?.alive && !state.hud.watching ? state.hud.powerMode : null));
+    const t = useT();
+    const before = useRef(mode);
+    const [shown, setShown] = useState(null);
+    useEffect(() => {
+        const switched = Boolean(mode) && Boolean(before.current) && mode !== before.current;
+        before.current = mode;
+        setShown(switched ? mode : null);
+        if (!switched) return undefined;
+        const timer = setTimeout(() => setShown(null), POWER_NOTE_MS);
+        return () => clearTimeout(timer);
+    }, [mode]);
+    if (!shown) return null;
+    return (
+        <span key={shown} className={`eod-alert eod-alert--power eod-alert--power-${shown}`}>
+            <strong>{t('hud.power')} · {t(`hud.power.${shown}`)}</strong>{t(`hud.power.${shown}.effect`)}
+        </span>
+    );
+}
+
 /**
  * Every warning in one stack - the ship's own and the match's (MatchHud.jsx) - at the foot of
  * the top-centre dock: a third of the way down the screen, or lower if what is above it needs
- * the room (hud.css).
+ * the room (hud.css). (`power`: a phone, where a change of power mode is said here too.)
  */
-function AlertStack() {
+function AlertStack({ power = false }) {
     return (
         <div className="eod-alerts">
+            {power && <PowerNote />}
             <ShipAlerts />
             <MatchAlerts />
         </div>
@@ -384,13 +416,10 @@ function PlaybackFrame() {
     return playback ? <div className="eod-playback-frame" /> : null;
 }
 
-/** Hints about controls phones do not have. */
-const TOUCH_HIDDEN_HINTS = new Set(['hint.power']);
-
 function HintBar({ touch }) {
     const hint = useGameStore((state) => state.hint);
     const t = useT();
-    if (!hint || (touch && TOUCH_HIDDEN_HINTS.has(hint))) return null;
+    if (!hint) return null;
     // Hints that name keys have a `.touch` twin describing the on-screen controls instead.
     const touchHint = `${hint}.touch`;
     return <div className="eod-hint">{t(touch && hasTranslation(touchHint) ? touchHint : hint)}</div>;
@@ -606,7 +635,7 @@ function TouchHud({ session, radarCanvasRef }) {
                 <FleetBars />
                 <MatchStatus session={session} buttons={false} />
                 <HintBar touch />
-                <AlertStack />
+                <AlertStack power />
             </div>
             {/* The radar beside the target, not under it: under it, it would come down to the buttons on a short screen. */}
             <div className="eod-dock eod-dock--right">

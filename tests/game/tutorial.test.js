@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { TUTORIAL_ACTION, TUTORIAL_PLATFORM, tutorialStepsFor } from '../../src/game/config/tutorial.js';
+import { TUTORIAL_ACTION, TUTORIAL_PLATFORM, TUTORIAL_STEPS, doneActions, tutorialStepsFor } from '../../src/game/config/tutorial.js';
 import { destroyShip } from '../../src/game/core/systems/damage.js';
 import en from '../../src/game/i18n/en.js';
 import zh from '../../src/game/i18n/zh.js';
@@ -162,8 +162,11 @@ test('with the tutorial off the prologue never stops', () => {
 test('a phone is not asked for controls it does not have, a headset is asked for its own', () => {
     assert.deepEqual(
         tutorialStepsFor(TUTORIAL_PLATFORM.TOUCH),
-        ['comms', 'objective', 'steer', 'throttle', 'boost', 'radar', 'lock', 'beams', 'status', 'torpedo', 'pause'],
+        ['comms', 'objective', 'steer', 'throttle', 'boost', 'radar', 'lock', 'beams', 'status', 'power', 'torpedo', 'pause'],
     );
+    // A phone has one power button that steps through the modes: a tap on it is what its card waits for.
+    assert.ok(doneActions(TUTORIAL_STEPS.power, TUTORIAL_PLATFORM.TOUCH).includes('power:cycle'));
+    assert.equal(TUTORIAL_STEPS.power.target[TUTORIAL_PLATFORM.TOUCH], '[data-tutorial="power"]');
     // The ability's card is for a ship that has one; on a phone it lights up the ability button.
     const withAbility = { ability: {} };
     assert.deepEqual(tutorialStepsFor(TUTORIAL_PLATFORM.TOUCH, withAbility).slice(-3), ['torpedo', 'ability', 'pause']);
