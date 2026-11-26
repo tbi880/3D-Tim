@@ -90,7 +90,9 @@ export class ClientMatch {
      * @param {object} params
      * @param {object} params.info the match as normalizeMatchInfo returns it
      * @param {string} params.localPlayerId this device's player id
-     * @param {object} params.link the link to the server (transport/MemoryLink.js describes the interface)
+     * @param {object | null} params.link the link to the server (transport/MemoryLink.js describes the interface); null for
+     *        a device that comes back to a match on a page loaded afresh and has yet to reach its host: it is given
+     *        the link with `switchLink`, like a client whose host changed
      * @param {object} [params.presenter] the game mode's presenter (modes/index.js)
      * @param {number} [params.interpolationDelay] seconds other ships are drawn behind the host's newest word (see NET)
      * @param {() => boolean} [params.onHostLost] called when the host is lost; true if somebody will find this client
@@ -100,13 +102,21 @@ export class ClientMatch {
      * @param {number} [params.hostLostTimeout] seconds of silence after which a client with `onHostLost` turns
      *        elsewhere (NET.hostLostTimeout; across the internet NET.internetHostLostTimeout)
      * @param {() => number} [params.now] clock in seconds
+     * @param {() => void} [params.onPlaced] called once, when this device knows where it stands: the host's first welcome
+     *        has put it in the match, or there turned out to be no match for it (`disconnect`)
      */
-    constructor({ info, localPlayerId, link, presenter = null, interpolationDelay = NET.interpolationDelay, onHostLost = null, linkReport = null, hostLostTimeout = NET.hostLostTimeout, now = defaultNow, onDecided = null }) {
+    constructor({
+        info, localPlayerId, link, presenter = null, interpolationDelay = NET.interpolationDelay, onHostLost = null, linkReport = null,
+        hostLostTimeout = NET.hostLostTimeout, now = defaultNow, onDecided = null, onPlaced = null,
+    }) {
         this.info = info;
         /** Called once, with the match's state, when the host says the match is decided (not for a lost link). */
         this.onDecided = onDecided;
         this.localPlayerId = localPlayerId;
-        this.link = link;
+        this.link = link ?? DETACHED;
+        /** True for a client that began without a link: its player was in this match before, and is back (lobby/MatchRejoin.js). */
+        this.returning = !link;
+        this.onPlaced = onPlaced;
         this.presenter = presenter;
         this.onHostLost = onHostLost;
         this.linkReport = linkReport;
@@ -163,7 +173,9 @@ export class ClientMatch {
         this.world = session.world;
         this.predictor = new ShipPredictor(this.world);
         this.presenter?.begin(this, session);
-        this.listen();
+        // Back in a match with no link to its host yet: the picture waits, as it does between two hosts.
+        if (this.link === DETACHED) this.migrating = true;
+        else this.listen();
     }
 
     /**
@@ -472,6 +484,7 @@ export class ClientMatch {
     disconnect() {
         if (this.state?.phase === MATCH_PHASE.DISCONNECTED || !this.session) return;
         this.setState({ ...(this.state ?? { mode: this.info.mode, players: [] }), phase: MATCH_PHASE.DISCONNECTED });
+        this.placed();
     }
 
     onMessage(text) {
@@ -546,9 +559,11 @@ export class ClientMatch {
             this.epoch = message.epoch;
             this.welcomed = true;
             this.migrating = false;
+            this.returning = false;
             this.applyMatchState(message.match);
             // Unless that word made the mode give the picture back (`leaveStage`): then this is the place to show.
             if (!this.staged) this.onWelcome(message);
+            else this.placed();
             return;
         }
         if (this.replay) {
@@ -587,11 +602,21 @@ export class ClientMatch {
         this.welcomed = true;
         if (this.migrating) {
             // Another device has the match now: it goes on from that device's last checkpoint.
+            // (Or this device is back in a match it had dropped out of: it goes on as it is.)
             this.migrating = false;
-            this.session.showToast('mp.host.resumed');
+            this.session.showToast(this.returning ? 'mp.rejoin.back' : 'mp.host.resumed');
+            this.returning = false;
         }
         this.applyMatchState(message.match);
         this.presenter?.onZoneEntered?.(this.zoneId);
+        this.placed();
+    }
+
+    /** Tells whoever waited to know where this device stands (`onPlaced`), once. */
+    placed() {
+        const { onPlaced } = this;
+        this.onPlaced = null;
+        onPlaced?.();
     }
 
     onSnapshot(data) {

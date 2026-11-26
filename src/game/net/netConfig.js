@@ -136,16 +136,30 @@ export const NET = Object.freeze({
     /**
      * Seconds a player whose link to the host broke keeps their ship and their place in the
      * match, to come back to (on the host's device; the ship flies on with nobody at the
-     * helm). And how long a device that lost its host looks for it, or for its successor.
+     * helm). Long enough to load the game's page again: a device whose page was reloaded, or
+     * closed and opened again, comes back too (lobby/MatchRejoin.js). The lobby server keeps
+     * the player's place in the room as long (its LanRoomManager.ResumeGrace), and a player it
+     * has given up - or who left the room - is out here at once.
      */
-    rejoinGrace: 45,
+    rejoinGrace: 120,
+    /** Seconds a device that lost its host looks for it, or for its successor, before the match ends for it. */
+    hostSearch: 45,
     /**
      * Seconds between a device's attempts to get back to the lobby server after its connection
      * dropped during a match (it takes its place back with its resume token; the server keeps
-     * it for 60 seconds, about as long as these last). Tried at once, too, when the browser
-     * says the network is back.
+     * it for `rejoinGrace` seconds, about as long as these last). Tried at once, too, when the
+     * browser says the network is back.
      */
-    lobbyRetryDelays: Object.freeze([1, 2, 3, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]),
+    lobbyRetryDelays: Object.freeze([1, 2, 3, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5, 5]),
+    /**
+     * A page loaded afresh that finds it was in a match (lobby/matchTicket.js): seconds before each
+     * of its attempts to reach the lobby server and take its place back. A refusal ends them at once.
+     */
+    rejoinTryDelays: Object.freeze([0, 2, 3, 5, 5, 5, 5]),
+    /** Seconds between the notes such a page keeps of still being in its match (how a later page tells an old ticket from a live one). */
+    ticketKeepAlive: 10,
+    /** A ticket nothing has been noted on for this long (seconds) is of a match long given up: it is thrown away unasked. */
+    ticketMaxAge: 300,
 });
 
 /**

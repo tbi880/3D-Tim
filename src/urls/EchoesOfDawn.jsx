@@ -84,6 +84,7 @@ function EchoesOfDawn() {
     const markerCanvasRef = useRef(null);
     const radarCanvasRef = useRef(null);
     const graphics = useGameStore((state) => state.settings.graphics);
+    const assetsReady = useGameStore((state) => state.assetsReady);
     // Any click or tap goes fullscreen - again after Esc - and on phones too, so a game turned
     // sideways fills the screen. On a desktop only in production, like the rest of the site; on
     // a phone always (also when testing a dev build there). Safari on iPhone has no fullscreen
@@ -110,6 +111,24 @@ function EchoesOfDawn() {
             useGameStore.setState({ assetsReady: false });
         };
     }, []);
+
+    // A page that was in a multiplayer match when it went away - reloaded, closed and opened again - goes back
+    // into it once the game has loaded (net/lobby/MatchRejoin.js). It does nothing when there is no such match.
+    useEffect(() => {
+        if (game && assetsReady) game.lan.resumeMatch();
+    }, [game, assetsReady]);
+
+    useEffect(() => {
+        if (!game) return undefined;
+        // A match the page went back into by itself had no tap to unlock the sound with: the first one in it does.
+        const unlockSound = () => { if (game.session.match) game.sound.unlock(); };
+        window.addEventListener('pointerdown', unlockSound, true);
+        window.addEventListener('keydown', unlockSound, true);
+        return () => {
+            window.removeEventListener('pointerdown', unlockSound, true);
+            window.removeEventListener('keydown', unlockSound, true);
+        };
+    }, [game]);
 
     useEffect(() => {
         if (!game) return undefined;

@@ -19,6 +19,7 @@ import EquipmentPanel from './multiplayer/EquipmentPanel.jsx';
 import LanLobby from './multiplayer/LanLobby.jsx';
 import MatchCinematic from './multiplayer/MatchCinematic.jsx';
 import MatchResults from './multiplayer/MatchResults.jsx';
+import RejoinScreen from './multiplayer/RejoinScreen.jsx';
 import StarMapPanel from './multiplayer/StarMapPanel.jsx';
 import TrainingSetup, { TrainingQuestion } from './multiplayer/TrainingSetup.jsx';
 import Hangar from './Hangar.jsx';
@@ -550,7 +551,10 @@ export default function Menus({ session, lan, onStart }) {
     const phase = useGameStore((state) => state.phase);
     const inMatch = useGameStore((state) => Boolean(state.match));
     const assetsReady = useGameStore((state) => state.assetsReady);
+    const rejoining = useLanStore((state) => Boolean(state.rejoining));
     if (!assetsReady) return null;
+    // A page on its way back into the match it was in shows nothing else until it is there (or has found there is no way).
+    if (rejoining) return <RejoinScreen lan={lan} />;
     switch (phase) {
         case PHASE.TITLE: return <TitleScreen session={session} lan={lan} onStart={onStart} />;
         case PHASE.PAUSED: return inMatch ? <MatchMenu session={session} lan={lan} onStart={onStart} /> : <PauseMenu session={session} onStart={onStart} />;

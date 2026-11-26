@@ -328,11 +328,13 @@ had left, so this side won on the spot. There the lobby server rules who runs th
   hears it in the answer to its next snapshot, or when it gets back to the lobby: it throws
   its copy of the match away and joins the new host as a client, in its own ship. The match
   is not handed back: that would cost a second rollback and a second pause for nothing.
-* **Nobody is out for a broken link.** Across the internet `MatchServer` keeps a player whose
-  link closed away for `NET.rejoinGrace` (45 s): their ship flies on with nobody at the helm,
-  and their device's new link puts them back in it. On one Wi-Fi they are out at once, as before.
+* **Nobody is out for a broken link.** `MatchServer` keeps a player whose link closed away
+  for `NET.rejoinGrace` (two minutes): their ship flies on with nobody at the helm - it can be
+  shot at, so dropping out is no way out of a fight - and their device's new link puts them
+  back in it. (On one Wi-Fi too. A player who *leaves* is another matter: see "Back on a page
+  loaded afresh".)
 * **Nor for a dropped lobby connection.** During a match the server keeps the place of a
-  player whose connection dropped for 60 seconds (shown as not connected); the device
+  player whose connection dropped for two minutes (shown as not connected); the device
   reconnects (`NET.lobbyRetryDelays`) and takes it back with the resume token its last
   connection was given (`LobbyClient.resume`, the hub's `ResumeSession`): the same player id,
   so the others can link to it again and the server can be asked. That works even before the
@@ -357,6 +359,45 @@ had left, so this side won on the spot. There the lobby server rules who runs th
 
 A device that cannot reach the server falls back on the devices' own succession above. The
 server never reads a snapshot; the devices check it like any checkpoint.
+
+### Back on a page loaded afresh
+
+All of the above is for a device whose page lived through the trouble. A page that is
+reloaded, put away by a phone and brought back, or closed by mistake and opened again has
+nothing of the match left in it - and to the lobby server its connection is a new player.
+What says otherwise is a **ticket** the device keeps outside the page while it is in a match
+(`lobby/matchTicket.js`): the resume tokens the lobby server gave it, and which match they are
+for. It is kept in the tab's own storage (it outlasts a reload) and in the storage the game's
+tabs share (it outlasts the tab); a new tab takes a ticket only from a tab that is gone - a
+tab says it is alive by holding a Web Lock - so two tabs are never one player.
+
+A page that finds a ticket when the game has loaded goes back in by itself
+(`LanMultiplayer.resumeMatch`, `lobby/MatchRejoin.js`; the screen says so, and offers to give
+the match up instead):
+
+1. it connects to the lobby server and takes its place back with a token (`ResumeSession`):
+   the same player id, in the same room. The answer holds the match as it was announced when
+   it started, and who runs it now;
+2. it starts the match on this device again - a client with no host yet, standing still;
+3. it calls every other device in the room (their links to it died with the old page) and
+   turns to the one that runs the match, whose welcome puts the player back: in the ship that
+   waited, where it is now, with the score, the equipment and the refit they had. None of
+   that was ever kept on the player's device, so none of it can be lost with the page.
+
+The device that ran the match comes back the same way, as a player of whoever took the match
+over. If nobody did - the server noticed nothing yet, or the player was the only person in it
+- the match is still its own to run: the server hands it its last snapshot, and it goes on from
+that or from the checkpoint it kept beside its ticket (`MatchServer.onCheckpoint`), whichever
+is newer, in the same term. On one Wi-Fi, where the lobby server is not told of a takeover,
+the devices say who runs the match on every link that opens in the middle of one.
+
+How long there is: the lobby server keeps the place for two minutes (`ResumeGrace`), the
+match's host keeps the ship as long (`NET.rejoinGrace`), and the ticket is thrown away unasked
+after five without a sign of its page (`NET.ticketMaxAge`). The server's word comes first: a
+player whose place it has given up, or who left the room (the menu's "leave": the ticket is
+torn up with it), is out on the host at once (`MatchServer.dropAwayUnless`) - nobody looks at
+an empty ship for two minutes because its pilot has gone home. A page that comes too late is
+told there is no way back.
 
 ### The host's page in the background
 

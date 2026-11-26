@@ -10,6 +10,7 @@ import { describeDevice } from './deviceInfo.js';
 import { measureStepCost } from './hostFitness.js';
 import { LanMultiplayer, initialLanState } from './LanMultiplayer.js';
 import { LobbyClient } from './LobbyClient.js';
+import { MatchTicketStore } from './matchTicket.js';
 
 /**
  * Where LAN multiplayer meets the browser: the store the lobby screens read, and the one
@@ -69,6 +70,29 @@ const loadoutStore = {
     },
 };
 
+/** `window.sessionStorage` or `window.localStorage`, or null where the browser will not let the page have it. */
+function browserStorage(name) {
+    try {
+        return window[name] ?? null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Where the match being played is kept track of outside the page (lobby/matchTicket.js). One
+ * for the page, however often the game is opened on it: it holds the lock that says this tab is alive.
+ */
+let pageTickets = null;
+function matchTickets() {
+    pageTickets ??= new MatchTicketStore({
+        tabStorage: browserStorage('sessionStorage'),
+        sharedStorage: browserStorage('localStorage'),
+        locks: typeof navigator !== 'undefined' ? navigator.locks ?? null : null,
+    });
+    return pageTickets;
+}
+
 /** Builds LAN multiplayer for one visit to the game. */
 export function createLanMultiplayer(session) {
     useLanStore.setState(initialLanState());
@@ -81,6 +105,7 @@ export function createLanMultiplayer(session) {
         nameStore,
         loadoutStore,
         measureStepCost,
+        tickets: matchTickets(),
     });
     // Players talk over the links the devices already have: the session's voice gets this device's microphone and loudspeaker.
     session.voice.setRadio(new VoiceRadio({ links: () => lan.links }));

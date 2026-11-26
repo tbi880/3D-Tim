@@ -12,8 +12,9 @@ export const FAKE_AUTO_START_SECONDS = 10;
  * sender, a room passes to the next player when its owner leaves, only network rooms are
  * listed, quick match fills a public room or opens one, a public room counts down once
  * everybody is ready, the match goes to the device the reports favour, a player who drops
- * during a match keeps their place and takes it back with their resume token, the server rules
- * who runs a match from the host's snapshots); the real rules are tested in the backend.
+ * during a match keeps their place and takes it back with their resume token - from a page
+ * loaded afresh too, which is handed the match as it was announced - the server rules who
+ * runs a match from the host's snapshots); the real rules are tested in the backend.
  */
 export class FakeLobbyServer {
     constructor() {
@@ -32,6 +33,8 @@ export class FakeLobbyServer {
         this.snapshots = [];
         /** Every report of a match's end a device sent: { playerId, matchId, result }. */
         this.results = [];
+        /** The tokens every `resume` came with, in the order they were tried. */
+        this.resumes = [];
         /** True while a device that reconnects cannot reach the server either. */
         this.offline = false;
         /** Answer nothing to these lobby calls (their promise never settles), by method name: a server out of reach for them. */
@@ -93,23 +96,29 @@ export class FakeLobbyServer {
                 const id = server.nextId++;
                 me = { playerId: `p${id}`, isGuest: true, accountName: null, token: `token-${id}` };
                 server.clients.set(me.playerId, lobby);
+                handlers.onResumeToken?.(me.token);
                 return { playerId: me.playerId, isGuest: true, accountName: null };
             },
             /**
              * As LobbyClient.resume: a new connection, back in the place the last one held if the server still keeps it -
              * also when the server has not noticed the old connection go yet (it replaces it, as the backend does).
+             * `tokens` are those a device kept from before this lobby's own last connection (a page loaded afresh has
+             * only those). The answer names who runs the match - with the server's snapshot if that is the caller -
+             * and holds the match as it was announced.
              */
-            async resume() {
+            async resume(tokens = []) {
                 const pending = hang('resume');
                 if (pending) return pending;
                 if (server.offline) throw new LobbyError('lan.offline');
-                const token = me?.token;
-                const seat = token && [...server.rooms.values()].flatMap((room) => room.players.map((entry) => ({ room, entry })))
-                    .find(({ entry }) => entry.token === token);
+                const candidates = [...tokens, me?.token].filter(Boolean);
+                const seats = [...server.rooms.values()].flatMap((room) => room.players.map((entry) => ({ room, entry })));
+                const seat = candidates.map((token) => seats.find(({ entry }) => entry.token === token)).find(Boolean);
+                server.resumes.push([...candidates]);
                 const fresh = await lobby.connect();
-                if (!seat || seat.room.state !== 'InMatch') return { me: fresh, room: null, match: null };
+                if (!seat || seat.room.state !== 'InMatch') return { me: fresh, room: null, match: null, start: null };
+                // (The old connection, if the server still had it, can say nothing more.)
                 server.clients.delete(fresh.playerId);
-                me = { ...me, playerId: seat.entry.playerId, token: `token-${server.nextId++}` };
+                me = { ...me, playerId: seat.entry.playerId };
                 Object.assign(seat.entry, { connected: true, token: me.token });
                 server.clients.set(me.playerId, lobby);
                 server.broadcast(seat.room);
@@ -117,7 +126,8 @@ export class FakeLobbyServer {
                 return {
                     me: { playerId: me.playerId, isGuest: true, accountName: null },
                     room: server.snapshot(seat.room),
-                    match: rule ? { matchId: seat.room.matchId, term: rule.term, hostPlayerId: rule.hostPlayerId, snapshot: null } : null,
+                    match: rule ? server.ruling(seat.room, rule.hostPlayerId === me.playerId) : null,
+                    start: JSON.parse(JSON.stringify(seat.room.start)),
                 };
             },
             async disconnect() {
@@ -187,6 +197,7 @@ export class FakeLobbyServer {
                 room.state = 'Lobby';
                 room.matchId = null;
                 room.hosting = null;
+                room.start = null;
                 room.players = room.players.filter((entry) => entry.connected);
                 for (const entry of room.players) entry.ready = entry.isHost;
                 server.broadcast(room);
@@ -306,6 +317,19 @@ export class FakeLobbyServer {
         client?.handlers.onDisconnected();
     }
 
+    /**
+     * The server stops keeping the place of a player whose connection is lost (the backend's SweepDisconnected, when
+     * LanRoomManager.ResumeGrace has run out): they are off the room's list, and their token opens nothing any more.
+     */
+    giveUp(playerId) {
+        const room = this.roomOf(playerId);
+        const entry = room?.players.find((candidate) => candidate.playerId === playerId);
+        if (!entry || entry.connected !== false) return;
+        room.players.splice(room.players.indexOf(entry), 1);
+        if (room.players.length === 0) this.rooms.delete(room.code);
+        else this.broadcast(room);
+    }
+
     start(room) {
         if (room.players.some((entry) => !entry.ready)) throw new LobbyError('lan.playersNotReady');
         room.state = 'InMatch';
@@ -316,7 +340,8 @@ export class FakeLobbyServer {
             matchId: room.matchId, seed: 11, hostPlayerId: succession[0], succession, mode: room.mode, settings: room.settings,
             players: room.players.map((entry) => ({ playerId: entry.playerId, displayName: entry.displayName, shipClassId: entry.shipClassId, loadout: { upgrades: {}, equipment: [] } })),
         };
-        this.toRoom(room, (client) => client.handlers.onMatchStarted(start));
+        room.start = start;
+        this.toRoom(room, (client) => client.handlers.onMatchStarted(JSON.parse(JSON.stringify(start))));
         this.broadcast(room);
     }
 
@@ -346,7 +371,7 @@ export class FakeLobbyServer {
     }
 
     snapshot(room) {
-        const { removed, hosting, ...shown } = room;
+        const { removed, hosting, start, ...shown } = room;
         shown.players = room.players.map(({ fitness, token, ...player }) => player);
         return JSON.parse(JSON.stringify({ ...shown, startsInSeconds: this.countingDown(room) ? FAKE_AUTO_START_SECONDS : null }));
     }

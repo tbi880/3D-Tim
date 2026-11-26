@@ -8,6 +8,7 @@ import { MSG } from '../protocol.js';
 import { MatchServer } from '../server/MatchServer.js';
 import { LINK_STATUS } from '../transport/PeerLink.js';
 import { LOBBY_ERROR } from './LobbyClient.js';
+import { MatchRejoin } from './MatchRejoin.js';
 import { packSnapshot, unpackSnapshot } from './matchSnapshot.js';
 
 /** Values of the backend's LanRoomState. */
@@ -83,6 +84,8 @@ export const initialLanState = () => ({
      * what it gave this player's account (experience, level, rank), or null for a guest. Null until a match is settled.
      */
     settlement: null,
+    /** While a page loaded afresh finds its way back to the match it was in, or has found there is none: REJOIN (MatchRejoin.js); else null. */
+    rejoining: null,
 });
 
 /** How long after a report of a match's end failed to reach the lobby server it is tried again (seconds), and how often. */
@@ -144,6 +147,9 @@ export function readSettlement(raw, playerId) {
  * internet the lobby server is the referee of that: the host sends it a snapshot every second,
  * and a device that has lost the host asks it what to do ("The lobby server as referee").
  *
+ * A match outlasts the page it is played on, too: a device whose page is loaded afresh comes
+ * back into the ship that waited for it (`resumeMatch`, MatchRejoin.js).
+ *
  * It has no React in it; the menus read its state from a store (`store.set` / `store.get`).
  */
 export class LanMultiplayer {
@@ -160,10 +166,12 @@ export class LanMultiplayer {
      * @param {() => number} [params.now] wall clock in milliseconds (a public room's countdown, round trips between devices)
      * @param {() => number} [params.measureStepCost] how fast this device simulates (lobby/hostFitness.js); slow to run, so asked once
      * @param {EventTarget | null} [params.networkEvents] says `online` when this device's network is back (the browser window)
+     * @param {import('./matchTicket.js').MatchTicketStore | null} [params.tickets] where the match being played is kept
+     *        track of outside the page, to come back to if the page is loaded afresh (default: nowhere)
      */
     constructor({
         session, store, createLobby, createLink, device, nameStore, loadoutStore = null, timers = globalThis, now = Date.now, measureStepCost = () => 0,
-        networkEvents = typeof globalThis.addEventListener === 'function' ? globalThis : null,
+        networkEvents = typeof globalThis.addEventListener === 'function' ? globalThis : null, tickets = null,
     }) {
         this.session = session;
         this.networkEvents = networkEvents;
@@ -223,6 +231,8 @@ export class LanMultiplayer {
         this.resultReport = null;
         /** Called when the lobby server has settled a match this device played in (the account's career has changed). */
         this.onSettled = null;
+        /** Keeps track of the match outside the page, and brings a page loaded afresh back into it. */
+        this.rejoin = new MatchRejoin(this, tickets);
         this.lobby = createLobby({
             onRoomUpdated: (room) => this.onRoomUpdated(room),
             onRoomClosed: () => this.onRoomClosed(),
@@ -233,6 +243,7 @@ export class LanMultiplayer {
             onMatchHostChanged: (ruling) => this.onMatchHost(ruling),
             onMatchSettled: (settlement) => this.onMatchSettled(settlement),
             onDisconnected: () => this.onDisconnected(),
+            onResumeToken: (token) => this.rejoin.noteToken(token),
         });
         store.set({ pilotName: cleanName(nameStore.load()), loadout: cleanLoadout(loadoutStore?.load()) });
     }
@@ -273,8 +284,12 @@ export class LanMultiplayer {
         }
     }
 
-    /** Leaves the room and the lobby server. */
+    /**
+     * Leaves the room and the lobby server. (A match being played is not left by this - its
+     * ticket stays, and a page that comes back in time is back in it: leaving a match is `leaveRoom`.)
+     */
     async close() {
+        this.rejoin.stop();
         this.stopLobbyRetry();
         this.dropLinks();
         this.unreachableRooms = [];
@@ -441,6 +456,12 @@ export class LanMultiplayer {
         // links follow the room again, also for those who dropped off its list during the match.
         if (room.state === ROOM_STATE.LOBBY && this.inMatch) this.endMatch();
         this.syncLinks(room);
+        // On the device that runs the match: a player who is away and whose place the room no longer keeps -
+        // they left it, or the server gave them up - is not coming back, and is out now, not when the grace runs out.
+        if (this.server && this.inMatch && room.state === ROOM_STATE.IN_MATCH) {
+            const kept = new Set(room.players.map((player) => player.playerId));
+            this.server.dropAwayUnless((playerId) => kept.has(playerId));
+        }
     }
 
     onRoomClosed() {
@@ -514,7 +535,7 @@ export class LanMultiplayer {
         let back = null;
         retry.trying = true;
         try {
-            back = await this.lobby.resume();
+            back = await this.lobby.resume(this.rejoin.tokens);
         } catch {
             back = null;
         }
@@ -530,31 +551,31 @@ export class LanMultiplayer {
             return;
         }
         this.store.set({ status: LAN_STATUS.ONLINE, error: null, me: back.me });
+        this.rejoin.settleTokens();
         this.onRoomUpdated(back.room);
         if (back.match) await this.onMatchHost(back.match);
     }
 
+    /**
+     * Called once the game has loaded: if this device was in a match when its page went away
+     * (reloaded, closed and opened again), takes it back into the match (MatchRejoin.js).
+     * @returns {Promise<boolean>} whether it is on its way back in
+     */
+    resumeMatch() {
+        return this.rejoin.run();
+    }
+
+    /** The player gives the way back up, or has read that there was none. */
+    dismissRejoin() {
+        return this.rejoin.dismiss();
+    }
+
     onMatchStarted(start) {
         const info = normalizeMatchInfo(start);
-        const mode = gameModeOf(info);
         const localPlayerId = this.state.me.playerId;
-        // Players anywhere are further apart than players on one Wi-Fi: their ships are drawn a little later, and smoother for it;
-        // and a host across the internet that goes quiet for a moment is given longer before it is given up.
-        const global = this.state.scope === LOBBY_SCOPE.GLOBAL;
-        const interpolationDelay = global ? NET.internetInterpolationDelay : NET.interpolationDelay;
-        const hostLostTimeout = global ? NET.internetHostLostTimeout : NET.hostLostTimeout;
-        const createClient = (link) => {
-            this.client = new ClientMatch({
-                info, localPlayerId, link, interpolationDelay, hostLostTimeout,
-                presenter: mode.createPresenter(this.state.loadout),
-                onHostLost: () => this.onHostLost(),
-                linkReport: () => this.fitness(),
-                onDecided: (state) => this.reportResult(info.matchId, state),
-            });
-            return this.client;
-        };
+        const createClient = (link) => this.createClient(info, link);
         this.stopResultReport();
-        this.store.set({ matching: false, startsAt: null, settlement: null });
+        this.store.set({ matching: false, startsAt: null, settlement: null, rejoining: null });
         this.matchHostId = info.hostPlayerId;
         this.succession = null;
         this.refereeTerm = 0;
@@ -566,6 +587,7 @@ export class LanMultiplayer {
                 if (link.isOpen) this.server.attachLink(playerId, link);
             }
             this.session.beginMatch(new HostSeat({ server: this.server, createClient, localPlayerId }));
+            this.rejoin.remember();
             return;
         }
         const link = this.links.get(info.hostPlayerId);
@@ -575,6 +597,32 @@ export class LanMultiplayer {
             return;
         }
         this.session.beginMatch(createClient(link));
+        this.rejoin.remember();
+    }
+
+    /**
+     * This device's own client in a match (`this.client` from here on).
+     * @param {object} info the match (normalizeMatchInfo)
+     * @param {object | null} link the link to its host; null for a device that is back in the match and has yet to reach it
+     * @param {object} [options]
+     * @param {object | null} [options.loadout] what the player takes into the match (default: what they chose in the lobby)
+     * @param {() => void} [options.onPlaced] called once the host's first welcome has put the device in the match
+     */
+    createClient(info, link, { loadout = this.state.loadout, onPlaced = null } = {}) {
+        // Players anywhere are further apart than players on one Wi-Fi: their ships are drawn a little later, and smoother for it;
+        // and a host across the internet that goes quiet for a moment is given longer before it is given up.
+        const { global } = this;
+        this.client = new ClientMatch({
+            info, link, onPlaced,
+            localPlayerId: this.state.me.playerId,
+            interpolationDelay: global ? NET.internetInterpolationDelay : NET.interpolationDelay,
+            hostLostTimeout: global ? NET.internetHostLostTimeout : NET.hostLostTimeout,
+            presenter: gameModeOf(info).createPresenter(loadout),
+            onHostLost: () => this.onHostLost(),
+            linkReport: () => this.fitness(),
+            onDecided: (state) => this.reportResult(info.matchId, state),
+        });
+        return this.client;
     }
 
     // ---- The match's end, for the record ------------------------------------------------------
@@ -625,12 +673,14 @@ export class LanMultiplayer {
     }
 
     createServer(info, options) {
-        // Across the internet a player whose link breaks keeps their ship for a while, to come back to.
-        const rejoinGrace = this.global ? NET.rejoinGrace : 0;
-        const server = new MatchServer({ info, mode: gameModeOf(info).createRules(info), rejoinGrace, ...options });
+        // A player whose link breaks keeps their ship for a while, to come back to: their network may only be catching
+        // its breath, or their page being loaded afresh. (A player who leaves the room is out at once: `onRoomUpdated`.)
+        const server = new MatchServer({ info, mode: gameModeOf(info).createRules(info), rejoinGrace: NET.rejoinGrace, ...options });
         // A device that has taken the match over says so on every link; one that hears of a later takeover stands down.
         server.onTakeover = (fromPlayerId, term, hostPlayerId) => this.onTakeoverNotice(fromPlayerId, term, hostPlayerId);
         if (this.global) server.onSnapshotDue = () => { this.sendSnapshot(server); };
+        // Its own checkpoints, kept outside the page: what this device goes on from if its page is the one that is lost.
+        server.onCheckpoint = (text) => this.rejoin.keepCheckpoint(text);
         return server;
     }
 
@@ -687,6 +737,9 @@ export class LanMultiplayer {
         this.clearSuccession();
         this.stopHostSearch();
         this.stopLobbyRetry();
+        // (Nothing is left to come back to: the ticket is torn up.)
+        this.rejoin.forget();
+        this.store.set({ rejoining: null });
         this.session.enterTitle();
         // The match had the links' packets; in the lobby they are this controller's again.
         for (const [playerId, link] of this.links) this.watchLink(playerId, link);
@@ -762,11 +815,17 @@ export class LanMultiplayer {
             this.heardAt.set(playerId, this.now());
             this.forgetRelink(playerId);
             this.unreachableRooms = [];
-            // A device that linked up late (or again) joins the match that is running.
-            if (this.server && this.inMatch) this.server.attachLink(playerId, link);
+            // A device that linked up late (or again) joins the match that is running - unless its player is out of it by now.
+            if (this.server && this.inMatch && !this.server.attachLink(playerId, link)) link.sendMessage(JSON.stringify({ t: MSG.REFUSED, reason: 'gone' }));
             // The new link to the host this device's client was waiting for: it turns to it.
             const { client } = this;
             if (!this.server && this.inMatch && client?.migrating && playerId === this.matchHostId && client.link !== link) client.switchLink(link);
+            // A device that links up in the middle of a match may not know whose it is now (it is back on a page loaded
+            // afresh, and on one Wi-Fi the lobby server is not told of a takeover): it is told, if the match has changed hands.
+            const term = this.server?.term ?? client?.term ?? 0;
+            if (this.inMatch && term >= 1 && this.matchHostId && playerId !== this.matchHostId && (this.server || !client?.migrating)) {
+                link.sendMessage(JSON.stringify({ t: MSG.TAKEOVER, n: term, h: this.matchHostId }));
+            }
         } else if (status === LINK_STATUS.CLOSED) {
             this.links.delete(playerId);
             this.peerRtt.delete(playerId);
@@ -1122,7 +1181,14 @@ export class LanMultiplayer {
             return;
         }
         if (!link?.isOpen) {
-            client.giveUp();
+            // (A device that is just back in the match may still be linking up: it turns to the host as the link opens.)
+            if (link?.status !== LINK_STATUS.CONNECTING) {
+                client.giveUp();
+                return;
+            }
+            this.matchHostId = hostPlayerId;
+            client.awaitHost();
+            this.searchForHost();
             return;
         }
         if (previousHost && previousHost !== hostPlayerId) {
@@ -1199,7 +1265,7 @@ export class LanMultiplayer {
     /**
      * Keeps after the match's host until one welcomes this client: the server is asked again
      * every NET.takeoverTimeout seconds (the device it named may not be able to take over, or
-     * the link to it may not come up), for NET.rejoinGrace seconds - then the match ends here.
+     * the link to it may not come up), for NET.hostSearch seconds - then the match ends here.
      */
     searchForHost() {
         if (this.hostSearch) return;
@@ -1212,7 +1278,7 @@ export class LanMultiplayer {
                 this.hostSearch = null;
                 return;
             }
-            if (this.now() - search.since > NET.rejoinGrace * 1000) {
+            if (this.now() - search.since > NET.hostSearch * 1000) {
                 this.hostSearch = null;
                 client.giveUp();
                 return;

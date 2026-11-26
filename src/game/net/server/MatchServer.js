@@ -110,7 +110,7 @@ export class MatchServer {
      *        the match goes on from it instead of starting
      * @param {number} [params.term] 0 for the match's first host, one more for every device that has taken it over
      * @param {number} [params.rejoinGrace] seconds a player whose link closes keeps their ship and their place, for
-     *        their device to come back on a new link (NET.rejoinGrace across the internet); 0: they are out at once
+     *        their device to come back on a new link (NET.rejoinGrace in a match from the lobby); 0: they are out at once
      */
     constructor({ info, mode, now = defaultNow, hostPlayerId = info.hostPlayerId, checkpoint = null, term = 0, rejoinGrace = 0 }) {
         this.info = info;
@@ -132,6 +132,11 @@ export class MatchServer {
         this.snapshotDueTimer = 0;
         /** Called with (fromPlayerId, term, hostPlayerId) when a device announces that it has taken the match over. */
         this.onTakeover = null;
+        /**
+         * Called with every checkpoint (JSON text), every NET.checkpointInterval seconds, when set: the device keeps
+         * it outside the page, to go on from if its own page is loaded afresh and nobody else has the match.
+         */
+        this.onCheckpoint = null;
         /** @type {Map<string, Pilot>} */
         this.pilots = new Map(info.players.map((player) => [player.id, new Pilot(player)]));
         /** @type {Map<string, Zone>} */
@@ -224,9 +229,9 @@ export class MatchServer {
      * A player's link is gone. Without `rejoinGrace` that is the end of them in this match.
      * With it they are away: their ship stays where it is, flying on with nobody at the helm,
      * and a new link from their device (`attachLink`) puts them back in it - unless the grace
-     * runs out first. Across the internet a link that breaks is far more often a network
-     * catching its breath than a player gone, and a side that loses its player for a moment
-     * should not lose the match for it.
+     * runs out first. A link that breaks is far more often a network catching its breath, or a
+     * page being loaded afresh, than a player gone, and a side that loses its player for a moment
+     * should not lose the match for it. (A player who is gone for good is out sooner: `dropAwayUnless`.)
      */
     linkLost(playerId) {
         const pilot = this.pilots.get(playerId);
@@ -237,6 +242,17 @@ export class MatchServer {
         }
         this.releaseLink(pilot);
         pilot.awayUntil ??= this.now() + this.rejoinGrace;
+    }
+
+    /**
+     * The players who are away (`linkLost`) and whose place is no longer kept anywhere else are out
+     * now, without waiting for the grace: `stillExpected(playerId)` says whose is. (The lobby
+     * server keeps a room's places; a player it has given up, or who left the room, is not coming back.)
+     */
+    dropAwayUnless(stillExpected) {
+        for (const pilot of [...this.pilots.values()]) {
+            if (!pilot.bot && !pilot.gone && !pilot.link && pilot.awayUntil !== null && !stillExpected(pilot.id)) this.removePlayer(pilot.id);
+        }
     }
 
     /** Players away longer than the grace are out. */
@@ -495,8 +511,10 @@ export class MatchServer {
             if (pilot.joined && pilot.link?.isOpen) pilot.link.sendMessage(order);
         }
         const heirs = this.succession.slice(0, NET.checkpointCopies).map((id) => this.pilots.get(id)).filter((pilot) => pilot.joined);
-        if (heirs.length === 0) return;
+        if (heirs.length === 0 && !this.onCheckpoint) return;
         const text = JSON.stringify(this.capture());
+        this.onCheckpoint?.(text);
+        if (heirs.length === 0) return;
         const pieces = Math.ceil(text.length / NET.checkpointChunk);
         if (pieces > NET.checkpointMaxChunks) return;
         this.checkpointSeq += 1;

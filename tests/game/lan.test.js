@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BATTLE_ROYALE } from '../../src/game/config/battleRoyale.js';
 import { DEVICE_KIND, describeDevice } from '../../src/game/net/lobby/deviceInfo.js';
-import { LAN_ERROR, LAN_STATUS, LOBBY_SCOPE, LanMultiplayer, ROOM_STATE, ROOM_VISIBILITY, cleanName, initialLanState } from '../../src/game/net/lobby/LanMultiplayer.js';
+import { LAN_ERROR, LAN_STATUS, LOBBY_SCOPE, ROOM_STATE, ROOM_VISIBILITY, cleanName } from '../../src/game/net/lobby/LanMultiplayer.js';
 import { LOBBY_ERROR, LobbyClient, LobbyError } from '../../src/game/net/lobby/LobbyClient.js';
 import { unpackSnapshot } from '../../src/game/net/lobby/matchSnapshot.js';
 import { ICE_SERVERS, NET, cleanIceServers } from '../../src/game/net/netConfig.js';
 import { LINK_STATUS } from '../../src/game/net/transport/PeerLink.js';
 import { PHASE } from '../../src/game/state/GameSession.js';
-import { FAKE_AUTO_START_SECONDS, FakeLobbyServer, FakeNetwork } from './support/fakeLobby.js';
-import { createTestSession, idle } from './support/matchHarness.js';
+import { FAKE_AUTO_START_SECONDS } from './support/fakeLobby.js';
+import { STEP_COSTS, gathered, humans, killQuietly, lanParty, measured, refereedMatch, strangers } from './support/lanParty.js';
 
 // ---- Devices ---------------------------------------------------------------------------------
 
@@ -138,13 +138,50 @@ test('the resume token stays with the client, and takes the place back after a d
     assert.deepEqual(await client.connect(), { playerId: 'p1', isGuest: true }, 'nobody else gets to see it');
 
     const back = await client.resume();
-    assert.deepEqual(back, { me: { playerId: 'p1', isGuest: true }, room: { code: 'ABCDE' }, match: { matchId: 'm', term: 1, hostPlayerId: 'p9' } });
+    assert.deepEqual(back, { me: { playerId: 'p1', isGuest: true }, room: { code: 'ABCDE' }, match: { matchId: 'm', term: 1, hostPlayerId: 'p9' }, start: null });
     assert.deepEqual(log.invoked.at(-1), ['ResumeSession', 'secret-2']);
     assert.equal(client.resumeToken, 'secret-new');
 
     // A token the server no longer knows: a new player.
     client.resumeToken = 'stale';
-    assert.deepEqual(await client.resume(), { me: { playerId: 'p3', isGuest: true }, room: null, match: null });
+    assert.deepEqual(await client.resume(), { me: { playerId: 'p3', isGuest: true }, room: null, match: null, start: null });
+});
+
+test('a device that kept several tokens tries each, and is told every new one to keep', async () => {
+    let session = 0;
+    const kept = [];
+    const { signalR, log } = fakeSignalR({
+        invoke: async (method, ...args) => {
+            if (method === 'GetSession') return { playerId: `p${++session}`, isGuest: true, resumeToken: `own-${session}` };
+            if (method === 'ResumeSession') {
+                // The server took 'older' when a connection of this device asked - and that connection's answer never arrived.
+                if (args[0] !== 'older') throw new Error('HubException: lan.resumeFailed');
+                return { session: { playerId: 'p7', isGuest: true, resumeToken: 'own-1' }, room: { code: 'ABCDE' }, match: null, start: { matchId: 'm' } };
+            }
+            return null;
+        },
+    });
+    const client = new LobbyClient({ url: '/hub', getToken: () => null, signalR, handlers: { onResumeToken: (token) => kept.push(token) } });
+
+    // A page loaded afresh: the client has no connection behind it, only what the device kept.
+    const back = await client.resume(['newest', 'older', 'oldest']);
+
+    assert.deepEqual(log.invoked.map(([method, token]) => [method, token]), [['GetSession', undefined], ['ResumeSession', 'newest'], ['ResumeSession', 'older']]);
+    assert.equal(back.me.playerId, 'p7');
+    assert.deepEqual(back.start, { matchId: 'm' }, 'the match as it was announced comes with the place');
+    assert.deepEqual(kept, ['own-1', 'own-1'], 'the new connection\'s token is told before the place is asked for, and again with the answer');
+});
+
+test('a resume the server could not be asked about is an error, not "your place is gone"', async () => {
+    const { signalR } = fakeSignalR({
+        invoke: async (method) => {
+            if (method === 'GetSession') return { playerId: 'p1', isGuest: true, resumeToken: 'own' };
+            throw new Error('Invocation canceled due to the underlying connection being closed.');
+        },
+    });
+    const client = new LobbyClient({ url: '/hub', getToken: () => null, signalR, handlers: {} });
+
+    await assert.rejects(client.resume(['kept']), (error) => error instanceof LobbyError && error.code === LOBBY_ERROR.UNKNOWN);
 });
 
 test('the host\'s snapshots and a lost host go to the hub under its method names', async () => {
@@ -184,66 +221,6 @@ test('a dropped connection is reported once, a deliberate disconnect not at all'
 });
 
 // ---- LanMultiplayer --------------------------------------------------------------------------
-
-/** How fast each test device says it simulates (milliseconds a step); the others say 0.5. */
-const STEP_COSTS = { Tim: 3, Ann: 0.1, Bo: 1, Cy: 2 };
-
-/** One device: a session, a store and a controller on the shared fake lobby and network. */
-function device(server, network, name, ship = 'kestrel') {
-    const { session, ui } = createTestSession({ playerShip: ship });
-    let state = initialLanState();
-    const store = { set: (partial) => { state = { ...state, ...partial }; }, get: () => state };
-    let saved = name;
-    let savedLoadout = null;
-    const lan = new LanMultiplayer({
-        session, store, createLobby: server.createLobby, createLink: (options) => network.createLink({ ...options, owner: name }),
-        device: { name: `${name}'s device`, kind: DEVICE_KIND.DESKTOP },
-        nameStore: { load: () => saved, save: (value) => { saved = value; } },
-        loadoutStore: { load: () => savedLoadout, save: (value) => { savedLoadout = value; } },
-        timers: { setTimeout: (callback) => { network.timers.push(callback); return callback; }, clearTimeout: (callback) => { network.timers = network.timers.filter((timer) => timer !== callback); } },
-        now: () => network.clockMs,
-        measureStepCost: () => STEP_COSTS[name] ?? 0.5,
-        networkEvents: network.events,
-    });
-    return { lan, session, ui, controls: idle(), get state() { return state; }, get savedName() { return saved; }, get savedLoadout() { return savedLoadout; } };
-}
-
-function lanParty(names) {
-    const server = new FakeLobbyServer();
-    const network = new FakeNetwork();
-    network.timers = [];
-    /** What the browser window says of the devices' network ('online'). */
-    network.events = new EventTarget();
-    /** The wall clock every device reads (milliseconds). */
-    network.clockMs = 1_000_000;
-    const devices = names.map((name) => device(server, network, name));
-    const settle = () => new Promise((resolve) => { setImmediate(resolve); });
-    const run = (seconds) => {
-        for (let elapsed = 0; elapsed < seconds; elapsed += 1 / 60) {
-            network.pump();
-            for (const each of devices) each.session.update(1 / 60, each.controls);
-        }
-    };
-    const fireTimers = () => { for (const timer of network.timers.splice(0)) timer(); };
-    /** A device drops off the face of the earth: its links close and nothing on it runs any more. */
-    const lose = (gone) => {
-        devices.splice(devices.indexOf(gone), 1);
-        for (const link of [...gone.lan.links.values()]) link.close();
-    };
-    return { server, network, devices, settle, run, fireTimers, lose };
-}
-
-/** Everybody online, the first hosting a room the others have joined and are linked to. */
-async function gathered(names) {
-    const party = lanParty(names);
-    const [host, ...guests] = party.devices;
-    for (const each of party.devices) await each.lan.open();
-    // Only the people: what the computer-flown players do is tested with the rules (battleRoyale.test.js).
-    await host.lan.createRoom({ mode: 'battleRoyale', settings: { pace: 'quick', intro: 'skip', bots: 'none' } });
-    for (const guest of guests) await guest.lan.joinRoom(host.state.room.code);
-    await party.settle();
-    return { ...party, host, guests };
-}
 
 test('going online lists the rooms on the network; a host\'s room appears for the others', async () => {
     const { devices: [tim, ann], settle } = lanParty(['Tim', 'Ann']);
@@ -556,21 +533,6 @@ test('a guest without a link is not put into a match it cannot play', async () =
 
 // ---- Across the internet: quick match, private rooms, relays ---------------------------------
 
-/** Players anywhere, online in the global lobby; nobody is in a room yet. */
-async function strangers(names) {
-    const party = lanParty(names);
-    for (const each of party.devices) await each.lan.open(LOBBY_SCOPE.GLOBAL);
-    /** Lets promises and (failed link) timers run until things have settled. */
-    party.settleLinks = async (rounds = 8) => {
-        for (let round = 0; round < rounds; round++) {
-            await party.settle();
-            party.fireTimers();
-        }
-        await party.settle();
-    };
-    return party;
-}
-
 test('going online asks the lobby which STUN and TURN servers to use, and every link is made with them', async () => {
     const party = lanParty(['Tim', 'Ann']);
     const { server, network, devices: [tim, ann], settle } = party;
@@ -853,25 +815,6 @@ test('the game tells the lobby which protocol it speaks, and which multiplayer i
 
 // ---- Whose device runs the match, and what happens when it is lost ----------------------------
 
-/**
- * Tim (the room's owner, on a slow device), Ann (a fast one) and whoever else, in Tim's room,
- * linked, their reports in, everybody ready. Ann's device is the best host.
- */
-async function measured(names = ['Tim', 'Ann', 'Bo']) {
-    const party = await gathered(names);
-    // Links are up: the pings go out, their answers come back, and the reports follow.
-    for (let round = 0; round < 3; round++) {
-        party.fireTimers();
-        party.network.clockMs += 20;
-        party.network.pump();
-        await party.settle();
-    }
-    for (const guest of party.guests) await guest.lan.setReady(true);
-    party.byName = Object.fromEntries(party.devices.map((each) => [each.state.pilotName, each]));
-    party.idOf = (name) => party.byName[name].state.me.playerId;
-    return party;
-}
-
 test('every device tells the lobby how fast it simulates and how far it is from the others', async () => {
     const { server, byName, idOf } = await measured();
     const room = [...server.rooms.values()][0];
@@ -920,10 +863,19 @@ test('when the device running the match is lost, the next in line takes it over 
         assert.equal(each.lan.client.migrating, false, 'and both have the new host\'s picture');
         assert.equal(each.lan.client.term, 1);
         assert.equal(each.session.world.player?.alive, true, 'in their own ships');
-        assert.deepEqual(each.ui.match.players.map((player) => player.id).sort(), [idOf('Tim'), idOf('Bo')].sort(), 'Ann is out of the match');
+        assert.deepEqual(each.ui.match.players.map((player) => player.id).sort(), [idOf('Tim'), idOf('Ann'), idOf('Bo')].sort(), 'Ann\'s ship waits for her a while');
     }
     assert.ok(tim.ui.match.time >= timeBefore - 4, 'a few seconds back at the most');
     assert.equal(bo.session.match.isHost, true);
+    assert.ok(bo.lan.server.pilots.get(idOf('Ann')).awayUntil > 0);
+
+    // The lobby server gives Ann's place up (she has been gone too long): then she is out of the match too.
+    party.server.drop(idOf('Ann'));
+    party.server.giveUp(idOf('Ann'));
+    run(0.5);
+    for (const each of [tim, bo]) {
+        assert.deepEqual(each.ui.match.players.map((player) => player.id).sort(), [idOf('Tim'), idOf('Bo')].sort(), 'Ann is out of the match');
+    }
 
     // And it is a match again: the ships fly under the new host.
     tim.controls.throttleTarget = 1;
@@ -1021,7 +973,7 @@ test('two devices that take over at the same moment settle on one of them', asyn
         assert.equal(each.lan.matchHostId, expected);
         assert.equal(each.session.phase, PHASE.PLAYING);
         assert.equal(each.lan.client.migrating, false);
-        assert.equal(each.ui.match.players.length, 2);
+        assert.equal(each.ui.match.players.length, 3, 'the two of them, and Ann, whose ship waits for her');
     }
 });
 
@@ -1062,6 +1014,12 @@ test('the last device left takes the match over for itself', async () => {
 
     assert.ok(tim.lan.server, 'nobody else to turn to: Tim\'s own device goes on');
     assert.notEqual(tim.ui.match.phase, 'disconnected');
+    assert.deepEqual(tim.ui.match.players.map((player) => player.id), [tim.state.me.playerId, ann.state.me.playerId], 'Ann\'s ship waits for her a while');
+
+    // She is gone for good - the lobby server has given her place up: now Tim is alone in it.
+    party.server.drop(ann.state.me.playerId);
+    party.server.giveUp(ann.state.me.playerId);
+    run(0.5);
     assert.deepEqual(tim.ui.match.players.map((player) => player.id), [tim.state.me.playerId]);
 });
 
@@ -1072,7 +1030,8 @@ test('when the match is over its links are the lobby\'s again, and the next matc
     run(4);
     lose(ann);
     run(1);
-    await ann.lan.lobby.leaveRoom();
+    // (The lobby server sees her connection close, and she is off the room's list.)
+    await ann.connection.leaveRoom();
 
     await tim.lan.returnToLobby();
     await settle();
@@ -1092,52 +1051,6 @@ test('when the match is over its links are the lobby\'s again, and the next matc
 });
 
 // ---- Across the internet the lobby server is the referee -------------------------------------
-
-/**
- * Strangers in one public room, its match started: the first of them runs it (nothing has been
- * reported, so the lobby's line is the joining order). `play` runs the devices and lets what
- * goes to and from the lobby server arrive.
- */
-async function refereedMatch(names) {
-    const party = await strangers(names);
-    const { server, network, devices } = party;
-    server.now = () => network.clockMs;
-    for (const each of devices) await each.lan.quickMatch();
-    await party.settle();
-    [...server.rooms.values()][0].settings = { pace: 'quick', intro: 'skip', bots: 'none' };
-    for (const each of devices.slice(1)) await each.lan.setReady(true);
-    server.startDueRooms();
-    party.byName = Object.fromEntries(devices.map((each) => [each.state.pilotName, each]));
-    party.idOf = (name) => party.byName[name].state.me.playerId;
-    party.play = async (seconds) => {
-        for (let elapsed = 0; elapsed < seconds; elapsed += 0.25) {
-            party.run(0.25);
-            network.clockMs += 250;
-            // (Packing and unpacking snapshots runs on the thread pool: give it a moment of real time.)
-            for (let round = 0; round < 4; round++) await new Promise((resolve) => { setTimeout(resolve, 1); });
-        }
-    };
-    await party.play(2);
-    return party;
-}
-
-const humans = (each) => each.ui.match.players.filter((player) => !player.bot).map((player) => player.name).sort();
-
-/**
- * The network under a link is gone (a device moved from Wi-Fi to mobile data, say): nothing gets through either way,
- * and neither end hears of the other closing it - each still takes it to be open until it closes its own end.
- */
-function killQuietly(link) {
-    for (const end of [link.end, link.end.peer]) {
-        end.deliver = () => { end.inbox.length = 0; };
-        end.close = () => {
-            if (!end.isOpen) return;
-            end.isOpen = false;
-            end.onClose?.();
-        };
-    }
-    return link.end;
-}
 
 test('across the internet the host sends the lobby server a snapshot of the match every second', async () => {
     const { server, idOf, byName: { Tim: tim }, play } = await refereedMatch(['Tim', 'Ann']);

@@ -15,7 +15,11 @@ const SERVER_EVENTS = Object.freeze({
 
 /** The server's refusals reach us inside SignalR's error text; this finds the code ("lan.roomFull"). */
 const ERROR_CODE = /\blan\.[A-Za-z]+\b/;
-export const LOBBY_ERROR = Object.freeze({ OFFLINE: 'lan.offline', UNKNOWN: 'lan.unknown' });
+export const LOBBY_ERROR = Object.freeze({
+    OFFLINE: 'lan.offline', UNKNOWN: 'lan.unknown',
+    /** The server's own: the place a resume token was for is gone (or was never there). */
+    RESUME_FAILED: 'lan.resumeFailed',
+});
 
 /** An error from the lobby with a code the UI can translate (`lan.*` in the i18n files). */
 export class LobbyError extends Error {
@@ -41,7 +45,9 @@ export class LobbyClient {
      * @param {() => string | null} params.getToken the signed-in player's token, or null to play as a guest
      * @param {{ HubConnectionBuilder: Function, LogLevel: object }} params.signalR the @microsoft/signalr module (passed in so tests can replace it)
      * @param {object} params.handlers { onRoomUpdated(room), onRoomClosed(code), onRoomListChanged(rooms), onMatchStarted(start),
-     *        onSignal(signal), onKicked(code), onMatchHostChanged(ruling), onMatchSettled(settlement), onDisconnected() }
+     *        onSignal(signal), onKicked(code), onMatchHostChanged(ruling), onMatchSettled(settlement), onDisconnected(),
+     *        onResumeToken(token) } (`onResumeToken`: the secret a new connection was given for taking its place back -
+     *        for whoever keeps it where it outlasts the page, lobby/matchTicket.js)
      */
     constructor({ url, getToken, signalR, handlers }) {
         this.url = url;
@@ -89,25 +95,41 @@ export class LobbyClient {
         if (!session || typeof session !== 'object') return session;
         const { resumeToken, ...me } = session;
         this.resumeToken = typeof resumeToken === 'string' ? resumeToken : null;
+        if (this.resumeToken) this.handlers.onResumeToken?.(this.resumeToken);
         return me;
     }
 
     /**
      * Connects again after the connection dropped, and takes back the place this device had
      * (its player id, its seat, its match) with the token the last connection was given.
-     * Returns { me, room, match } - `room` and `match` null if the place is gone (the server
-     * keeps it for a minute, and only during a match): then this is a new player to the server.
+     * Returns { me, room, match, start } - `match` who runs the match now, `start` the match as
+     * it was announced (for a page that was loaded afresh and has nothing of it). `room` and the
+     * rest are null if the place is gone (the server keeps it for a couple of minutes, and only
+     * during a match): then this is a new player to the server.
+     *
+     * A token is good once, and the server may have taken one this device never heard the
+     * answer to (its connection dropped again in that moment): then the place is under the token
+     * of the connection that asked. So `tokens` may be the last few this device was given,
+     * newest first; each is tried, and with them the token of the connection this client had
+     * last. Rejects (LobbyError) if the server could not be asked at all: the place may well
+     * still be there.
+     * @param {string[]} [tokens] tokens kept from before this client's own last connection (lobby/matchTicket.js)
      */
-    async resume() {
-        const token = this.resumeToken;
+    async resume(tokens = []) {
+        const candidates = [...new Set([...tokens, this.resumeToken].filter((token) => typeof token === 'string' && token.length > 0))];
         const fresh = await this.connect();
-        if (!token) return { me: fresh, room: null, match: null };
-        try {
-            const back = await this.invoke('ResumeSession', token);
-            return { me: this.keepToken(back.session), room: back.room ?? null, match: back.match ?? null };
-        } catch {
-            return { me: fresh, room: null, match: null };
+        for (const token of candidates) {
+            let back;
+            try {
+                back = await this.invoke('ResumeSession', token);
+            } catch (error) {
+                // Refused: this token opens nothing (any more). Anything else: the server was not heard - the caller tries again.
+                if (error?.code === LOBBY_ERROR.RESUME_FAILED) continue;
+                throw error;
+            }
+            return { me: this.keepToken(back.session), room: back.room ?? null, match: back.match ?? null, start: back.start ?? null };
         }
+        return { me: fresh, room: null, match: null, start: null };
     }
 
     async disconnect() {
