@@ -739,6 +739,8 @@ html.eod-in-game .site-settings-toggle { display: none; }
     font-family: 'Segoe UI', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; font-size: 10px; font-weight: 400; letter-spacing: 0.01em;
     color: #e6f3ff; border-color: var(--eod-power-tone); background: rgba(6, 16, 28, 0.7);
     animation: eod-power-note 0.25s ease-out;
+    /* A little short of the dock's width: a long toast in the right-hand corner comes up to the dock's edge on a narrow phone. */
+    max-width: calc(100% - 12px); box-sizing: border-box;
 }
 .eod-hud--touch .eod-alert--power strong { font-family: 'Orbitron', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; font-size: 11px; letter-spacing: 0.04em; color: var(--eod-power-tone); white-space: nowrap; }
 .eod-hud--touch .eod-alert--power-attack { --eod-power-tone: #ff9068; background: rgba(44, 14, 4, 0.7); }
@@ -828,7 +830,7 @@ html.eod-in-game .site-settings-toggle { display: none; }
 }
 .eod-touch-button--power-attack { --eod-power-tone: #ff9068; background: rgba(44, 14, 4, 0.6); box-shadow: 0 0 8px rgba(255, 144, 104, 0.4); }
 .eod-touch-button--power-defense { --eod-power-tone: #7db4ff; background: rgba(6, 18, 46, 0.6); box-shadow: 0 0 8px rgba(125, 180, 255, 0.4); }
-.eod-touch-button--power small { font-size: 7px; font-weight: 700; letter-spacing: 0.04em; opacity: 0.7; }
+.eod-touch-button--power small { font-size: 8px; font-weight: 700; letter-spacing: 0.02em; opacity: 0.75; }
 .eod-touch-button--power strong { font-size: 10px; letter-spacing: 0.02em; animation: eod-power-switch 0.5s ease-out; }
 .eod-touch-power-pips { display: flex; gap: 3px; margin-top: 2px; }
 .eod-touch-power-pips i { width: 6px; height: 3px; border-radius: 1px; background: currentColor; opacity: 0.25; }
