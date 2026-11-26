@@ -617,3 +617,81 @@ test('every side has pieces of equipment to recommend, and they are pieces', () 
         for (const item of gear) assert.ok(EQUIPMENT_ORDER.includes(item), `${side}: ${item}`);
     }
 });
+
+// ---- The lessons that come later in a match ------------------------------------------------------
+
+/** The card that is up, in every language and for every set of controls: all its words, with nothing left unfilled. */
+function assertWorded(ui) {
+    for (const locale of ['en', 'zh']) {
+        const say = (key, params) => translate(locale, key, params);
+        for (const platform of Object.values(TUTORIAL_PLATFORM)) {
+            const card = { ...ui.tutorial, platform };
+            const params = tutorialParams(say, card);
+            for (const field of ['title', 'text']) {
+                const words = cardText(say, card, field, params);
+                assert.ok(words, `${card.id} ${card.variant ?? ''} ${field} (${locale}, ${platform})`);
+                assert.equal(/\{\w+\}/.test(words), false, `${card.id} (${locale}, ${platform}): ${words}`);
+            }
+        }
+    }
+}
+
+test('a defended planet: how to take it - and a pirate is told not to try it head on', () => {
+    const game = train(PIRATE);
+    const { ui } = game;
+    const keepWhole = () => { game.ship.hull = game.ship.maxHull; game.ship.shield = game.ship.maxShield; };
+    assert.equal(game.untilCard(5, keepWhole), 'mpBrief');
+    assertWorded(ui);
+    game.answer();
+    // (A pirate starts where a garrison stands: every ship of it is hostile.)
+    assert.ok(game.seat.state.planets.find((planet) => planet.id === game.seat.state.you.planet).forces[PIRATE] <= SIDE_SEATS[PIRATE]);
+    assert.equal(game.untilCard(COACH.gap + 5, keepWhole), 'mpContest');
+    assert.ok(game.server.time >= COACH.gap, 'not hard on the heels of the briefing');
+    assert.deepEqual([ui.tutorial.kind, ui.tutorial.topic, ui.tutorial.variant], ['info', CARD_TOPIC.STRATEGY, PIRATE]);
+    assertWorded(ui);
+});
+
+test('outnumbered and under fire with a call to spend: the card asks for it, and the call goes out', () => {
+    const game = train(DAWN);
+    const { ui, session, seat } = game;
+    game.emptyPlace();
+    game.untilCard(5);
+    game.answer();
+    game.me.summons = 1;
+    const { world } = game.place.zone;
+    // Three of the Umbra's fighters and nobody else of the Federation's: outnumbered. The shield is held half down, the hull whole.
+    for (let index = 0; index < 3; index++) world.spawnShip('raider', { faction: UMBRA, position: [9000 + index * 300, 0, 9000], facing: [0, 0, 1], weaponsOnline: false });
+    const pressed = () => {
+        for (const ship of [...world.ships]) if (ship !== game.ship && ship.faction === DAWN && !ship.invulnerable) world.removeShip(ship);
+        game.ship.shield = game.ship.maxShield * 0.4;
+        game.ship.hull = game.ship.maxHull;
+    };
+    assert.equal(game.untilCard(COACH.urgentGap + 5, pressed), 'mpSummon');
+    assert.deepEqual(ui.tutorial.params, { count: BATTLE_ROYALE.summon.count });
+    assertWorded(ui);
+    game.answer(MATCH_ACTION.SUMMON);
+    game.run(0.5);
+    assert.equal(game.card, null);
+    assert.equal(seat.state.you.summons, 0, 'the reinforcements were called');
+    assert.ok(world.ships.some((ship) => ship.alive && ship.faction === DAWN && !ship.isPlayer && !ship.invulnerable), 'and came');
+    assert.equal(session.tutorial.frozen, false);
+});
+
+test('the last stand: how the match is won from here, for the side the pilot flies for', () => {
+    for (const [side, variant] of [[UMBRA, null], [PIRATE, 'pirate']]) {
+        const game = train(side);
+        const { ui, seat } = game;
+        const calm = () => {
+            game.emptyPlace();
+            // (As the host will say once only the stargate's planet is left.)
+            if (seat.client.state) seat.client.state.finalStand = 240;
+        };
+        game.emptyPlace();
+        game.untilCard(5);
+        game.answer();
+        assert.equal(game.untilCard(COACH.urgentGap + 5, calm), 'mpFinal', side);
+        assert.equal(ui.tutorial.variant, variant);
+        assert.deepEqual(ui.tutorial.params, { gate: { key: 'mp.planet.threshold' }, minutes: 4, seconds: BATTLE_ROYALE.station.heldSeconds });
+        assertWorded(ui);
+    }
+});
