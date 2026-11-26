@@ -2,6 +2,7 @@ import { DEFAULT_GAME_MODE, gameModeOf } from '../../modes/index.js';
 import { ClientMatch } from '../match/ClientMatch.js';
 import { HostSeat } from '../match/HostSeat.js';
 import { normalizeMatchInfo } from '../match/matchInfo.js';
+import { SoloSeat, createSteppedClock } from '../match/SoloSeat.js';
 import { NET, cleanIceServers } from '../netConfig.js';
 import { MSG } from '../protocol.js';
 import { MatchServer } from '../server/MatchServer.js';
@@ -42,6 +43,8 @@ export const LAN_ERROR = Object.freeze({
 });
 
 const MAX_NAME_LENGTH = 20;
+/** Who the player is in a training match: it has no lobby server to say. */
+export const TRAINEE_ID = 'trainee';
 /** Seconds before a joining player's device tries again to reach the host after a failed attempt. */
 const RELINK_DELAY = 1.5;
 const RELINK_ATTEMPTS = 3;
@@ -166,6 +169,8 @@ export class LanMultiplayer {
         this.client = null;
         /** The player whose device runs the match being played. */
         this.matchHostId = null;
+        /** While the match being played is a training match (`startTraining`): how it was asked for, `{ side, name }`. No room, no links, no lobby server. Else null. */
+        this.training = null;
         /** While looking for a new host: { tried: Set of player ids, timer }. */
         this.succession = null;
         /** The latest term of the match the lobby server has ruled on, as far as this device has heard (see `onMatchHost`). */
@@ -308,8 +313,12 @@ export class LanMultiplayer {
         this.enterRoom(await this.attempt(() => this.lobby.joinRoom(code, this.profile())));
     }
 
-    /** Leaves the room - and, in a quick match, stops looking for another. */
+    /** Leaves the room - and, in a quick match, stops looking for another. (A training match has no room: leaving it only ends it.) */
     async leaveRoom() {
+        if (this.training) {
+            this.endMatch();
+            return;
+        }
         this.dropLinks();
         this.store.set({ room: null, links: {}, matching: false, startsAt: null });
         if (this.inMatch) this.endMatch();
@@ -533,7 +542,52 @@ export class LanMultiplayer {
         return server;
     }
 
+    // ---- A training match ---------------------------------------------------------------------
+
+    /**
+     * Starts a training match: the player's first match, alone on this device, on the side they
+     * asked to try (config/battleRoyale.js `training`). Nothing of the lobby is in it - no room,
+     * no other device, no server to ask - so it starts at once, with the computer flying every
+     * other seat, and it can stand still (net/match/SoloSeat.js). The ship is the session's
+     * `playerShip` setting and the equipment the lobby's `loadout`, as in any match.
+     * @param {string} side the side to fly for (the mode's `settings.training`)
+     * @param {object} [options]
+     * @param {string} [options.name] what the player is called in it (default: the name they go by)
+     * @param {number} [options.seed] the match's seed (default: drawn by chance)
+     * @returns {boolean} false if it could not be started (the player is in a room, or in a match)
+     */
+    startTraining(side, { name = this.state.pilotName, seed = Math.floor(Math.random() * 0x7fffffff) } = {}) {
+        if (this.state.room || this.inMatch) return false;
+        const info = normalizeMatchInfo({
+            matchId: `training-${seed}`,
+            seed,
+            hostPlayerId: TRAINEE_ID,
+            mode: DEFAULT_GAME_MODE,
+            settings: { training: side },
+            players: [{ playerId: TRAINEE_ID, displayName: name, shipClassId: this.session.settings.playerShip }],
+        });
+        const mode = gameModeOf(info);
+        const clock = createSteppedClock();
+        const server = new MatchServer({ info, mode: mode.createRules(info), now: clock.now });
+        const createClient = (link) => new ClientMatch({
+            info, localPlayerId: TRAINEE_ID, link, now: clock.now, presenter: mode.createPresenter(this.state.loadout),
+        });
+        this.training = { side, name };
+        this.store.set({ matching: false, startsAt: null, error: null });
+        this.session.beginMatch(new SoloSeat({ server, createClient, localPlayerId: TRAINEE_ID, clock }));
+        return true;
+    }
+
+    /** Ends the training match being played and starts another like it: the same side, a new draw of everything else. */
+    restartTraining() {
+        const asked = this.training;
+        if (!asked) return false;
+        this.endMatch();
+        return this.startTraining(asked.side, { name: asked.name });
+    }
+
     endMatch() {
+        this.training = null;
         this.server = null;
         this.client = null;
         this.matchHostId = null;

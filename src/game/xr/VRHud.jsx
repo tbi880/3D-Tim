@@ -16,7 +16,7 @@ import { useGameStore } from '../state/gameStore.js';
 import { TUTORIAL_STATE } from '../state/Tutorial.js';
 import { drawMarkers, drawRadar } from '../ui/markerRenderer.js';
 import { FIGURE_SIZE, TIP_FIGURES } from '../ui/tipFigures.js';
-import { tutorialKeys, tutorialParams, tutorialText } from '../ui/tutorialText.js';
+import { cardHeader, cardKeys, cardText, tutorialParams, tutorialText } from '../ui/tutorialText.js';
 import { createCanvasPanel, drawMeter, roundRect, wrapText } from './canvasPanel.js';
 import { isStoryShown } from './menuPlacement.js';
 import { drawStoryCaption, storyCaption } from './vrCaption.js';
@@ -201,6 +201,8 @@ function drawScoreFeed(ctx, feed, t, now, lowest) {
 const TUTORIAL_CARD_WIDTH = 460;
 const TUTORIAL_CARD_TOP = 84;
 const TUTORIAL_AMBER = '#ffb648';
+/** A training match's card that says how to win (config/tutorial.js CARD_TOPIC): its frame and heading, as on the page. */
+const STRATEGY_CYAN = '#59d0ff';
 
 /**
  * The first-flight tutorial's card (state/Tutorial.js), as ui/TutorialOverlay.jsx shows it on
@@ -208,11 +210,14 @@ const TUTORIAL_AMBER = '#ffb648';
  * to go on. The game stands still behind it. A step just done leaves a green tick for a moment.
  * No pointing in here: an info card goes on with A, and the tutorial is switched off in the
  * pause menu. A flight tip (`tutorial.tip`) is the same card by itself: no count, and no word
- * about switching the tutorial off.
+ * about switching the tutorial off. So is a card of a training match: its heading and colour
+ * say whether it teaches a control or a way to win, and one that waits for a control says
+ * where such cards are switched off (the match's menu).
  */
 export function drawTutorialCard(ctx, tutorial, t) {
     const centre = VIEW_LOGICAL[0] / 2;
-    const title = t(`tutorial.${tutorial.id}.title`);
+    const params = tutorialParams(t, tutorial);
+    const title = cardText(t, tutorial, 'title', params) ?? '';
     ctx.textBaseline = 'alphabetic';
     if (tutorial.state !== TUTORIAL_STATE.ASK) {
         const label = `✓ ${title} · ${t('tutorial.done')}`;
@@ -230,27 +235,30 @@ export function drawTutorialCard(ctx, tutorial, t) {
     const left = centre - TUTORIAL_CARD_WIDTH / 2;
     const inner = TUTORIAL_CARD_WIDTH - 36;
     ctx.font = `400 14px ${FONT}`;
-    const lines = wrapText(ctx, tutorialText(t, `tutorial.${tutorial.id}.text`, platform, tutorialParams(t, tutorial)) ?? '', inner);
-    const keys = tutorialKeys(t, tutorial.id, platform).join('  /  ');
+    const lines = wrapText(ctx, cardText(t, tutorial, 'text', params) ?? '', inner);
+    const keys = cardKeys(t, tutorial).join('  /  ');
     const { tip } = tutorial;
+    // (A single card that waits for a control has two lines at its foot, like a step: what it waits for, and how to be rid of such cards.)
+    const reads = tip && tutorial.kind === 'info';
+    const accent = tutorial.topic === 'strategy' ? STRATEGY_CYAN : TUTORIAL_AMBER;
     // (A tip's picture, under its words: ui/tipFigures.js, as wide as the text.)
     const figure = tip ? TIP_FIGURES[TUTORIAL_TIPS[tutorial.id]?.figure] ?? null : null;
     const figureHeight = figure ? Math.round((inner * FIGURE_SIZE[1]) / FIGURE_SIZE[0]) : 0;
-    const height = 64 + lines.length * 20 + (keys ? 30 : 0) + (tutorial.needsTarget ? 20 : 0) + (figure ? figureHeight + 12 : 0) + (tip ? 30 : 42);
+    const height = 64 + lines.length * 20 + (keys ? 30 : 0) + (tutorial.needsTarget ? 20 : 0) + (figure ? figureHeight + 12 : 0) + (reads ? 30 : 42);
     const top = TUTORIAL_CARD_TOP;
 
     roundRect(ctx, left, top, TUTORIAL_CARD_WIDTH, height, 8);
     ctx.fillStyle = 'rgba(5, 15, 27, 0.93)';
     ctx.fill();
-    ctx.strokeStyle = TUTORIAL_AMBER;
+    ctx.strokeStyle = accent;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
     let y = top + 22;
     ctx.font = `600 10px ${FONT}`;
-    ctx.fillStyle = TUTORIAL_AMBER;
+    ctx.fillStyle = accent;
     ctx.textAlign = 'left';
-    ctx.fillText(`❚❚ ${t(tip ? 'tutorial.tipHeader' : 'tutorial.header')}`, left + 18, y);
+    ctx.fillText(`❚❚ ${cardHeader(t, tutorial)}`, left + 18, y);
     ctx.textAlign = 'right';
     if (!tip) ctx.fillText(`${tutorial.index} / ${tutorial.total}`, left + TUTORIAL_CARD_WIDTH - 18, y);
     y += 28;
@@ -285,14 +293,14 @@ export function drawTutorialCard(ctx, tutorial, t) {
     ctx.textAlign = 'center';
     ctx.font = `600 11px ${FONT}`;
     ctx.fillStyle = 'rgba(215, 238, 255, 0.85)';
-    if (tip) {
+    if (reads) {
         ctx.fillText(tutorialText(t, 'tutorial.tipHint', platform), centre, top + height - 14);
         return;
     }
     ctx.fillText(tutorial.kind === 'info' ? tutorialText(t, 'tutorial.nextHint', platform) : t('tutorial.waiting'), centre, top + height - 28);
     ctx.font = `400 10px ${FONT}`;
     ctx.fillStyle = 'rgba(200, 225, 240, 0.55)';
-    ctx.fillText(t('tutorial.skipHint.vr'), centre, top + height - 12);
+    ctx.fillText(t(tip ? 'tutorial.cardHint.vr' : 'tutorial.skipHint.vr'), centre, top + height - 12);
 }
 
 /**

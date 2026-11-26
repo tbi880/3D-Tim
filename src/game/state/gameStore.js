@@ -51,6 +51,11 @@ export const useGameStore = create(() => ({
     voice: { enabled: true, hearAll: true, mic: 'unavailable', pressing: null, onAir: null, talkers: [], notice: null },
     /** The match's own window that is open over the flight view ('map'), or null. */
     matchPanel: null,
+    /**
+     * A training match - a first match, played alone (config/battleRoyale.js `training`): `{ side, coaching }`, the
+     * side the pilot asked to try and whether its teaching cards still come up. Null in any other match.
+     */
+    matchTraining: null,
     /** VR: a pilot who is down has put their menu away to watch somebody fly (modes/battleRoyale/BattleRoyalePresenter.js setWatchView). */
     matchWatchView: false,
     /**

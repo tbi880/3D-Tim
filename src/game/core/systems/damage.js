@@ -39,6 +39,14 @@ export function classScale(world, ship, key) {
 }
 
 /**
+ * How much of whatever hits a player's ship reaches it, by that player's own share (a `versus`
+ * difficulty's `pilots`, config/gameConfig.js): 1 for everybody it does not name.
+ */
+export function pilotShare(world, ship) {
+    return world.difficulty.pilots?.[ship.pilotId]?.damageTaken ?? 1;
+}
+
+/**
  * Whether a computer-flown ship belongs to the fleet the difficulty's `enemy...` numbers are
  * about: Umbra in the story; in multiplayer (a `versus` difficulty) the fleets of every side.
  */
@@ -175,7 +183,7 @@ export function applyDamage(world, target, amount, options = {}) {
             let scale = 1;
             if (source?.isPlayer) scale = world.difficulty.playerDamage ?? 1;
             else if (source && isEnemyFleet(world, source)) scale = world.difficulty.damageTaken * classScale(world, source, 'pilotDamage');
-            remaining *= scale * POWER_MODES[target.powerMode].damageTaken;
+            remaining *= scale * POWER_MODES[target.powerMode].damageTaken * pilotShare(world, target);
         } else if (isEnemyFleet(world, target)) {
             remaining /= world.difficulty.enemyToughness * classScale(world, target, 'toughness');
         }

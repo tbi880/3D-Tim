@@ -81,13 +81,15 @@ export class BotPilot {
      * @param {object} mode the battle royale's rules (BattleRoyaleMode): what a player can ask of them, the bot asks through the same methods
      * @param {object} contestant the bot's own seat in those rules
      * @param {() => number} rng 0..1
+     * @param {object} [tuning] BATTLE_ROYALE.bots, or that with some entries changed (a training match's gentler bots)
      */
-    constructor(mode, contestant, rng) {
+    constructor(mode, contestant, rng, tuning = TUNING) {
         this.mode = mode;
         this.contestant = contestant;
         this.rng = rng;
+        this.tuning = tuning;
         // Not all at once: each bot thinks on its own beat.
-        this.thinkIn = rng() * TUNING.thinkInterval;
+        this.thinkIn = rng() * this.tuning.thinkInterval;
         /** What the bot is doing: { kind: 'attack', target } | { kind: 'evade', from } | { kind: 'fetch', point } | { kind: 'dock' } | { kind: 'watch' } | { kind: 'hold' }. */
         this.goal = { kind: 'hold' };
         /** Breaking away from a target that got too close: seconds left, and which way. */
@@ -96,7 +98,7 @@ export class BotPilot {
         /** The beams' burst: seconds left of this part of it, and whether it is the firing part. */
         this.burstLeft = 0;
         this.bursting = true;
-        this.torpedoIn = between(rng, TUNING.torpedoPause);
+        this.torpedoIn = between(rng, this.tuning.torpedoPause);
         /** Seconds with nothing hostile in reach. */
         this.quietFor = 0;
         /** How far its breach warhead was from its target a frame ago (metres), to tell when it stops closing. */
@@ -163,7 +165,7 @@ export class BotPilot {
         }
         this.thinkIn -= dt;
         if (this.thinkIn <= 0 || !isValidTarget(this.goal.target ?? this.goal.from ?? ship)) {
-            this.thinkIn = TUNING.thinkInterval;
+            this.thinkIn = this.tuning.thinkInterval;
             this.think(ship, pilot.zone.world);
         }
         this.fly(ship, pilot.zone.world, dt);
@@ -200,7 +202,7 @@ export class BotPilot {
         const { mode, contestant } = this;
         const place = mode.placeOf(contestant);
         const enemy = this.nearestHostile(ship, world, place);
-        this.quietFor = enemy ? 0 : this.quietFor + TUNING.thinkInterval;
+        this.quietFor = enemy ? 0 : this.quietFor + this.tuning.thinkInterval;
         const mine = place.owner === contestant.faction;
         // A dock holds one ship: while a comrade is clamped on, taking the station, this bot covers them.
         const occupant = contestant.dock ? null : mode.occupantOf(place);
@@ -217,19 +219,19 @@ export class BotPilot {
         }
         if (contestant.dock) {
             // Docked and being shot to pieces: let go and fight. Otherwise sit it out.
-            if (enemy && ship.shieldFraction < TUNING.undockShield) mode.undock(contestant);
+            if (enemy && ship.shieldFraction < this.tuning.undockShield) mode.undock(contestant);
             else return;
         }
-        const dockIsClear = !enemy || enemy.position.distanceTo(place.station.mouth) > TUNING.dockClearRange;
+        const dockIsClear = !enemy || enemy.position.distanceTo(place.station.mouth) > this.tuning.dockClearRange;
         // A supply pod here, or about to be: worth leaving the dock for - and, if it is near enough, a fight.
-        const pod = mode.dropAt(place, TUNING.podAhead);
-        const podNear = pod && (!enemy || ship.position.distanceTo(scratchPoint.fromArray(pod.at)) < TUNING.podReach);
+        const pod = mode.dropAt(place, this.tuning.podAhead);
+        const podNear = pod && (!enemy || ship.position.distanceTo(scratchPoint.fromArray(pod.at)) < this.tuning.podReach);
         // Shot nearly bare: run until the shield is back. (The side's last pilot in the air does
         // not stay to fight at all: it is all that keeps the side in.)
         const running = this.goal.kind === 'evade';
         const lyingLow = this.order?.task === TASK.HIDE;
         // (And a ship whose guns are silent - its repair wave is going out - has nothing to stay for.)
-        if (enemy && (lyingLow || ship.disarmed || ship.shieldFraction < (running ? TUNING.recoverShield : TUNING.retreatShield))) {
+        if (enemy && (lyingLow || ship.disarmed || ship.shieldFraction < (running ? this.tuning.recoverShield : this.tuning.retreatShield))) {
             this.goal = { kind: 'evade', from: enemy };
         } else if (podNear) {
             this.goal = { kind: 'fetch', point: pod.at };
@@ -262,7 +264,7 @@ export class BotPilot {
         if (place.orbit < mode.map.count - 1) {
             const wait = mode.clock.secondsToChange(place.orbit);
             const falling = place.status !== PLANET_STATUS.SAFE;
-            if (falling || (wait !== null && wait < TUNING.fleeAhead)) {
+            if (falling || (wait !== null && wait < this.tuning.fleeAhead)) {
                 const charging = contestant.jumpReadyAt - mode.server.time;
                 return { to: mode.map.planets[place.orbit + 1].id, chip: charging > (falling ? 0 : wait) };
             }
@@ -274,7 +276,7 @@ export class BotPilot {
         const pod = this.podNextDoor(place, order);
         if (pod) return { to: pod, chip: false };
         if (!order || order.planet === place.planet.id) return null;
-        if (!order.urgent && this.quietFor < TUNING.leaveQuiet) return null;
+        if (!order.urgent && this.quietFor < this.tuning.leaveQuiet) return null;
         const target = mode.map.orbitOf.get(order.planet);
         return { to: mode.map.planets[stepToward(place.orbit, target, order.urgent ? mode.jumpReach(contestant) : 1)].id, chip: order.urgent };
     }
@@ -291,9 +293,9 @@ export class BotPilot {
         if (!drop || Math.abs(mode.map.orbitOf.get(drop.planet) - place.orbit) !== 1) return null;
         if (this.podCall.landsAt !== drop.landsAt) {
             const idle = (!order || order.planet === place.planet.id) && place.owner === contestant.faction;
-            this.podCall = { landsAt: drop.landsAt, going: idle && this.rng() < TUNING.podJumpChance };
+            this.podCall = { landsAt: drop.landsAt, going: idle && this.rng() < this.tuning.podJumpChance };
         }
-        if (!this.podCall.going || this.quietFor < TUNING.leaveQuiet) return null;
+        if (!this.podCall.going || this.quietFor < this.tuning.leaveQuiet) return null;
         return mode.places.get(drop.planet).status === PLANET_STATUS.SAFE ? drop.planet : null;
     }
 
@@ -318,14 +320,14 @@ export class BotPilot {
         let best = null;
         let bestScore = Infinity;
         // (In a solar flare a bot sees no further than anybody else: World `flare`.)
-        const reach = Math.min(TUNING.engageRange, world.flare.sensorRange);
+        const reach = Math.min(this.tuning.engageRange, world.flare.sensorRange);
         for (const other of world.ships) {
             if (!isValidTarget(other) || other.invulnerable || other.cls.kind === 'module' || !areHostile(ship, other)) continue;
             // Whoever shot this ship last counts at any distance; anybody else only within reach.
             const distance = other.distanceToPoint(ship.position, ship.lastAttacker === other ? Infinity : reach);
             if (distance > reach && ship.lastAttacker !== other) continue;
-            const small = other.cls.kind === 'fighter' && distance < TUNING.fighterFirstRange;
-            const score = small ? distance : distance + TUNING.engageRange;
+            const small = other.cls.kind === 'fighter' && distance < this.tuning.fighterFirstRange;
+            const score = small ? distance : distance + this.tuning.engageRange;
             if (score < bestScore) {
                 bestScore = score;
                 best = other;
@@ -370,7 +372,7 @@ export class BotPilot {
         this.torpedoIn -= dt;
         if (this.burstLeft <= 0) {
             this.bursting = !this.bursting;
-            this.burstLeft = TUNING.burst[this.bursting ? 0 : 1] * (0.7 + rng() * 0.6);
+            this.burstLeft = this.tuning.burst[this.bursting ? 0 : 1] * (0.7 + rng() * 0.6);
         }
 
         if (this.breakLeft > 0) {
@@ -380,8 +382,8 @@ export class BotPilot {
             this.steer(ship, world, scratchDesired.copy(this.breakDirection), controls, 1, true);
             return;
         }
-        if (distance < TUNING.breakDistance) {
-            this.breakLeft = between(rng, TUNING.breakSeconds);
+        if (distance < this.tuning.breakDistance) {
+            this.breakLeft = between(rng, this.tuning.breakSeconds);
             forwardOf(ship.quaternion, scratchForward);
             randomUnitVector(rng, scratchRandom);
             this.breakDirection.copy(ship.position).sub(target.position).normalize().multiplyScalar(0.35)
@@ -402,7 +404,7 @@ export class BotPilot {
         if (torpedoes && torpedoes.ammo > 0 && this.torpedoIn <= 0 && ship.target === target
             && distance < playerTorpedoRange(ship, torpedoes.def) * 0.8 && offAxis < 0.3) {
             controls.fireSecondary = true;
-            this.torpedoIn = between(rng, TUNING.torpedoPause);
+            this.torpedoIn = between(rng, this.tuning.torpedoPause);
         }
         this.steer(ship, world, scratchDesired, controls, distance > 900 ? 1 : 0.65, true);
     }
@@ -421,7 +423,7 @@ export class BotPilot {
         const { nanoCoatingMode } = BATTLE_ROYALE.equipment;
         if (!running) {
             if (ship.powerMode === nanoCoatingMode) applyPilotAction(world, ship, 'power:balanced');
-        } else if (ship.powerMode !== nanoCoatingMode && ship.stealth <= 0 && ship.shieldFraction < TUNING.coatingShield
+        } else if (ship.powerMode !== nanoCoatingMode && ship.stealth <= 0 && ship.shieldFraction < this.tuning.coatingShield
             && this.contestant.inventory.has(EQUIPMENT.NANO_COATING)) {
             applyPilotAction(world, ship, `power:${nanoCoatingMode}`);
         }
@@ -440,7 +442,7 @@ export class BotPilot {
         // Docked, the ship is not the bot's to throw about (as for a person: MatchServer).
         if (!ability || this.pilot.helmHeld || world.controlsLocked) return;
         const press = () => applyPilotAction(world, ship, 'ability');
-        const tuning = TUNING.ability;
+        const tuning = this.tuning.ability;
         const { goal } = this;
         const { kind } = ability.def;
 

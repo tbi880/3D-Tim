@@ -13,6 +13,7 @@ import { useLanStore } from '../net/lobby/lanStore.js';
 import { buildMatchMenu, isMatchMenuOpen } from './VRMatchMenu.js';
 import { MENU_PLACE } from './menuPlacement.js';
 import { drawShipSheet, shipSheetKey } from './VRShipSheet.js';
+import { trainingMenu, trainingQuestion, trainingRow } from './VRTrainingMenu.js';
 import { vrBenchmark } from './vrBenchmark.js';
 import { vrPerformance } from './vrPerformance.js';
 import { VR_DIAGNOSTICS, exitVR, vr } from './vrState.js';
@@ -44,6 +45,8 @@ export class VRMenu {
         this.multiplayerOpen = false;
         /** Title screen: the player has opened a multiplayer lobby (xr/VRMatchMenu.js). */
         this.lobbyOpen = false;
+        /** Title screen: a training match is being set up (xr/VRTrainingMenu.js): { side } - the side chosen so far, or null. Null while none is. */
+        this.training = null;
         /** Title screen: the game being started while its ship model loads ({ classId, start }). */
         this.launch = null;
         /** Title screen: the ship page is open ({ before }: the ship the player had on opening it, which Back gives them again). */
@@ -123,7 +126,7 @@ export class VRMenu {
                         ],
                     };
                 }
-                if (this.multiplayerOpen) return this.buildMultiplayer(t, exitItem);
+                if (this.multiplayerOpen) return this.buildMultiplayer(state, t, exitItem);
                 const begin = (classId, start) => {
                     this.game.sound.unlock();
                     requestShipModel(classId);
@@ -226,13 +229,34 @@ export class VRMenu {
 
     /**
      * The multiplayer screen of the title menu: with pilots anywhere, or with whoever is on this
-     * Wi-Fi (xr/VRMatchMenu.js draws the lobby; its Back comes back here).
+     * Wi-Fi (xr/VRMatchMenu.js draws the lobby; its Back comes back here) - or alone, in a training
+     * match (xr/VRTrainingMenu.js), which a pilot who has never been here is asked about first.
      */
-    buildMultiplayer(t, exitItem) {
+    buildMultiplayer(state, t, exitItem) {
         const openLobby = (scope) => () => {
             this.lobbyOpen = true;
             this.game.lan.open(scope);
         };
+        const { loadout, pilotName } = useLanStore.getState();
+        const training = {
+            loadout,
+            pilotName,
+            side: this.training?.side ?? null,
+            setSide: (side) => { this.training = { side }; },
+            openTraining: () => { this.training = { side: null }; },
+            closeTraining: () => this.closeTraining(),
+            openShipPage: () => this.openShipPage(),
+            answerNo: () => this.game.session.updateSettings({ multiplayerSeen: true }),
+            back: () => this.closeMultiplayer(),
+            // (Once the match is over the title menu is back on the multiplayer screen, not in the middle of setting one up.)
+            launch: (classId, start) => {
+                requestShipModel(classId);
+                this.launch = { classId, start };
+                this.training = null;
+            },
+        };
+        if (this.training) return trainingMenu(this.game, state, t, training, exitItem);
+        if (!state.settings.multiplayerSeen) return trainingQuestion(t, training, exitItem);
         return {
             key: 'multiplayer',
             title: t('mp.open'),
@@ -240,6 +264,7 @@ export class VRMenu {
             items: [
                 { label: t('mp.global.open'), sub: t('mp.global.openHint'), select: openLobby(LOBBY_SCOPE.GLOBAL) },
                 { label: t('mp.lan.open'), sub: t('mp.lan.openHint'), select: openLobby(LOBBY_SCOPE.LAN) },
+                trainingRow(t, training),
                 { label: t('ui.back'), select: () => this.closeMultiplayer() },
                 exitItem,
             ],
@@ -249,7 +274,14 @@ export class VRMenu {
     /** Back to the title menu, on the row that opened the multiplayer screen. */
     closeMultiplayer() {
         this.multiplayerOpen = false;
+        this.training = null;
         this.focusId = 'multiplayer';
+    }
+
+    /** Out of setting up a training match: back to the multiplayer screen, on the row that leads to one. */
+    closeTraining() {
+        this.training = null;
+        this.focusId = 'training';
     }
 
     /**
@@ -396,7 +428,10 @@ export class VRMenu {
                 if (this.game.session.phase === PHASE.PAUSED) this.game.session.resume();
                 else if (this.launch) this.launch = null;
                 else if (menu.key === 'ship') this.closeShipPage(false);
-                else if (menu.key === 'multiplayer') this.closeMultiplayer();
+                else if (menu.key === 'multiplayer' || menu.key === 'training:ask') this.closeMultiplayer();
+                // Setting up a training match: back from the ship and equipment to the choice of a side, and from that to the multiplayer screen.
+                else if (menu.key === 'training:setup') this.training = { side: null };
+                else if (menu.key === 'training:side') this.closeTraining();
                 // In a match, on the menu of things to say: back from the players to the phrases, and from those to the flight.
                 else if (state.chat?.open && this.commsPlayers) this.commsPlayers = false;
                 else if (state.chat?.open) this.game.session.chat.close();

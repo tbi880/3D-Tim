@@ -103,6 +103,8 @@ export function defaultSettings() {
         tutorial: true,
         /** The flight tips already shown, by id (config/tutorial.js TUTORIAL_TIPS): each comes up once. */
         tipsSeen: [],
+        /** Multiplayer: false until the pilot has said this is not their first time there, or has started a training match (ui/multiplayer/TrainingSetup.jsx asks). */
+        multiplayerSeen: false,
     };
 }
 
@@ -118,6 +120,7 @@ export function loadSettings() {
     if (!GRAPHICS[settings.graphics]) settings.graphics = DEFAULT_GRAPHICS;
     settings.tutorial = Boolean(settings.tutorial);
     settings.tipsSeen = Array.isArray(settings.tipsSeen) ? settings.tipsSeen.filter((tipId) => typeof tipId === 'string') : [];
+    settings.multiplayerSeen = Boolean(settings.multiplayerSeen);
     // Left in the settings saved by builds that still had the auto-fire assist.
     delete settings.autoFire;
     return settings;

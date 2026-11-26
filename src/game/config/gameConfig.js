@@ -80,6 +80,10 @@ export const POWER_MODE_ORDER = ['balanced', 'attack', 'defense'];
  *                      takes (1 where not given).
  *   pilotsFirst      - with `versus`: every fleet's pilots go for players' ships before
  *                      anything else, as the story's Umbra do (torpedo bombers excepted).
+ *   pilots           - with `versus`: optional shares of their own for some players' ships,
+ *                      by player id: `{ [playerId]: { damageTaken } }` - how much of whatever
+ *                      hits that ship reaches it (1 where not given). A training match's
+ *                      trainee has one (config/battleRoyale.js `training`).
  */
 export const DIFFICULTY = Object.freeze({
     cadet: {

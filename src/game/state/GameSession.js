@@ -302,6 +302,15 @@ export class GameSession {
         else if (this.phase === PHASE.PAUSED) this.resume();
     }
 
+    /**
+     * True while the game can be made to stand still - for the pause menu, for a tutorial card.
+     * The story always can. A match cannot, with other people in it; one played alone can (a
+     * training match: net/match/SoloSeat.js).
+     */
+    get canFreeze() {
+        return !this.match || this.match.solo === true;
+    }
+
     // ---- Multiplayer --------------------------------------------------------------------
 
     /**
@@ -345,7 +354,7 @@ export class GameSession {
         this.chat.reset();
         this.voice.reset();
         this.world.setDifficulty(this.settings.difficulty);
-        this.ui.set({ match: null, matchPanel: null, matchIntro: null, matchOutro: null, matchWatchView: false, refit: null });
+        this.ui.set({ match: null, matchPanel: null, matchIntro: null, matchOutro: null, matchWatchView: false, matchTraining: null, refit: null });
     }
 
     resetPresentation() {
@@ -416,7 +425,7 @@ export class GameSession {
         }
         if (this.phase !== PHASE.PLAYING) return;
         // While a tutorial card has the game stopped, only what it asks for goes through.
-        if (!this.match && this.tutorial.intercept(action)) return;
+        if (this.canFreeze && this.tutorial.intercept(action)) return;
         if (action === 'skip') {
             // A match has no comms lines to skip: there the key opens the window to talk in.
             if (this.match) this.openChat();
@@ -611,9 +620,9 @@ export class GameSession {
         this.updates += 1;
         // A tutorial card stops the story's world until the pilot has done what it asks; the
         // controls still reach it, so it can tell when they have.
-        const tutorialHold = this.phase === PHASE.PLAYING && !this.match && this.tutorial.update(dt, controls);
-        // A match cannot be frozen: "paused" there only means this player has the menu open.
-        const frozen = (this.phase === PHASE.PAUSED && !this.match) || tutorialHold;
+        const tutorialHold = this.phase === PHASE.PLAYING && this.canFreeze && this.tutorial.update(dt, controls);
+        // A match with other people in it cannot be frozen: "paused" there only means this player has the menu open.
+        const frozen = (this.phase === PHASE.PAUSED && this.canFreeze) || tutorialHold;
         this.effectsDelta = frozen ? 0 : Math.min(dt, WORLD.maxStep);
         // What a black hole's pull has done to the pilot's own ship, as it shows (nothing outside a match).
         this.tidal.update(this.world, this.effectsDelta);
@@ -622,6 +631,11 @@ export class GameSession {
             return;
         }
         if (this.match) {
+            if (frozen) {
+                // A match played alone stands still under a card or the menu; the HUD still follows what the pilot does.
+                this.publishHud(dt);
+                return;
+            }
             // With a menu open the ship flies on with its controls released.
             this.match.update(dt, this.phase === PHASE.PLAYING ? controls : IDLE_CONTROLS);
             this.feed.update(dt);

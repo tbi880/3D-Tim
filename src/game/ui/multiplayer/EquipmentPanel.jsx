@@ -23,13 +23,15 @@ export const EQUIPMENT_ICONS = Object.freeze({
  * @param {object} props
  * @param {(item: string) => import('react').ReactNode} props.action what goes under each card's text (a button, a count...)
  * @param {string | null} [props.selected] the piece to show as chosen
+ * @param {readonly string[]} [props.recommended] pieces to mark as worth taking first (a training match: config/battleRoyale.js `training.gear`)
  */
-export function EquipmentList({ action, selected = null }) {
+export function EquipmentList({ action, selected = null, recommended = [] }) {
     const t = useT();
     return (
         <ul className="eod-gear-list">
             {EQUIPMENT_ORDER.map((item) => (
-                <li key={item} className={`eod-gear-card ${selected === item ? 'eod-gear-card--chosen' : ''}`}>
+                <li key={item} className={`eod-gear-card ${selected === item ? 'eod-gear-card--chosen' : ''} ${recommended.includes(item) ? 'eod-gear-card--recommended' : ''}`}>
+                    {recommended.includes(item) && <em className="eod-gear-recommended">{t('mp.training.gear.recommended')}</em>}
                     <span className="eod-gear-icon" aria-hidden="true">{EQUIPMENT_ICONS[item]}</span>
                     <strong>{t(`mp.equipment.${item}.name`)}</strong>
                     <p>{t(`mp.equipment.${item}.text`, EQUIPMENT_TEXT_PARAMS[item])}</p>
@@ -41,11 +43,27 @@ export function EquipmentList({ action, selected = null }) {
 }
 
 /**
+ * Which pieces a pilot of `side` does well to take, in a line: shown with the list wherever
+ * the stores are open in a training match, or before one (config/battleRoyale.js `training.gear`).
+ */
+export function GearAdvice({ side }) {
+    const t = useT();
+    return (
+        <p className="eod-training-advice">
+            <b>{t('mp.training.gear.title')}</b>
+            {t(`mp.training.gear.${side}`)}
+        </p>
+    );
+}
+
+/**
  * @param {object} props
  * @param {import('../../state/GameSession.js').GameSession} props.session
  */
 export default function EquipmentPanel({ session }) {
     const you = useGameStore((state) => state.match?.you);
+    // In a training match the stores say which pieces suit the pilot's side.
+    const training = useGameStore((state) => Boolean(state.matchTraining));
     const t = useT();
     const presenter = session.match?.presenter;
     if (!you || !presenter) return null;
@@ -57,7 +75,9 @@ export default function EquipmentPanel({ session }) {
             <p className={`eod-gear-picks ${you.picks > 0 ? 'eod-gear-picks--some' : ''}`}>
                 {you.picks > 0 ? t('mp.equipment.picks', { count: you.picks }) : t('mp.equipment.noPicks')}
             </p>
+            {training && <GearAdvice side={you.faction} />}
             <EquipmentList
+                recommended={training ? BATTLE_ROYALE.training.gear[you.faction] : undefined}
                 action={(item) => (
                     <>
                         <small>{t('mp.equipment.carried', { count: you.equipment[item] })}</small>

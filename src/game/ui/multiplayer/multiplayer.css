@@ -470,3 +470,41 @@
 /* There the column of speakers and news must end above the buttons: two speakers shown, and two lines of news under them. */
 .eod-hud--touch .eod-voice .eod-voice-line:nth-child(n + 3) { display: none; }
 .eod-hud--touch .eod-dock--right:has(.eod-voice) .eod-feed:not(.eod-voice) .eod-feed-line:nth-last-child(n + 3) { display: none; }
+
+/* ---- A training match: its setup screens (TrainingSetup.jsx), the stores' advice, its cards (ui/TutorialOverlay.jsx) ---- */
+.eod-training-text { margin: 0; max-width: 640px; font-size: 12px; line-height: 1.6; text-align: center; color: rgba(225, 240, 255, 0.78); }
+.eod-training-sides { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.eod-training-side { display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 14px 10px 10px; text-align: center; background: var(--eod-panel); border: 1px solid var(--eod-border); border-top-width: 3px; }
+.eod-training-side--dawn { border-top-color: var(--eod-cyan); }
+.eod-training-side--umbra { border-top-color: var(--eod-violet); }
+.eod-training-side--pirate { border-top-color: var(--eod-amber); }
+.eod-training-side strong { font-size: 16px; letter-spacing: 0.14em; }
+.eod-training-side em { padding: 2px 8px; font-style: normal; font-size: 10px; letter-spacing: 0.1em; color: rgba(225, 240, 255, 0.8); border: 1px solid var(--eod-border); }
+.eod-training-side p { flex: 1; margin: 0; font-size: 12px; line-height: 1.55; color: rgba(225, 240, 255, 0.78); }
+.eod-training-side .eod-button { box-sizing: border-box; width: 100%; padding: 9px 6px; }
+/* A word on which pieces suit the pilot's side: a strategy tip, in the colour of the strategy cards. */
+.eod-training-advice { box-sizing: border-box; width: 100%; max-width: 900px; margin: 0; padding: 7px 12px; font-size: 12px; line-height: 1.55; text-align: left; color: #e6f3ff; background: rgba(89, 208, 255, 0.08); border-left: 3px solid var(--eod-cyan); }
+.eod-training-advice b { display: block; font-size: 10px; letter-spacing: 0.14em; color: var(--eod-cyan); }
+.eod-gear-card { position: relative; }
+.eod-gear-card.eod-gear-card--recommended { border-color: var(--eod-cyan); }
+.eod-gear-recommended { position: absolute; top: 0; right: 0; padding: 1px 7px; font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: 0.08em; color: #06131f; background: var(--eod-cyan); }
+.eod-training-note { max-width: 560px; }
+/* Its cards: one that teaches a control is the tutorial's own amber; one that says how to win is cyan. */
+.eod-tutorial-card.eod-tutorial-card--strategy { border-color: var(--eod-cyan); }
+.eod-tutorial-card--strategy .eod-tutorial-head { color: var(--eod-cyan); }
+.eod-tutorial-card--strategy .eod-tutorial-button.eod-tutorial-button--primary { background: var(--eod-cyan); border-color: var(--eod-cyan); }
+.eod-tutorial-card--strategy .eod-tutorial-button.eod-tutorial-button--primary:hover { background: #a5e6ff; border-color: #a5e6ff; }
+/* A phone held sideways: the question and the multiplayer menu keep to two columns with nothing to scroll; the sides stay three abreast. */
+@media (max-height: 520px) {
+    .eod-menu--modes .eod-training-text, .eod-menu--modes .eod-button.eod-training-open { grid-column: 1 / -1; }
+    .eod-menu--modes .eod-button.eod-training-open { padding: 8px 18px; }
+    /* (Clear of the site's own buttons at the screen's two edges.) */
+    .eod-training { gap: 8px; width: min(760px, calc(100vw - 96px)); }
+    .eod-training-side { gap: 4px; padding: 8px 8px 6px; }
+    .eod-training-side strong { font-size: 13px; }
+    .eod-training-side p { font-size: 11px; line-height: 1.4; }
+    .eod-training-advice { padding: 5px 10px; font-size: 11px; line-height: 1.4; }
+}
+/* The buttons that start the match stay in sight under the stores' cards, which are taller than most windows. */
+.eod-training > .eod-lan-actions { position: sticky; bottom: -16px; z-index: 1; box-sizing: border-box; width: 100%; justify-content: center; padding: 8px 0 12px; background: linear-gradient(to bottom, rgba(3, 9, 18, 0), rgba(3, 9, 18, 0.94) 30%); }
+.eod-training > .eod-lan-actions .eod-button { background: rgb(6, 16, 28); }

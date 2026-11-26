@@ -20,6 +20,7 @@ import LanLobby from './multiplayer/LanLobby.jsx';
 import MatchCinematic from './multiplayer/MatchCinematic.jsx';
 import MatchResults from './multiplayer/MatchResults.jsx';
 import StarMapPanel from './multiplayer/StarMapPanel.jsx';
+import TrainingSetup, { TrainingQuestion } from './multiplayer/TrainingSetup.jsx';
 import Hangar from './Hangar.jsx';
 import { hangarImage } from './hangarImages.js';
 import RefitPanel from './RefitPanel.jsx';
@@ -262,8 +263,12 @@ function TitleScreen({ session, lan, onStart }) {
     const saveCheckpointId = useGameStore((state) => state.saveCheckpointId);
     const inRoom = useLanStore((state) => Boolean(state.room));
     const lobbyScope = useLanStore((state) => state.scope);
+    const pilotName = useLanStore((state) => state.pilotName);
+    const multiplayerSeen = useGameStore((state) => state.settings.multiplayerSeen);
     const t = useT();
     const [chosenView, setView] = useState('main');
+    /** A training match being set up: the side chosen for it so far, or null while that is being chosen. */
+    const [trainingSide, setTrainingSide] = useState(null);
     // Back from a match the player is still in its room: that is where the title screen opens,
     // in the lobby they went in by (one Wi-Fi, or anywhere).
     const view = inRoom ? (lobbyScope === LOBBY_SCOPE.GLOBAL ? 'global' : 'lan') : chosenView;
@@ -288,6 +293,17 @@ function TitleScreen({ session, lan, onStart }) {
     };
     const launch = () => beginLoading(session.settings.playerShip, () => session.newGame(), 'hangar');
     const continueGame = () => beginLoading(savedShipClass(session.settings.playerShip), () => session.continueGame(), 'main');
+    // A pilot who has never been in multiplayer is first asked whether to start with a training match.
+    const openMultiplayer = () => setView(multiplayerSeen ? 'multiplayer' : 'firstTime');
+    const openTraining = () => {
+        setTrainingSide(null);
+        setView('training');
+    };
+    // Nobody is waited for: the match starts as soon as the ship's model is in.
+    const startTraining = () => beginLoading(session.settings.playerShip, () => {
+        session.updateSettings({ multiplayerSeen: true });
+        lan.startTraining(trainingSide, { name: pilotName || t('mp.lan.namePlaceholder') });
+    }, 'training');
     // Out of a lobby that failed to draw: leaving the room as well, since a room holds this screen on the lobby.
     const leaveBrokenLobby = () => {
         lan.close();
@@ -295,7 +311,7 @@ function TitleScreen({ session, lan, onStart }) {
     };
 
     return (
-        <div className={`eod-screen eod-screen--title ${view === 'hangar' || view === 'loading' || view === 'lan' || view === 'global' ? 'eod-screen--hangar' : ''} ${view === 'multiplayer' ? 'eod-screen--modes' : ''}`}>
+        <div className={`eod-screen eod-screen--title ${view === 'hangar' || view === 'loading' || view === 'lan' || view === 'global' || view === 'training' ? 'eod-screen--hangar' : ''} ${view === 'multiplayer' || view === 'firstTime' ? 'eod-screen--modes' : ''}`}>
             <div className="eod-title-block">
                 <p className="eod-title-kicker">{t('ui.subtitle')}</p>
                 <h1 className="eod-title">{t('ui.title')}</h1>
@@ -335,7 +351,7 @@ function TitleScreen({ session, lan, onStart }) {
                         {confirmingNewGame && <small>{t('ui.confirmNewGame')}</small>}
                     </button>
                     {/* One way in to multiplayer; LAN or global is chosen on the next screen. */}
-                    <button type="button" className="eod-button" onClick={() => setView('multiplayer')}>
+                    <button type="button" className="eod-button" onClick={openMultiplayer}>
                         {t('mp.open')}
                         <small>{t('mp.openHint')}</small>
                     </button>
@@ -343,6 +359,19 @@ function TitleScreen({ session, lan, onStart }) {
                     {!IS_TOUCH && <button type="button" className="eod-button" onClick={() => setView('controls')}>{t('ui.controls')}</button>}
                     <SettingsRows session={session} />
                 </div>
+            )}
+            {view === 'firstTime' && (
+                <TrainingQuestion
+                    onYes={openTraining}
+                    onNo={() => {
+                        session.updateSettings({ multiplayerSeen: true });
+                        setView('multiplayer');
+                    }}
+                    onBack={() => setView('main')}
+                />
+            )}
+            {view === 'training' && (
+                <TrainingSetup lan={lan} session={session} side={trainingSide} onSide={setTrainingSide} onStart={startTraining} onBack={() => setView('multiplayer')} />
             )}
             {view === 'multiplayer' && (
                 <div className="eod-menu eod-menu--modes">
@@ -354,6 +383,11 @@ function TitleScreen({ session, lan, onStart }) {
                     <button type="button" className="eod-button" onClick={() => setView('lan')}>
                         {t('mp.lan.open')}
                         <small>{t('mp.lan.openHint')}</small>
+                    </button>
+                    {/* A first match alone, taught as it goes: always here, for whoever wants it (again). */}
+                    <button type="button" className="eod-button eod-training-open" onClick={openTraining}>
+                        {t('mp.training.open')}
+                        <small>{t('mp.training.openHint')}</small>
                     </button>
                     <button type="button" className="eod-button" onClick={() => setView('main')}>{t('ui.back')}</button>
                 </div>
@@ -368,17 +402,29 @@ function TitleScreen({ session, lan, onStart }) {
     );
 }
 
-/** The menu during a multiplayer match. Nothing pauses: the match goes on behind it. */
+/**
+ * The menu during a multiplayer match. Nothing pauses: the match goes on behind it - but for a
+ * training match, which is played alone and stands still meanwhile; its menu also switches
+ * its teaching cards off and on.
+ */
 function MatchMenu({ session, lan, onStart }) {
+    const training = useGameStore((state) => state.matchTraining);
     const t = useT();
     return (
         <div className="eod-screen eod-screen--overlay">
             <h2 className="eod-screen-heading">{t('mp.pause.title')}</h2>
-            <p className="eod-screen-text">{t('mp.pause.note')}</p>
+            <p className="eod-screen-text">{t(training ? 'mp.training.pauseNote' : 'mp.pause.note')}</p>
             <div className="eod-menu">
                 <button type="button" className="eod-button eod-button--primary" onClick={() => session.resume()}>{t('ui.resume')}</button>
                 <button type="button" className="eod-button" onClick={() => lan.leaveRoom()}>{t('mp.pause.leave')}</button>
                 <VRButton onStart={onStart} />
+                {training && (
+                    <div className="eod-settings">
+                        <button type="button" className="eod-setting" onClick={() => session.match?.presenter?.setCoaching(!training.coaching)}>
+                            <span>{t('mp.training.coaching')}</span><strong>{training.coaching ? t('ui.on') : t('ui.off')}</strong>
+                        </button>
+                    </div>
+                )}
                 <SettingsRows session={session} />
                 {!IS_TOUCH && <ControlsList />}
             </div>

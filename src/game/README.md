@@ -449,6 +449,28 @@ while the first-flight tutorial is still being taught. `flightTips.test.js` flie
 A tip's `figure` is the picture under its words: shapes as plain data in `ui/tipFigures.js`,
 drawn as an SVG on the page (`ui/TipFigure.jsx`) and on the headset's canvas (`xr/vrTipFigure.js`).
 
+**The training match** – a pilot's first multiplayer match, played alone. The multiplayer menu
+asks a pilot who has never been there whether this is their first time (the `multiplayerSeen`
+setting; `ui/multiplayer/TrainingSetup.jsx`, in a headset `xr/VRTrainingMenu.js`), then which
+side to try, the ship and a piece of equipment - and starts at once: `LanMultiplayer.startTraining`
+builds an ordinary match server and client on this device (`net/match/SoloSeat.js`), with no
+lobby, no room and no link. It is a battle royale like any other but for `settings.training`
+(the side asked for): `BattleRoyaleMode` puts the pilot on that side (`allegiance.js grantSide`),
+makes both fleets and the computer-flown pilots gentler and gives the trainee a share of their
+own of whatever hits them (`BATTLE_ROYALE.training`; the difficulty's `pilots`). Being alone it
+can stand still - `GameSession.canFreeze` - under the menu and under a card: its seat runs the
+server and the client on a clock that only moves when the seat is updated.
+It is taught by `modes/battleRoyale/TrainingCoach.js`, which the presenter has in such a match:
+it watches the match state and has `Tutorial.showTip` put up the cards of `TRAINING_CARDS`
+(`config/tutorial.js`), each once and never close on another (`training.coach`). A card's
+`topic` is `operation` (a control, taught when it is first of use; an action card waits until
+it is used, `doneOn` naming what counts in a headset) or `strategy` (how to win, in the words
+for the pilot's side: a card's `variant` picks `tutorial.<id>.<variant>.text`). Between cards
+the coach's `nextStep` is the HUD's objective line. The stores mark the pieces that suit the
+side (`training.gear`). To add a lesson: a card in `TRAINING_CARDS`, an entry in the coach's
+`LESSONS` (when, how long after the last card, what to fill it in with) and its texts for the
+three sets of controls. `training.test.js` plays the lessons headlessly.
+
 **The black box's flight log** – at the buoy the prologue plays `flightLog()`
 (`story/flightLog.js`, tuned in `config/flightLog.js`): the last flight of a Federation pilot,
 with the player at that pilot's helm from the first second to the last. It is a battle royale

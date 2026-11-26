@@ -11,6 +11,7 @@ import { FEED_TYPE } from '../net/match/feed.js';
 import { MATCH_PHASE } from '../net/match/matchState.js';
 import { LINK_STATUS } from '../net/transport/PeerLink.js';
 import { PHASE } from '../state/GameSession.js';
+import { TUTORIAL_STATE } from '../state/Tutorial.js';
 import { feedText } from '../ui/feedText.js';
 import { isStoryShown, matchMenuPlace } from './menuPlacement.js';
 import { exitVR } from './vrState.js';
@@ -42,7 +43,9 @@ const RESPAWN_ROWS_WITH_RULES = 6;
  */
 function isDownMenuOpen(state) {
     const you = state.match?.you;
-    return Boolean(you) && !you.alive && (Boolean(you.respawn) || you.out) && !state.matchWatchView && !state.matchReplay?.playing;
+    // (Nor while a card of a training match has the game stopped: the card is read first, with the controllers its own.)
+    const cardUp = state.tutorial?.state === TUTORIAL_STATE.ASK;
+    return Boolean(you) && !you.alive && (Boolean(you.respawn) || you.out) && !state.matchWatchView && !state.matchReplay?.playing && !cardUp;
 }
 
 /** True when a multiplayer panel should be up over the flight view: the story, the map, what to say, where to come back once shot down. */
@@ -75,13 +78,17 @@ export function buildMatchMenu(game, state, t, view) {
     if (!match) return null;
     if (session.phase === PHASE.MATCH_OVER) return result(lan, lanState, state, t, exitItem);
     if (session.phase === PHASE.PAUSED) {
+        // A training match stands still under its menu, and the menu switches its teaching cards off and on.
+        const training = state.matchTraining;
+        const coaching = () => session.match?.presenter?.setCoaching(!training.coaching);
         return {
             key: 'match:menu',
             title: t('mp.pause.title'),
-            lines: [t('mp.pause.note')],
+            lines: [t(training ? 'mp.training.pauseNote' : 'mp.pause.note')],
             columns: t('ui.vr.controls').split(' · '),
             items: [
                 { label: t('ui.resume'), select: () => session.resume() },
+                ...(training ? [{ label: t('mp.training.coaching'), value: t(training.coaching ? 'ui.on' : 'ui.off'), left: coaching, right: coaching, select: coaching }] : []),
                 { label: t('mp.pause.leave'), select: () => lan.leaveRoom() },
                 exitItem,
             ],
@@ -589,9 +596,15 @@ function result(lan, lanState, state, t, exitItem) {
         lines.push(`${index + 1}. ${player.name} · ${t(`mp.faction.${player.faction}`)} · ${player.score.toLocaleString()}`);
     });
     const online = Boolean(lanState.room) && lanState.status === LAN_STATUS.ONLINE;
+    // A training match has no lobby to go back to: it says what a match online will be like, and offers another.
+    const training = Boolean(state.matchTraining);
     const items = [];
+    if (training) {
+        lines.push(t('mp.training.result.note'));
+        items.push({ label: t('mp.training.result.again'), select: () => lan.restartTraining() });
+    }
     if (online && lan.isHost) items.push({ label: t('mp.result.backToLobby'), select: () => lan.returnToLobby() });
     else if (online) lines.push(t('mp.result.waitingForHost'));
-    items.push({ label: t('mp.result.leave'), select: () => lan.leaveRoom() }, exitItem);
+    items.push({ label: t(training ? 'mp.training.result.leave' : 'mp.result.leave'), select: () => lan.leaveRoom() }, exitItem);
     return { key: `match:result:${title}`, title: t(title), lines, items, tone: won ? 'victory' : 'failure', place: matchMenuPlace(state, true) };
 }

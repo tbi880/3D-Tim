@@ -16,6 +16,7 @@ import { IntroStage } from './introStage.js';
 import { FALL_PHASE, FallClock, blastHulls, dragOf, holeDirection } from './planetFall.js';
 import { STATION_TAG, buildGate, gatePose, stationPose } from './station.js';
 import { SystemFall } from './systemFall.js';
+import { TrainingCoach } from './TrainingCoach.js';
 
 /** The mode's own keys and buttons (bound in input/InputController.js, shown by ui/multiplayer). */
 export const MATCH_ACTION = Object.freeze({
@@ -108,6 +109,8 @@ export class BattleRoyalePresenter {
         this.replayRuns = 0;
         /** When the player's ship was last lost, on the clock the planets' falls are kept by (`fallClock.now`); null before. */
         this.lostAt = null;
+        /** In a training match (config/battleRoyale.js `training`): the teacher that puts its cards up and says what to do next. Else null. */
+        this.coach = null;
     }
 
     sanitizeState(raw) {
@@ -131,6 +134,28 @@ export class BattleRoyalePresenter {
         // The fall of a planet is timed by the host's clock, kept between its words by the clock this device's match runs on.
         if (typeof client.now === 'function') this.fallClock.now = client.now;
         this.stopListening = session.world.events.on(GAME_EVENTS.SHIP_DESTROYED, ({ ship }) => this.onShipDestroyed(ship));
+        // A training match is taught as it is played.
+        const side = client.info?.settings?.training ?? null;
+        this.coach = side ? new TrainingCoach({ presenter: this, client, session }) : null;
+        this.publishTraining();
+    }
+
+    // ---- A training match ----------------------------------------------------------------------
+
+    /**
+     * What the menus know of a training match (the store's `matchTraining`): `{ side, coaching }` -
+     * the side the pilot asked to try, and whether its cards still come up - or null in any other match.
+     */
+    publishTraining() {
+        const { coach, client, session } = this;
+        session?.ui.set({ matchTraining: coach ? { side: client.info.settings.training, coaching: coach.enabled } : null });
+    }
+
+    /** Switches a training match's cards off, or back on (the match's menu). Nothing in any other match. */
+    setCoaching(on) {
+        if (!this.coach) return;
+        this.coach.setEnabled(on);
+        this.publishTraining();
     }
 
     // ---- The introduction and the ending -------------------------------------------------------
@@ -371,6 +396,7 @@ export class BattleRoyalePresenter {
     onEvent(name, data) {
         const { session } = this;
         const here = this.client.state?.you?.planet;
+        this.coach?.noteEvent(name, data);
         switch (name) {
             case BR_EVENT.JUMP_SPOOL:
                 this.warp = { phase: 'spool', elapsed: 0, seconds: Number.isFinite(data?.seconds) ? Math.max(0.1, data.seconds) : 1 };
@@ -836,6 +862,7 @@ export class BattleRoyalePresenter {
         }
         // Once the match is decided the picture is the ending's stage, and stays as it left it.
         if (this.session && !this.decided) {
+            this.coach?.update(dt);
             this.followEvents(dt);
             this.markDock();
             this.followGate();
@@ -936,7 +963,8 @@ export class BattleRoyalePresenter {
             else if (!mine && here.docking) objective = { key: here.docking === state.you.faction ? 'mp.objective.cover' : 'mp.objective.dislodge', params: null };
             else objective = { key: mine ? 'mp.objective.outward' : 'mp.objective.station', params: null };
         }
-        return { escort: null, boss: null, progress: null, objective };
+        // A training match says what to do next, where the match's own line does not already.
+        return { escort: null, boss: null, progress: null, objective: (objective && this.coach?.nextStep()) || objective };
     }
 
     dispose() {
@@ -965,6 +993,8 @@ export class BattleRoyalePresenter {
         this.refitOpen = false;
         if (this.watchView) this.setWatchView(false);
         this.lostAt = null;
+        this.coach = null;
+        this.session?.ui.set({ matchTraining: null });
         this.session?.showOnHud({ matchReplay: null });
     }
 }

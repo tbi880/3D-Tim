@@ -78,6 +78,8 @@ export default function VRCameraRig({ game }) {
     // The screen the menu panel last showed (see the menu's frame callback); null while it is away.
     const menuScreen = useRef(null);
     const menuErrors = useRef(0);
+    // True from a press of A that a tutorial card took as its "next" until A is pressed again: that press does nothing more as it comes up.
+    const confirmSpent = useRef(false);
 
     const menu = useMemo(() => new VRMenu(game), [game]);
     const menuPanel = useMemo(() => createCanvasPanel({ gl, width: MENU_TEXTURE[0], height: MENU_TEXTURE[1], meters: MENU_METERS, renderOrder: 1003 }), [gl]);
@@ -111,22 +113,25 @@ export default function VRCameraRig({ game }) {
                         if (session.phase === PHASE.PLAYING) session.tutorial.noteAction('toggleView');
                         break;
                     case 'confirm':
-                        // A in the campaign: "next" on a tutorial card; on the comms line the first
+                        // A: "next" on a tutorial card that waits for it (the campaign's, or a training
+                        // match's) - and then that press is spent: it does not also open the star map
+                        // or dock as it comes up. Otherwise, in the campaign: on the comms line the first
                         // press shows the whole line, the second moves on (as tapping the flat panel does).
-                        if (inMatch) break;
-                        if (session.tutorial.awaitsNext) session.handleAction(TUTORIAL_ACTION.NEXT);
+                        confirmSpent.current = session.tutorial.awaitsNext;
+                        if (confirmSpent.current) session.handleAction(TUTORIAL_ACTION.NEXT);
+                        else if (inMatch) break;
                         else if (vrComms.typing) vrComms.revealed = true;
                         else session.handleAction('skip');
                         break;
                     case 'confirmTap':
                         // A match has no comms lines: there a press of A opens the star map (or, for a
                         // pilot who is down and watching with the menu put away, brings the menu back)...
-                        if (inMatch) session.handleAction(MATCH_ACTION.MAP);
+                        if (inMatch && !confirmSpent.current) session.handleAction(MATCH_ACTION.MAP);
                         break;
                     case 'confirmHeld':
                         // ...and kept down, clamps on to the station whose dock the ship is in or lets go
                         // of it (shot down: comes back at the first station offered, once the wait is over).
-                        if (inMatch) session.handleAction(MATCH_ACTION.DOCK);
+                        if (inMatch && !confirmSpent.current) session.handleAction(MATCH_ACTION.DOCK);
                         break;
                     case 'targetCrosshair':
                         // Shot down in a match, the lock button steps through the pilots to watch (as T does).

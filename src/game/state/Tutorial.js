@@ -1,5 +1,5 @@
 import {
-    TUTORIAL_ACTION, TUTORIAL_LAST_STEP, TUTORIAL_PLATFORM, TUTORIAL_STEPS, TUTORIAL_TIMING, TUTORIAL_TIPS, tutorialStepApplies, tutorialStepsFor,
+    TUTORIAL_ACTION, TUTORIAL_LAST_STEP, TUTORIAL_PLATFORM, TUTORIAL_STEPS, TUTORIAL_TIMING, doneActions, tutorialCard, tutorialStepApplies, tutorialStepsFor,
 } from '../config/tutorial.js';
 import { getLockCandidates } from '../core/systems/targeting.js';
 import { isTouchDevice } from '../input/device.js';
@@ -36,12 +36,14 @@ const TUTORIAL_SIGNALS = Object.freeze({
  * shown again in the same visit (a pilot shot down in the prologue is not walked through
  * steering a second time).
  *
- * It also puts up the flight tips (`showTip`): single cards of the same kind that come later,
- * whatever the setting says, each once (state/FlightTips.js decides when).
+ * It also puts up single cards (`showTip`), whatever the setting says: the flight tips that
+ * come later in the story, each once (state/FlightTips.js decides when), and the cards of a
+ * training match (modes/battleRoyale/TrainingCoach.js) - the one kind of match that can be
+ * stopped for a card, since nobody else is in it (GameSession `canFreeze`).
  *
  * No React and no DOM here: what is on screen goes out through `session.ui` as
- * `tutorial: { id, kind, state, tip, index, total, platform, needsTarget, ability }` (drawn by
- * ui/TutorialOverlay.jsx on the page and xr/VRHud.jsx in a headset).
+ * `tutorial: { id, kind, state, tip, topic, variant, params, index, total, platform, needsTarget, ability }`
+ * (drawn by ui/TutorialOverlay.jsx on the page and xr/VRHud.jsx in a headset).
  */
 export class Tutorial {
     /** @param {import('./GameSession.js').GameSession} session */
@@ -115,14 +117,20 @@ export class Tutorial {
     }
 
     /**
-     * Puts up a flight tip (config/tutorial.js TUTORIAL_TIPS): one card that stops the game until
-     * the pilot has read it. Not part of a run, and shown whether the tutorial is on or off.
-     * @returns {boolean} false when it cannot be shown now (a step is up, or this is a match)
+     * Puts up a single card (config/tutorial.js `tutorialCard`: a flight tip, or a card of a
+     * training match): it stops the game until the pilot has read it or, for an action card,
+     * done what it asks. Not part of a run, and shown whether the tutorial is on or off.
+     * @param {string} tipId
+     * @param {object} [options]
+     * @param {string | null} [options.variant] which of the card's texts to show (`tutorial.<id>.<variant>.text`), if it has several
+     * @param {Record<string, string | number | { key: string }> | null} [options.params] what its text is filled in with
+     *        (a `{ key }` is itself a text to look up: ui/tutorialText.js `tutorialParams`)
+     * @returns {boolean} false when it cannot be shown now (a step is up, or the game cannot be stopped: a match with other people in it)
      */
-    showTip(tipId) {
-        const def = TUTORIAL_TIPS[tipId];
-        if (!def || this.busy || this.session.match) return false;
-        this.step = { id: tipId, def, tip: true, state: ASK, elapsed: 0, armed: false, travel: 0, last: null, start: null, actions: new Set() };
+    showTip(tipId, { variant = null, params = null } = {}) {
+        const def = tutorialCard(tipId);
+        if (!def || this.busy || !this.session.canFreeze) return false;
+        this.step = { id: tipId, def, tip: true, variant, params, state: ASK, elapsed: 0, armed: false, travel: 0, last: null, start: null, actions: new Set() };
         this.publish();
         return true;
     }
@@ -178,7 +186,7 @@ export class Tutorial {
         const step = this.step;
         if (!step) return false;
         // (A tip does not go by the setting: it comes after the tutorial is done with.)
-        if (step.tip ? Boolean(this.session.match) : !this.enabled) {
+        if (step.tip ? !this.session.canFreeze : !this.enabled) {
             this.cancel();
             return false;
         }
@@ -211,7 +219,7 @@ export class Tutorial {
         const { world } = this.session;
         if (!step.start) step.start = { throttleTarget: controls.throttleTarget ?? null };
         let done = false;
-        if (def.done?.some((action) => step.actions.has(action))) done = true;
+        if (doneActions(def, this.platform).some((action) => step.actions.has(action))) done = true;
         if (def.motion) {
             // The mouse is a stick that is already somewhere: what counts is moving it.
             if (step.last) step.travel += Math.abs(controls.yaw - step.last.yaw) + Math.abs(controls.pitch - step.last.pitch);
@@ -253,8 +261,8 @@ export class Tutorial {
      */
     intercept(action) {
         if (action === TUTORIAL_ACTION.SKIP) {
-            // (A tip has no tutorial to skip: it is simply read.)
-            if (this.step?.tip) this.next();
+            // (A tip has no tutorial to skip: it is simply read - or, one that asks for something, put away undone.)
+            if (this.step?.tip) this.dismiss();
             else if (this.step) this.skip();
             return true;
         }
@@ -271,7 +279,7 @@ export class Tutorial {
         }
         step.actions.add(action);
         // With the game stopped, only what the card asks for (or allows) reaches the ship.
-        return !(step.def.done?.includes(action) || step.def.allow?.includes(action));
+        return !(doneActions(step.def, this.platform).includes(action) || step.def.allow?.includes(action));
     }
 
     /** An action that does not come through `intercept` (the view switch) was performed. */
@@ -284,6 +292,18 @@ export class Tutorial {
         const step = this.step;
         if (step?.state !== ASK || step.def.kind !== 'info' || step.elapsed < TUTORIAL_TIMING.minShowSeconds) return;
         this.complete();
+    }
+
+    /** Puts a single card away without the pilot having done what it asks (its "skip"): the game goes on. */
+    dismiss() {
+        const step = this.step;
+        if (!step?.tip || step.state !== ASK) return;
+        if (step.def.kind === 'info') {
+            this.next();
+            return;
+        }
+        this.step = null;
+        this.publish();
     }
 
     /** Tells the UI what to show. */
@@ -300,8 +320,13 @@ export class Tutorial {
                 id: step.id,
                 kind: step.def.kind,
                 state: step.state,
-                /** True for a flight tip: a card by itself, with no place in the count. */
+                /** True for a single card (a flight tip, a training match's card): by itself, with no place in the count. */
                 tip: Boolean(step.tip),
+                /** What a single card is about (config/tutorial.js CARD_TOPIC), which its heading says; null for a step or a flight tip. */
+                topic: step.def.topic ?? null,
+                /** Which of the card's texts is shown, and what it is filled in with (`showTip`). */
+                variant: step.variant ?? null,
+                params: step.params ?? null,
                 index: steps.indexOf(step.id) + 1,
                 total: steps.length,
                 platform,

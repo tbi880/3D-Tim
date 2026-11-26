@@ -69,6 +69,27 @@ export function dealSides(pilots, seats, rng, seldom) {
     return dealt;
 }
 
+/**
+ * Gives one pilot the side they asked for, after the deal (a training match: the trainee chose
+ * a side to try). They change places with a pilot who was dealt that side - a computer-flown
+ * one if there is any, the first in the order given - so every side keeps the numbers it was
+ * dealt. With nobody on that side, they simply go over to it.
+ * @param {Map<string, string>} dealt pilot id -> faction, as dealSides returns it (changed in place)
+ * @param {{ id: string, bot?: boolean }[]} pilots
+ * @param {string} id the pilot who asked
+ * @param {string} faction the side they asked for
+ * @returns {Map<string, string>} `dealt`
+ */
+export function grantSide(dealt, pilots, id, faction) {
+    const had = dealt.get(id);
+    if (had === undefined || had === faction) return dealt;
+    const others = pilots.filter((pilot) => pilot.id !== id && dealt.get(pilot.id) === faction);
+    const other = others.find((pilot) => pilot.bot) ?? others[0];
+    if (other) dealt.set(other.id, had);
+    dealt.set(id, faction);
+    return dealt;
+}
+
 export const LOYALTY = Object.freeze({
     /** Nothing to answer for. */
     TRUSTED: 'trusted',

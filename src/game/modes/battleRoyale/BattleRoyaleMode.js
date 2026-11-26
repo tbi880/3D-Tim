@@ -12,7 +12,7 @@ import { FEED_TYPE, KILL_CAUSE, describeKill } from '../../net/match/feed.js';
 import { cleanUpgrades } from '../../net/match/matchInfo.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { WORLD_EVENT } from '../../net/protocol.js';
-import { LOYALTY, LoyaltyRecord, dealSides, isPirate } from './allegiance.js';
+import { LOYALTY, LoyaltyRecord, dealSides, grantSide, isPirate } from './allegiance.js';
 import { chooseArrival, scatterAround, threatAt } from './arrival.js';
 import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, DROP_END, JUMP_REFUSAL, RESPAWN_REFUSAL } from './battleRoyaleProtocol.js';
 import { BotPilot, seatBots } from './bots.js';
@@ -143,10 +143,18 @@ export class BattleRoyaleMode {
      * @param {object} info the match as normalizeMatchInfo returns it. `settings.pace` picks its
      *        length; `settings.intro = 'skip'` starts without the introduction (tests, mostly).
      *        (Players skip it together, by asking: `skipIntro`.) `settings.events = 'none'` plays
-     *        it without flares and supply pods.
+     *        it without flares and supply pods. `settings.training` (a side: PLAYER_FACTIONS)
+     *        makes it a training match (BATTLE_ROYALE.training): its one person is on that side,
+     *        and the fleets and the computer-flown players are gentler.
      */
     constructor(info) {
         this.info = info;
+        /** A training match: the side its trainee asked for (PLAYER_FACTIONS). Null in every other match. */
+        this.training = PLAYER_FACTIONS.includes(info.settings.training) ? info.settings.training : null;
+        /** The damage profile of every place (config/gameConfig.js DIFFICULTY `versus`): the match's own until `setup` knows of a trainee. */
+        this.difficulty = BATTLE_ROYALE.difficulty;
+        /** How the computer-flown players fly (BATTLE_ROYALE.bots): gentler in a training match. */
+        this.botTuning = this.training ? Object.freeze({ ...BATTLE_ROYALE.bots, ...BATTLE_ROYALE.training.bots }) : BATTLE_ROYALE.bots;
         this.pace = BATTLE_ROYALE.paces[info.settings.pace] ?? BATTLE_ROYALE.paces[BATTLE_ROYALE.defaultPace];
         /** Seconds of introduction left; nobody is in the system until it reaches zero. */
         this.introLeft = info.settings.intro === 'skip' ? 0 : BATTLE_ROYALE.intro.seconds;
@@ -200,15 +208,35 @@ export class BattleRoyaleMode {
         buildGate(zone.world, zone.sectorId, BATTLE_ROYALE.station, BATTLE_ROYALE.gate, (rock) => zone.clearRock(rock));
     }
 
+    /**
+     * A training match's damage profile: both fleets as gentle as BATTLE_ROYALE.training says,
+     * and the trainees - every person in it - with a share of their own of whatever hits them.
+     */
+    trainingDifficulty(server) {
+        const { fleet, damageTaken } = BATTLE_ROYALE.training;
+        const base = BATTLE_ROYALE.difficulty;
+        const trainees = [...server.pilots.values()].filter((pilot) => !pilot.bot);
+        return Object.freeze({
+            ...base,
+            id: 'training',
+            damageTaken: base.damageTaken * fleet.damageTaken,
+            enemyToughness: base.enemyToughness * fleet.enemyToughness,
+            enemyFireRate: base.enemyFireRate * fleet.enemyFireRate,
+            enemyBeamDamage: base.enemyBeamDamage * fleet.enemyBeamDamage,
+            pilots: Object.freeze(Object.fromEntries(trainees.map((pilot) => [pilot.id, Object.freeze({ damageTaken })]))),
+        });
+    }
+
     setup(server) {
         this.server = server;
         const { map, rng } = this;
+        if (this.training) this.difficulty = this.trainingDifficulty(server);
         this.clock = new CollapseClock({ planets: map.count, rng, timing: BATTLE_ROYALE.collapse, timeScale: this.pace.timeScale });
 
         const garrisons = planGarrisons(map.planets, NPC_FACTIONS, rng);
         map.planets.forEach((planet, orbit) => {
             const zone = server.addZone(planet.id, planet.sectorId, {
-                seed: Math.floor(rng() * 0xffffffff), difficulty: BATTLE_ROYALE.difficulty, friendlyFire: BATTLE_ROYALE.friendlyFire,
+                seed: Math.floor(rng() * 0xffffffff), difficulty: this.difficulty, friendlyFire: BATTLE_ROYALE.friendlyFire,
             });
             const station = buildStation(zone, BATTLE_ROYALE.station);
             if (planet.gate) this.raiseGate(zone);
@@ -227,13 +255,16 @@ export class BattleRoyaleMode {
         // A match short of players is made up with computer-flown ones. They are dealt in with
         // everybody else - and are the pirates, four matches in five (PEOPLE_AS_PIRATES).
         seatBots(server, this.info.settings, rng);
-        const sides = dealSides([...server.pilots.values()], SIDE_SEATS, rng, PEOPLE_AS_PIRATES);
+        const pilots = [...server.pilots.values()];
+        const sides = dealSides(pilots, SIDE_SEATS, rng, PEOPLE_AS_PIRATES);
+        // A training match: its people fly for the side they asked to try.
+        if (this.training) for (const pilot of pilots.filter((each) => !each.bot)) grantSide(sides, pilots, pilot.id, this.training);
         const startOf = new Map();
         for (const pilot of server.pilots.values()) {
             const faction = sides.get(pilot.id);
             const contestant = new Contestant(pilot, faction);
             this.contestants.set(pilot.id, contestant);
-            if (pilot.bot) this.bots.push(new BotPilot(this, contestant, rng));
+            if (pilot.bot) this.bots.push(new BotPilot(this, contestant, rng, this.botTuning));
             this.sidesAtStart.add(faction);
             // A side starts together, the pirates like the rest.
             if (!startOf.has(faction)) startOf.set(faction, this.pickStart(faction, garrisons, new Set(startOf.values())));
@@ -335,6 +366,7 @@ export class BattleRoyaleMode {
      */
     restoreState(server, checkpoint) {
         this.server = server;
+        if (this.training) this.difficulty = this.trainingDifficulty(server);
         const data = checkpoint.mode ?? {};
         const { map, rng } = this;
         const { time } = server;
@@ -357,7 +389,7 @@ export class BattleRoyaleMode {
         const savedPlaces = new Map((Array.isArray(data.places) ? data.places : []).map((place) => [place?.id, place]));
         map.planets.forEach((planet, orbit) => {
             const zone = server.restoreZone(planet.id, planet.sectorId, {
-                seed: Math.floor(rng() * 0xffffffff), difficulty: BATTLE_ROYALE.difficulty, friendlyFire: BATTLE_ROYALE.friendlyFire,
+                seed: Math.floor(rng() * 0xffffffff), difficulty: this.difficulty, friendlyFire: BATTLE_ROYALE.friendlyFire,
             }, checkpoint.zones?.[planet.id]);
             // A checkpoint without the station (it never should be) gets a new one: the planet cannot be taken without it.
             // But a swallowed planet's station broke up, and stays gone.
@@ -421,7 +453,7 @@ export class BattleRoyaleMode {
                 this.armEmergencyShield(contestant);
             }
             this.contestants.set(pilot.id, contestant);
-            if (pilot.bot) this.bots.push(new BotPilot(this, contestant, rng));
+            if (pilot.bot) this.bots.push(new BotPilot(this, contestant, rng, this.botTuning));
         }
         // The reinforcements are found again by the tags on their ships; the councils plan afresh.
         this.squads = restoreSquads(this, data.squads);

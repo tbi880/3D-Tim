@@ -868,6 +868,72 @@ export const BATTLE_ROYALE = Object.freeze({
     }),
 
     /**
+     * A training match: a pilot's first match, played alone on their own device with every
+     * other seat flown by the computer (net/match/SoloSeat.js hosts it; state/MatchCoach.js
+     * teaches it as it goes). The rules are a match's own. What differs: the pilot is on the
+     * side they asked for (`settings.training` is that side), and everybody else is gentler.
+     *   fleet        both fleets, as shares of the ordinary match's numbers (`difficulty`, below):
+     *                what they do to a pilot's ship, how much they soak up, how often their guns
+     *                fire, what their beams do
+     *   damageTaken  what reaches the trainee's own ship of any damage at all, on top of that:
+     *                the fleets', and the computer-flown players' of the other sides
+     *   bots         the computer-flown players of all three sides (in place of the same entries
+     *                of `bots`, above): slower to make up their minds, shorter on the trigger,
+     *                fewer torpedoes, and not looking as far for a fight
+     */
+    training: Object.freeze({
+        fleet: Object.freeze({ damageTaken: 0.6, enemyToughness: 0.6, enemyFireRate: 0.75, enemyBeamDamage: 0.75 }),
+        damageTaken: 0.6,
+        bots: Object.freeze({
+            thinkInterval: 0.9,
+            burst: Object.freeze([1.3, 2.3]),
+            torpedoPause: Object.freeze([6, 10]),
+            engageRange: 2600,
+        }),
+        /**
+         * How it is taught (modes/battleRoyale/TrainingCoach.js): by cards that stop the game at
+         * the moment each is of use (config/tutorial.js TRAINING_CARDS), every one once in a match,
+         * and never one hard on the heels of another:
+         *   gap           seconds of play between one card being put away and the next coming up
+         *   urgentGap     the same before a card that will not keep: the planet about to fall
+         *                 in, the hull going, reinforcements to call
+         *   promptGap     and before one that answers what the pilot has just done: in the dock's
+         *                 mouth, a station taken, shot down
+         *   settle        seconds a ship has been at a place (or a pilot down) before a card about that
+         *   fleeAhead     a planet due to start falling in within this many seconds: time to go
+         *   dangerShield, dangerHull   the shield down to this share and the hull under that one:
+         *                 the pilot is told how to get away
+         *   hostileFew    a place counts as defended with this many hostile ships at it
+         *   pressedShield  outnumbered there, and the shield under this share: time to call for help
+         *   alarmSeconds  seconds an alarm from a station of the side's stays worth a card
+         *   dockWatch     a hostile ship within this many metres of a dock's mouth is one to deal
+         *                 with before docking (what the line under the objective then says)
+         */
+        coach: Object.freeze({
+            gap: 25,
+            urgentGap: 6,
+            promptGap: 3,
+            settle: 2,
+            fleeAhead: 40,
+            dangerShield: 0.05,
+            dangerHull: 0.7,
+            hostileFew: 3,
+            pressedShield: 0.6,
+            alarmSeconds: 15,
+            dockWatch: 2400,
+        }),
+        /**
+         * The pieces of equipment a pilot of each side does well to take first (modes/battleRoyale/equipment.js):
+         * the stores mark them and say why (`mp.training.gear.<side>`) in a training match and before one.
+         */
+        gear: Object.freeze({
+            [FACTION.DAWN]: Object.freeze(['emergencyShield', 'memoryMetal']),
+            [FACTION.UMBRA]: Object.freeze(['memoryMetal', 'overdrive']),
+            [FACTION.PIRATE]: Object.freeze(['beacon', 'overdrive']),
+        }),
+    }),
+
+    /**
      * Match lengths a host can choose. `timeScale` multiplies every waiting time above (the
      * collapse schedule and the jump cooldown); "quick" is for a short game or a test.
      */

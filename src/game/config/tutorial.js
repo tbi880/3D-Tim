@@ -154,6 +154,80 @@ export const PURSUIT_TIP = Object.freeze({
     reach: 1.5,
 });
 
+/** What a single card is about, which its heading says: something to do with the controls, or a way to win. */
+export const CARD_TOPIC = Object.freeze({ OPERATION: 'operation', STRATEGY: 'strategy' });
+
+/**
+ * The cards of a training match - a pilot's first multiplayer match, played alone
+ * (config/battleRoyale.js `training`; modes/battleRoyale/TrainingCoach.js decides when each
+ * comes up, and how seldom). Single cards like the flight tips, shown through the same
+ * `Tutorial.showTip`, with a step's fields (`kind`, `done`, `signal`, `target`) and:
+ *   topic    CARD_TOPIC. An `operation` card teaches a control at the moment it is first of
+ *            use, and (kind 'action') waits until the pilot has used it; a `strategy` card says
+ *            what to do to win, for the side the pilot flies for, and waits for "Got it".
+ *   doneOn   by platform: the one-shot actions that complete the card there, in place of
+ *            `done` (in a headset the refit window and the call for reinforcements are rows
+ *            of the menu A opens, so there the card is done once that menu is open)
+ * Texts are `tutorial.<id>.title`, `.text` and `.keys` with the usual `.touch` / `.vr` twins;
+ * a card shown in a `variant` (the pilot's side, say) reads `tutorial.<id>.<variant>.text`
+ * first (ui/tutorialText.js `cardText`).
+ */
+export const TRAINING_CARDS = Object.freeze({
+    /** Arrived: which side the pilot is on, what that side is good at, how it wins. */
+    mpBrief: { kind: 'info', topic: CARD_TOPIC.STRATEGY },
+    /** In the mouth of a station's dock: clamp on. */
+    mpDock: {
+        kind: 'action', topic: CARD_TOPIC.OPERATION, done: ['match:dock'],
+        target: { [DESKTOP]: '.eod-match-dock', [TOUCH]: '.eod-match-dock' },
+    },
+    /** A station taken: what it paid, and where the refit points are spent. */
+    mpReward: {
+        kind: 'action', topic: CARD_TOPIC.OPERATION, done: ['match:refit'], doneOn: { [VR]: ['match:map'] },
+        target: { [DESKTOP]: '.eod-match-buttons', [TOUCH]: '.eod-match-buttons' },
+    },
+    /** The drive is charged and the station here is the side's: the star map, and the way out. */
+    mpJump: {
+        kind: 'action', topic: CARD_TOPIC.OPERATION, done: ['match:map'],
+        target: { [DESKTOP]: '.eod-match-row--jump', [TOUCH]: '.eod-match-buttons' },
+    },
+    /** The planet is about to fall in, or falling: out, now. */
+    mpFlee: {
+        kind: 'action', topic: CARD_TOPIC.OPERATION, done: ['match:map'],
+        target: { [DESKTOP]: '.eod-match-row--planet', [TOUCH]: '.eod-match-buttons' },
+    },
+    /** The shield is gone and the hull is going: afterburner, defence power, the ability (and what the emergency shield does by itself). */
+    mpDanger: {
+        kind: 'action', topic: CARD_TOPIC.OPERATION, signal: 'boost', done: ['ability', 'power:defense', 'power:cycle'],
+        target: { [DESKTOP]: '.eod-status', [TOUCH]: '.eod-ship-compact' },
+    },
+    /** Outnumbered and under fire, with a call for reinforcements to spend. */
+    mpSummon: {
+        kind: 'action', topic: CARD_TOPIC.OPERATION, done: ['match:summon'], doneOn: { [VR]: ['match:map'] },
+        target: { [DESKTOP]: '.eod-match-buttons', [TOUCH]: '.eod-match-buttons' },
+    },
+    /** Shot down: how a pilot comes back, and what keeps a side in the match. */
+    mpRespawn: {
+        kind: 'info', topic: CARD_TOPIC.OPERATION,
+        target: { [DESKTOP]: '.eod-match-respawn', [TOUCH]: '.eod-match-respawn' },
+    },
+    /** A planet with another side's garrison at its station: how to take it, or whether to. */
+    mpContest: { kind: 'info', topic: CARD_TOPIC.STRATEGY },
+    /** Another side is docked at a station the pilot's side holds. */
+    mpDefend: { kind: 'info', topic: CARD_TOPIC.STRATEGY },
+    /** The last stand has begun: how the match is won from here. */
+    mpFinal: { kind: 'info', topic: CARD_TOPIC.STRATEGY },
+});
+
+/** A single card by its id: a flight tip, or a card of a training match. Null for anything else. */
+export function tutorialCard(cardId) {
+    return TUTORIAL_TIPS[cardId] ?? TRAINING_CARDS[cardId] ?? null;
+}
+
+/** The one-shot actions that complete an action step or card on the controls in use (`doneOn`, else `done`). */
+export function doneActions(def, platform) {
+    return def.doneOn?.[platform] ?? def.done ?? [];
+}
+
 /**
  * @param {string} stepId
  * @param {string} platform TUTORIAL_PLATFORM
