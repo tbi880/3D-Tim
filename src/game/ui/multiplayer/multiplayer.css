@@ -508,3 +508,77 @@
 /* The buttons that start the match stay in sight under the stores' cards, which are taller than most windows. */
 .eod-training > .eod-lan-actions { position: sticky; bottom: -16px; z-index: 1; box-sizing: border-box; width: 100%; justify-content: center; padding: 8px 0 12px; background: linear-gradient(to bottom, rgba(3, 9, 18, 0), rgba(3, 9, 18, 0.94) 30%); }
 .eod-training > .eod-lan-actions .eod-button { background: rgb(6, 16, 28); }
+
+/* ---- Who is flying: the account (ui/multiplayer/AccountGate.jsx) and its record (CareerPage.jsx) ---- */
+.eod-account-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; box-sizing: border-box; width: 100%; padding: 8px 12px; text-align: left; background: var(--eod-panel); border: 1px solid var(--eod-border); pointer-events: auto; }
+.eod-account-bar--signed { border-color: var(--eod-cyan); }
+.eod-account-who { display: flex; flex: 1 1 100%; flex-direction: column; gap: 2px; min-width: 0; }
+.eod-account-who strong { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eod-account-who small { font-size: 10px; letter-spacing: 0.06em; color: rgba(225, 240, 255, 0.6); }
+.eod-account-link { flex: 1 1 0; padding: 6px 12px; white-space: nowrap; font: inherit; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--eod-cyan); background: rgba(4, 12, 22, 0.6); border: 1px solid var(--eod-border); cursor: pointer; }
+.eod-account-link:hover, .eod-account-link:focus-visible { border-color: var(--eod-cyan); outline: none; }
+.eod-account-form { width: min(520px, 94vw); }
+.eod-account-fields { display: grid; grid-template-columns: 1fr; gap: 8px; width: 100%; }
+.eod-account-form .eod-lan-actions, .eod-career .eod-lan-actions { width: 100%; }
+.eod-account-captcha { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 68px; }
+.eod-account-warning { color: var(--eod-amber) !important; }
+.eod-account-note { margin: 0; padding: 6px 14px; font-size: 12px; color: var(--eod-green); border: 1px solid var(--eod-green); background: rgba(0, 30, 14, 0.55); }
+
+.eod-career-tabs { display: flex; gap: 8px; width: 100%; }
+.eod-career-tabs > .eod-button { flex: 1 1 0; justify-content: center; text-align: center; }
+.eod-career-overview { display: flex; flex-direction: column; gap: 10px; width: 100%; }
+.eod-career-level, .eod-career-rank { display: flex; flex-direction: column; gap: 5px; padding: 10px 14px; text-align: left; background: var(--eod-panel); border: 1px solid var(--eod-border); }
+.eod-career-level strong, .eod-career-rank strong { font-size: 20px; letter-spacing: 0.06em; }
+.eod-career-level small, .eod-career-rank small, .eod-career-rank span { font-size: 10px; letter-spacing: 0.08em; color: rgba(225, 240, 255, 0.6); }
+.eod-career-bar { height: 6px; background: rgba(110, 205, 255, 0.16); }
+.eod-career-bar span { display: block; height: 100%; background: var(--eod-cyan); }
+.eod-career-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; }
+.eod-career-stat { display: flex; flex-direction: column; gap: 3px; padding: 8px 12px; text-align: left; background: var(--eod-panel); border: 1px solid var(--eod-border); }
+.eod-career-stat span { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(225, 240, 255, 0.6); }
+.eod-career-stat strong { font-size: 16px; }
+.eod-career-stat small { font-size: 10px; color: rgba(225, 240, 255, 0.5); }
+.eod-career-matches { display: flex; flex-direction: column; gap: 4px; width: 100%; margin: 0; padding: 0; list-style: none; }
+.eod-career-match { border-left: 3px solid rgba(225, 240, 255, 0.3); }
+.eod-career-match--win { border-left-color: var(--eod-green); }
+.eod-career-match--loss { border-left-color: var(--eod-red); }
+.eod-career-match-line { display: grid; grid-template-columns: 0.9fr 1.3fr 1fr 0.8fr 0.9fr; align-items: center; gap: 10px; box-sizing: border-box; width: 100%; padding: 7px 12px; font: inherit; font-size: 12px; color: inherit; text-align: left; background: var(--eod-panel); border: 1px solid var(--eod-border); border-left: none; cursor: pointer; }
+.eod-career-match-line:hover, .eod-career-match-line:focus-visible { border-color: var(--eod-cyan); outline: none; }
+.eod-career-match-line > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.eod-career-match-line small { font-size: 10px; color: rgba(225, 240, 255, 0.55); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.eod-career-match--win .eod-career-match-line > strong { color: var(--eod-green); }
+.eod-career-match--loss .eod-career-match-line > strong { color: var(--eod-red); }
+.eod-career-match-gain { text-align: right; }
+.eod-career-pilots, .eod-career-board { width: 100%; }
+.eod-career-pilots td, .eod-career-pilots th { padding-top: 4px; padding-bottom: 4px; }
+.eod-tier--iron { color: #9aa3ad; } .eod-tier--bronze { color: #c98b5b; } .eod-tier--silver { color: #c9d6e2; } .eod-tier--gold { color: #ffcf5a; }
+.eod-tier--platinum { color: #5fe0c8; } .eod-tier--emerald { color: #4fe07f; } .eod-tier--diamond { color: #8fb6ff; }
+.eod-tier--master { color: #d58cff; } .eod-tier--grandmaster { color: #ff7a7a; } .eod-tier--challenger { color: #ffe9a6; }
+.eod-career-rank[class*="eod-tier--"] strong { color: inherit; }
+.eod-career-rank[class*="eod-tier--"] { border-color: currentColor; }
+.eod-career-rank[class*="eod-tier--"] small, .eod-career-rank[class*="eod-tier--"] span { color: rgba(225, 240, 255, 0.6); }
+
+/* What the match did for the pilot's record, on the results screen. */
+.eod-result-record { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.eod-result-record-line { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.05em; }
+.eod-result-record-line--good { color: var(--eod-green); }
+.eod-result-record-line--bad { color: var(--eod-red); }
+.eod-result-record-line--note { font-size: 11px; font-weight: 400; color: rgba(225, 240, 255, 0.65); }
+
+/* Short screens (a phone lying down): the account strip spans the two columns of the multiplayer menu, a match's line folds in two. */
+@media (max-height: 520px) {
+    /* (The heading names a row of the hangar's grid; here it is simply the first, with the strip under it.) */
+    .eod-menu--modes .eod-hangar-title { grid-row: 1; }
+    .eod-menu--modes .eod-account-bar { grid-row: 2; grid-column: 1 / -1; flex-wrap: nowrap; padding: 5px 10px; }
+    .eod-menu--modes .eod-account-who { flex: 1 1 160px; }
+    .eod-menu--modes .eod-account-link { flex: 0 0 auto; }
+    .eod-account-fields { grid-template-columns: 1fr 1fr; }
+    /* (Clear of the site's own buttons at the screen's two edges.) */
+    .eod-career, .eod-account-form { gap: 8px; width: min(760px, calc(100vw - 96px)); }
+    .eod-account-form .eod-lan-actions > .eod-button { flex: 1 1 0; padding: 8px 10px; }
+    .eod-account-captcha { min-height: 0; }
+    .eod-career-match-line { grid-template-columns: 0.9fr 1.3fr 1fr 0.8fr 0.9fr; padding: 5px 10px; }
+}
+@media (max-width: 620px) {
+    .eod-career-match-line { grid-template-columns: 1fr 1fr 1fr; }
+    .eod-career-match-line > span:nth-of-type(2) { display: none; }
+}

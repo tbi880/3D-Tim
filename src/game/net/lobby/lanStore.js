@@ -4,11 +4,12 @@ import { signalRConnectionURL, stageOfENV } from '../../../Settings';
 import { useAuthStore } from '../../../hooks/useAuthStore';
 import { STORAGE_KEYS } from '../../config/gameConfig.js';
 import { isTouchDevice } from '../../input/device.js';
+import { careerChanged } from '../account/accountStore.js';
 import { PeerLink } from '../transport/PeerLink.js';
 import { VoiceRadio } from '../voice/VoiceRadio.js';
 import { describeDevice } from './deviceInfo.js';
 import { measureStepCost } from './hostFitness.js';
-import { LanMultiplayer, initialLanState } from './LanMultiplayer.js';
+import { LAN_STATUS, LanMultiplayer, initialLanState } from './LanMultiplayer.js';
 import { LobbyClient } from './LobbyClient.js';
 import { MatchTicketStore } from './matchTicket.js';
 
@@ -70,6 +71,9 @@ const loadoutStore = {
     },
 };
 
+/** Stops following the site's sign-in for the multiplayer built before (the page was mounted again). */
+let stopFollowingAccount = null;
+
 /** `window.sessionStorage` or `window.localStorage`, or null where the browser will not let the page have it. */
 function browserStorage(name) {
     try {
@@ -109,5 +113,13 @@ export function createLanMultiplayer(session) {
     });
     // Players talk over the links the devices already have: the session's voice gets this device's microphone and loudspeaker.
     session.voice.setRadio(new VoiceRadio({ links: () => lan.links }));
+    // The lobby server has settled a match for this player's account: its level, rank and history have changed.
+    lan.onSettled = (settlement) => { if (settlement.mine) careerChanged(); };
+    // Signed in or out while connected to the lobby: the connection is made again as who the player is now
+    // (`reopen` leaves a room alone: there the player is who they came in as until they leave it).
+    stopFollowingAccount?.();
+    stopFollowingAccount = useAuthStore.subscribe((state, before) => {
+        if (state.token !== before.token && useLanStore.getState().status === LAN_STATUS.ONLINE) lan.reopen();
+    });
     return lan;
 }

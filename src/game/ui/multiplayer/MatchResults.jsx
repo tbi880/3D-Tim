@@ -2,6 +2,7 @@ import { rankPlayers } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { useLanStore } from '../../net/lobby/lanStore.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
+import { settlementLines } from '../careerText.js';
 
 /**
  * The end of a match: who won, the players in order (the winning side first, by score),
@@ -14,6 +15,24 @@ function outcome(match) {
     if (!match.winner) return { title: 'mp.result.draw', text: 'mp.result.noWinner', tone: 'failure' };
     const won = match.you?.faction === match.winner;
     return { title: won ? 'mp.result.victory' : 'mp.result.defeat', text: 'mp.result.winner', tone: won ? 'victory' : 'failure' };
+}
+
+/**
+ * What the match did for the pilot's record, once the lobby server has settled it (the store's
+ * `settlement`): experience, level, rank - or, for a guest, that nothing was kept. Who the
+ * pilot is here is who the lobby server took them for when they connected.
+ */
+function RecordLines({ matchId }) {
+    const me = useLanStore((state) => state.me);
+    const settlement = useLanStore((state) => state.settlement);
+    const t = useT();
+    if (!me) return null;
+    const lines = settlementLines(t, settlement?.matchId === matchId ? settlement : null, !me.isGuest);
+    return (
+        <div className="eod-result-record">
+            {lines.map(({ text, tone }) => <p key={text} className={`eod-result-record-line eod-result-record-line--${tone}`}>{text}</p>)}
+        </div>
+    );
 }
 
 /**
@@ -51,6 +70,7 @@ export default function MatchResults({ lan }) {
                     </tbody>
                 </table>
             )}
+            {!training && match.phase === MATCH_PHASE.OVER && <RecordLines matchId={match.matchId} />}
             {training && <p className="eod-screen-footnote eod-training-note">{t('mp.training.result.note')}</p>}
             <div className="eod-menu">
                 {training && (

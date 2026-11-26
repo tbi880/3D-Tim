@@ -107,6 +107,10 @@ export default defineConfig(({ command, mode }) => {
       // dev server and cannot reach "localhost:5133" themselves, so the hub goes through here.
       proxy: {
         '/connect/echoes-lan': { target: 'http://localhost:5133', ws: true, changeOrigin: true },
+        // ...and so do the game's sign-in and a pilot's career (src/game/net/account/accountStore.js).
+        // (Patterns, not prefixes: the game's own page is /echoes_of_dawn.)
+        '^/auth/': { target: 'http://localhost:5133', changeOrigin: true },
+        '^/echoes/': { target: 'http://localhost:5133', changeOrigin: true },
       },
     },
 

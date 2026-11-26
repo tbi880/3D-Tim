@@ -148,6 +148,18 @@ export const useAuthStore = create((set, get) => ({
         }
     },
 
+    /**
+     * Signs the page in with a token got elsewhere (Echoes of Dawn has a sign-in form of its own:
+     * src/game/net/account/accountStore.js): kept like one from `login`, so the whole site is signed in.
+     */
+    adoptToken: async (token) => {
+        const payload = parseJwt(token);
+        const expSec = payload && payload.exp ? payload.exp : Math.floor(Date.now() / 1000) + 7 * 24 * 3600;
+        localStorage.setItem(LS_TOKEN_KEY, token);
+        localStorage.setItem(LS_TOKEN_EXP_KEY, expSec.toString());
+        await get().initFromStorage();
+    },
+
     logout: () => {
         set({ token: null, tokenExp: null, profile: null });
         delete axiosInstance.defaults.headers.common['Authorization'];

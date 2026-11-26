@@ -14,6 +14,7 @@ import { PHASE } from '../state/GameSession.js';
 import { TUTORIAL_STATE } from '../state/Tutorial.js';
 import { feedText } from '../ui/feedText.js';
 import { isStoryShown, matchMenuPlace } from './menuPlacement.js';
+import { recordLine } from './VRAccountMenu.js';
 import { exitVR } from './vrState.js';
 import { drawStarMap, fallFrame, respawnMarks } from './vrStarMap.js';
 
@@ -591,6 +592,9 @@ function result(lan, lanState, state, t, exitItem) {
     const won = Boolean(match.winner) && match.you?.faction === match.winner;
     const title = disconnected ? 'mp.result.disconnected' : !match.winner ? 'mp.result.draw' : won ? 'mp.result.victory' : 'mp.result.defeat';
     const lines = [disconnected ? t('mp.result.disconnectedText') : match.winner ? t('mp.result.winner', { faction: t(`mp.faction.${match.winner}`) }) : t('mp.result.noWinner')];
+    // What the match did for the pilot's record (experience, rank), or that a guest's match is not kept.
+    const record = !state.matchTraining && match.phase === MATCH_PHASE.OVER ? recordLine(t, lanState, match.matchId) : null;
+    if (record) lines.push(record);
     const players = match.players?.length ? rankPlayers(match) : [];
     players.slice(0, MAX_PLAYERS).forEach((player, index) => {
         lines.push(`${index + 1}. ${player.name} · ${t(`mp.faction.${player.faction}`)} · ${player.score.toLocaleString()}`);

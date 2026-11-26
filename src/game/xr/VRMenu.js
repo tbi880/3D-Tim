@@ -10,6 +10,8 @@ import { loadSave } from '../state/saveGame.js';
 import { roundRect, wrapText } from './canvasPanel.js';
 import { LOBBY_SCOPE, ROOM_STATE } from '../net/lobby/LanMultiplayer.js';
 import { useLanStore } from '../net/lobby/lanStore.js';
+import { chooseGuest, isSignedIn, loadLeaderboard, loadMatches, refreshCareer, useAccountStore } from '../net/account/accountStore.js';
+import { CAREER_PAGES, accountQuestion, accountRow, careerMenu } from './VRAccountMenu.js';
 import { buildMatchMenu, isMatchMenuOpen } from './VRMatchMenu.js';
 import { MENU_PLACE } from './menuPlacement.js';
 import { drawShipSheet, shipSheetKey } from './VRShipSheet.js';
@@ -47,6 +49,10 @@ export class VRMenu {
         this.lobbyOpen = false;
         /** Title screen: a training match is being set up (xr/VRTrainingMenu.js): { side } - the side chosen so far, or null. Null while none is. */
         this.training = null;
+        /** Title screen: the pilot's record is open (xr/VRAccountMenu.js): { page } - the page shown (CAREER_PAGES). Null while it is not. */
+        this.career = null;
+        /** True once the signed-in pilot's career has been asked for on opening the multiplayer screen (once a visit to it). */
+        this.careerAsked = false;
         /** Title screen: the game being started while its ship model loads ({ classId, start }). */
         this.launch = null;
         /** Title screen: the ship page is open ({ before }: the ship the player had on opening it, which Back gives them again). */
@@ -255,6 +261,32 @@ export class VRMenu {
                 this.training = null;
             },
         };
+        // Who is flying: an account, whose matches are kept, or a guest. One who is not signed in is asked first (once a visit).
+        const { guest, career, matches, leaderboard, error } = useAccountStore.getState();
+        const signedIn = isSignedIn();
+        const account = {
+            signedIn, career, matches, leaderboard, error,
+            page: this.career?.page ?? CAREER_PAGES[0],
+            setPage: (page) => { this.career = { page }; },
+            playAsGuest: () => chooseGuest(),
+            back: () => this.closeMultiplayer(),
+            openCareer: () => {
+                this.career = { page: signedIn ? CAREER_PAGES[0] : 'leaderboard' };
+                // The whole record is read on opening it: its pages are turned without waiting.
+                if (signedIn) {
+                    refreshCareer();
+                    loadMatches();
+                }
+                loadLeaderboard();
+            },
+            closeCareer: () => this.closeCareer(),
+        };
+        if (!signedIn && !guest) return accountQuestion(t, account, exitItem);
+        if (signedIn && !career && !this.careerAsked) {
+            this.careerAsked = true;
+            refreshCareer();
+        }
+        if (this.career) return careerMenu(t, account, exitItem);
         if (this.training) return trainingMenu(this.game, state, t, training, exitItem);
         if (!state.settings.multiplayerSeen) return trainingQuestion(t, training, exitItem);
         return {
@@ -265,6 +297,7 @@ export class VRMenu {
                 { label: t('mp.global.open'), sub: t('mp.global.openHint'), select: openLobby(LOBBY_SCOPE.GLOBAL) },
                 { label: t('mp.lan.open'), sub: t('mp.lan.openHint'), select: openLobby(LOBBY_SCOPE.LAN) },
                 trainingRow(t, training),
+                accountRow(t, account),
                 { label: t('ui.back'), select: () => this.closeMultiplayer() },
                 exitItem,
             ],
@@ -275,7 +308,15 @@ export class VRMenu {
     closeMultiplayer() {
         this.multiplayerOpen = false;
         this.training = null;
+        this.career = null;
+        this.careerAsked = false;
         this.focusId = 'multiplayer';
+    }
+
+    /** Out of the pilot's record: back to the multiplayer screen, on the row that leads to it. */
+    closeCareer() {
+        this.career = null;
+        this.focusId = 'career';
     }
 
     /** Out of setting up a training match: back to the multiplayer screen, on the row that leads to one. */
@@ -428,7 +469,8 @@ export class VRMenu {
                 if (this.game.session.phase === PHASE.PAUSED) this.game.session.resume();
                 else if (this.launch) this.launch = null;
                 else if (menu.key === 'ship') this.closeShipPage(false);
-                else if (menu.key === 'multiplayer' || menu.key === 'training:ask') this.closeMultiplayer();
+                else if (menu.key === 'multiplayer' || menu.key === 'training:ask' || menu.key === 'account:ask') this.closeMultiplayer();
+                else if (menu.key.startsWith('career:')) this.closeCareer();
                 // Setting up a training match: back from the ship and equipment to the choice of a side, and from that to the multiplayer screen.
                 else if (menu.key === 'training:setup') this.training = { side: null };
                 else if (menu.key === 'training:side') this.closeTraining();

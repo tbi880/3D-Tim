@@ -1,6 +1,9 @@
 import { useState, useRef, useEffect } from 'react';
 
-export function useTurnstile(sitekey = '0x4AAAAAAB-aBBE_EPA75daZ') {
+/** The site's Turnstile widget key (public: it goes to every visitor; the secret is the backend's). */
+export const TURNSTILE_SITEKEY = '0x4AAAAAAB-aBBE_EPA75daZ';
+
+export function useTurnstile(sitekey = TURNSTILE_SITEKEY) {
     const [token, setToken] = useState(null);
     const widgetIdRef = useRef(null);
     const containerRef = useRef(null);

@@ -15,6 +15,9 @@ import { VR_DIAGNOSTICS, enterVR, useVRActive, useVRSupported } from '../xr/vrSt
 import { MATCH_PANEL } from '../modes/battleRoyale/BattleRoyalePresenter.js';
 import { LOBBY_SCOPE } from '../net/lobby/LanMultiplayer.js';
 import { useLanStore } from '../net/lobby/lanStore.js';
+import { useAccountStore, useSignedIn } from '../net/account/accountStore.js';
+import AccountGate, { AccountBar, AccountForm } from './multiplayer/AccountGate.jsx';
+import CareerPage from './multiplayer/CareerPage.jsx';
 import EquipmentPanel from './multiplayer/EquipmentPanel.jsx';
 import LanLobby from './multiplayer/LanLobby.jsx';
 import MatchCinematic from './multiplayer/MatchCinematic.jsx';
@@ -266,8 +269,12 @@ function TitleScreen({ session, lan, onStart }) {
     const lobbyScope = useLanStore((state) => state.scope);
     const pilotName = useLanStore((state) => state.pilotName);
     const multiplayerSeen = useGameStore((state) => state.settings.multiplayerSeen);
+    const signedIn = useSignedIn();
+    const playsAsGuest = useAccountStore((state) => state.guest);
     const t = useT();
     const [chosenView, setView] = useState('main');
+    /** While the sign-in form is open: the view its Back returns to (the question on the way in, or the multiplayer menu). */
+    const [signInFrom, setSignInFrom] = useState('multiplayer');
     /** A training match being set up: the side chosen for it so far, or null while that is being chosen. */
     const [trainingSide, setTrainingSide] = useState(null);
     // Back from a match the player is still in its room: that is where the title screen opens,
@@ -295,7 +302,13 @@ function TitleScreen({ session, lan, onStart }) {
     const launch = () => beginLoading(session.settings.playerShip, () => session.newGame(), 'hangar');
     const continueGame = () => beginLoading(savedShipClass(session.settings.playerShip), () => session.continueGame(), 'main');
     // A pilot who has never been in multiplayer is first asked whether to start with a training match.
-    const openMultiplayer = () => setView(multiplayerSeen ? 'multiplayer' : 'firstTime');
+    const enterMultiplayer = () => setView(multiplayerSeen ? 'multiplayer' : 'firstTime');
+    // Before that, one who is not signed in is asked who they fly as: an account, whose matches are kept, or a guest (once a visit).
+    const openMultiplayer = () => (signedIn || playsAsGuest ? enterMultiplayer() : setView('account'));
+    const openSignIn = (from) => {
+        setSignInFrom(from);
+        setView('signIn');
+    };
     const openTraining = () => {
         setTrainingSide(null);
         setView('training');
@@ -312,7 +325,7 @@ function TitleScreen({ session, lan, onStart }) {
     };
 
     return (
-        <div className={`eod-screen eod-screen--title ${view === 'hangar' || view === 'loading' || view === 'lan' || view === 'global' || view === 'training' ? 'eod-screen--hangar' : ''} ${view === 'multiplayer' || view === 'firstTime' ? 'eod-screen--modes' : ''}`}>
+        <div className={`eod-screen eod-screen--title ${view === 'hangar' || view === 'loading' || view === 'lan' || view === 'global' || view === 'training' || view === 'signIn' || view === 'career' ? 'eod-screen--hangar' : ''} ${view === 'multiplayer' || view === 'firstTime' || view === 'account' ? 'eod-screen--modes' : ''}`}>
             <div className="eod-title-block">
                 <p className="eod-title-kicker">{t('ui.subtitle')}</p>
                 <h1 className="eod-title">{t('ui.title')}</h1>
@@ -361,6 +374,11 @@ function TitleScreen({ session, lan, onStart }) {
                     <SettingsRows session={session} />
                 </div>
             )}
+            {view === 'account' && <AccountGate onSignIn={() => openSignIn('account')} onGuest={enterMultiplayer} onBack={() => setView('main')} />}
+            {view === 'signIn' && (
+                <AccountForm onDone={signInFrom === 'account' ? enterMultiplayer : () => setView('multiplayer')} onBack={() => setView(signInFrom)} />
+            )}
+            {view === 'career' && <CareerPage onBack={() => setView('multiplayer')} onSignIn={() => openSignIn('multiplayer')} />}
             {view === 'firstTime' && (
                 <TrainingQuestion
                     onYes={openTraining}
@@ -377,6 +395,7 @@ function TitleScreen({ session, lan, onStart }) {
             {view === 'multiplayer' && (
                 <div className="eod-menu eod-menu--modes">
                     <h2 className="eod-hangar-title">{t('mp.open')}</h2>
+                    <AccountBar onCareer={() => setView('career')} onSignIn={() => openSignIn('multiplayer')} />
                     <button type="button" className="eod-button" onClick={() => setView('global')}>
                         {t('mp.global.open')}
                         <small>{t('mp.global.openHint')}</small>

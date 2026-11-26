@@ -228,6 +228,49 @@ that cannot reach each other directly sends it through the TURN relay like the r
 link. Two devices with no link at all (the mesh is not always whole) do not hear each other,
 though what they write still arrives.
 
+## Accounts and the record
+
+A pilot is an account or a guest. The account is the site's own (the ship casino's: the
+backend's `Users`, `hooks/useAuthStore.jsx`); the game has a sign-in form of its own for it
+(`ui/multiplayer/AccountGate.jsx`, asked on the way in to multiplayer; in a headset
+`xr/VRAccountMenu.js`, which sends whoever wants to sign in back to the page - there is no
+keyboard there). The lobby connection carries the account's token, so the lobby server knows
+whose device is whose. A guest plays the same matches and nothing is kept.
+
+For an account every match goes on record: level and experience, a rank by season (tiers and
+divisions over a hidden rating), and the match itself with everybody who flew in it. The lobby
+server keeps all of it (the backend's `Services/Echoes`); the game reads it back
+(`account/accountApi.js`, `account/accountStore.js`) for the pilot's record page
+(`ui/multiplayer/CareerPage.jsx`) and the results screen.
+
+**How a match gets there.** The server did not see the match - it ran on a player's device -
+so it is told, and by more than one mouth:
+
+* the moment the match is decided the host takes its **record** (`BattleRoyaleMode.matchRecord`):
+  the winner, and every pilot's part - ships and pilots shot down, assists, deaths, score,
+  and for those who left whether their side was still in it. It is taken once, so nothing that
+  happens while the ending plays changes it, and it travels in the match state, so every
+  device is told the same;
+* **every device** reports it to the lobby server (`LanMultiplayer.reportResult`, the hub's
+  `ReportMatchResult`). The server waits a few seconds for all of them and settles the match
+  on what more than half of them say, with what it knows itself: who was in the room when the
+  match started (and so whose account is whose), what kind of room, and how long it took by
+  its own clock;
+* the server answers the room with what each account gained (`MatchSettled`; the store's
+  `settlement`), which the results screen shows.
+
+A match moves the **ladder** only out of a public room (quick match) with at least two people
+in it and two reports that agree; anything else - a LAN room, a private room, a pilot alone
+with the computer - gives experience and goes in the history. Experience comes mostly from the
+minutes the server counted, so a result somebody made up is worth little. Reports that do not
+agree leave the match "disputed": play time and nothing else. Leaving while one's side is
+still in the match is a loss with no experience. What this cannot see is a host that plays a
+false match and tells every device the same lie (see "Cheating"): for that an admin can make a
+match void, which takes back what it gave (`POST /echoes/admin/matches/{id}/void`).
+
+The rules and their numbers are the backend's: `Domain/Echoes/EchoesProgression.cs` (levels)
+and `EchoesLadder.cs` (rating, tiers, seasons), with the reasons written there.
+
 ## Cheating
 
 A client can only send **controls and requests**. It never reports a position, damage, a
