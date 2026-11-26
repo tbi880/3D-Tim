@@ -324,7 +324,7 @@ export class MatchServer {
                 return;
             }
             case MSG.REQUEST:
-                if (pilot.joined) this.mode.onRequest(pilot, message.k, message.d ?? {});
+                if (pilot.joined) this.ask(pilot, message.k, message.d ?? {});
                 return;
             case MSG.CHAT:
                 if (pilot.joined) this.say(pilot, message);
@@ -343,6 +343,21 @@ export class MatchServer {
                 this.onTakeover?.(pilot.id, message.n, message.h);
                 return;
             default:
+        }
+    }
+
+    /**
+     * Passes a player's request on to the game mode, which checks every field of it. Should the
+     * rules ever throw on what a device sent, that is the device's strike and not the end of the
+     * match: nothing a client says may take the host down.
+     */
+    ask(pilot, name, data) {
+        try {
+            this.mode.onRequest(pilot, name, data);
+        } catch (error) {
+            console.warn(`[Echoes of Dawn] The rules could not take the request "${name}":`, error);
+            pilot.guard?.strike();
+            this.dropIfBanned(pilot);
         }
     }
 
@@ -480,10 +495,19 @@ export class MatchServer {
      * The devices that could take the match over, best first. A good next host is linked to
      * all the others with short round trips and simulates fast (what each device reports with
      * MSG.LINKS); devices that have reported nothing keep the order the lobby server gave them.
+     *
+     * A link is measured at both its ends, and where the two disagree the longer round trip
+     * counts: a device does not move itself up the line by reporting itself nearer the others
+     * than they find it. (The lobby server ranks the same way when it chooses the first host.)
      */
     rankSuccessors() {
         const candidates = [...this.pilots.values()].filter((pilot) => !pilot.bot && !pilot.gone && pilot.id !== this.hostPlayerId && pilot.link?.isOpen);
-        const rtt = (from, to) => from.fitness?.rtt[to.id] ?? to.fitness?.rtt[from.id] ?? null;
+        const measured = (from, to) => (Object.hasOwn(from.fitness?.rtt ?? {}, to.id) ? from.fitness.rtt[to.id] : null);
+        const rtt = (from, to) => {
+            const mine = measured(from, to);
+            const theirs = measured(to, from);
+            return mine !== null && theirs !== null ? Math.max(mine, theirs) : mine ?? theirs;
+        };
         const scored = candidates.map((pilot) => {
             const others = candidates.filter((other) => other !== pilot).map((other) => rtt(pilot, other));
             const average = others.length === 0 ? 0 : others.reduce((sum, ms) => sum + (ms ?? NET.unlinkedRtt), 0) / others.length;

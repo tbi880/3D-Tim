@@ -121,6 +121,12 @@ export const NET = Object.freeze({
     stepCostWeight: 40,
     /** ...and a device with no measured link to another counts as this round trip to it. */
     unlinkedRtt: 2000,
+    /**
+     * No device steps the benchmark (lobby/hostFitness.js) faster than this, in milliseconds - a good
+     * computer takes about a tenth of one: a report below it counts as this, so a device that claims to
+     * be impossibly fast gains nothing by it. (The lobby server's LanInputSanitizer.MinStepCostMs.)
+     */
+    minStepCost: 0.05,
 
     // ---- Across the internet the lobby server is the referee (net/README.md "The server as referee") ----
     /**

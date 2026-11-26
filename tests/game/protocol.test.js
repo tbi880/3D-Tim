@@ -55,6 +55,8 @@ test('a report of fitness to host is a step cost and round trips, each within bo
     assert.deepEqual(parse({ t: 'links', c: 0.4, r: { p2: 31, p3: 120.5 } }), { t: MSG.LINKS, stepCost: 0.4, rtt: { p2: 31, p3: 120.5 } });
     assert.deepEqual(parse({ t: 'links', c: 1e9, r: { p2: 1e9 } }), { t: MSG.LINKS, stepCost: 1000, rtt: { p2: 10000 } }, 'absurd numbers are capped');
     assert.deepEqual(parse({ t: 'links', c: 0, r: {} }).rtt, {});
+    assert.equal(parse({ t: 'links', c: 0, r: {} }).stepCost, NET.minStepCost, 'no device is faster than the fastest: claiming so gains nothing');
+    assert.equal(parse({ t: 'links', c: 1e-9, r: {} }).stepCost, NET.minStepCost);
     for (const bad of [
         { t: 'links' }, { t: 'links', c: -1, r: {} }, { t: 'links', c: '1', r: {} }, { t: 'links', c: 1 }, { t: 'links', c: 1, r: [] },
         { t: 'links', c: 1, r: { p2: -4 } }, { t: 'links', c: 1, r: { p2: 'near' } }, { t: 'links', c: 1, r: { ['x'.repeat(65)]: 1 } },

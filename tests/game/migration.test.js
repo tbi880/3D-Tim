@@ -346,6 +346,21 @@ test('the next host is the device nearest the others, a fast one before a slow o
     assert.deepEqual(fast.server.rankSuccessors(), ['bo', 'cy', 'ann']);
 });
 
+test('a device does not move itself up the line by reporting itself nearer, or faster, than it is', () => {
+    // Bo is far from both of the others, as they measure it - and reports a millisecond to each, and no step cost at all.
+    const { server } = linkedServer(['host', 'ann', 'bo', 'cy'], {
+        ann: { c: 0.2, r: { bo: 300, cy: 30 } },
+        bo: { c: 0, r: { ann: 1, cy: 1 } },
+        cy: { c: 0.3, r: { ann: 30, bo: 320 } },
+    });
+    assert.deepEqual(server.rankSuccessors(), ['ann', 'cy', 'bo'], 'a link is as long as the longer of its two measurements');
+    assert.equal(server.pilots.get('bo').fitness.stepCost, NET.minStepCost);
+
+    // Names of things every object has are no player's: a report keyed by them measures nothing.
+    const odd = linkedServer(['host', 'ann', 'bo'], { ann: { c: 0.2, r: { constructor: 1, toString: 1, __proto__: 1 } }, bo: { c: 0.2, r: {} } });
+    assert.deepEqual(odd.server.rankSuccessors(), ['ann', 'bo']);
+});
+
 test('a device that is not linked to everybody, has left, or is a bot is not put first', () => {
     const { server } = linkedServer(['host', 'ann', 'bo', 'cy'], {
         ann: { c: 0.1, r: { bo: 10 } },

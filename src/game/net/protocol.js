@@ -80,7 +80,7 @@ function parseLinks(message) {
         if (playerId.length > 64 || !isFiniteNumber(ms) || ms < 0) throw new PacketError('a link is not a round trip');
         rtt[playerId] = Math.min(ms, MAX_RTT);
     }
-    return { t: MSG.LINKS, stepCost: Math.min(message.c, MAX_STEP_COST), rtt };
+    return { t: MSG.LINKS, stepCost: Math.min(Math.max(message.c, NET.minStepCost), MAX_STEP_COST), rtt };
 }
 
 /** Entries of a batch: `[kind, ...fields]`. Field lists are in match/replication.js. */

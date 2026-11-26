@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { BATTLE_ROYALE, STAR_SYSTEM } from '../../src/game/config/battleRoyale.js';
+import { FACTION } from '../../src/game/config/gameConfig.js';
+import { RATING_ORDER } from '../../src/game/config/playerShips.js';
 import { destroyShip } from '../../src/game/core/systems/damage.js';
+import { BR_REQUEST } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
+import { EQUIPMENT_ORDER } from '../../src/game/modes/battleRoyale/equipment.js';
+import { gameModeOf } from '../../src/game/modes/index.js';
 import { createControls, encodeInput } from '../../src/game/net/codec/inputPacket.js';
 import { NET } from '../../src/game/net/netConfig.js';
 import { MSG } from '../../src/game/net/protocol.js';
@@ -204,4 +210,144 @@ test('a corrupt snapshot or batch from the host cannot crash a client', () => {
     assert.equal(ann.world.ships.length, shipsBefore, 'nothing was added or removed');
     assert.equal(ann.session.phase, 'playing', 'and the client did not leave the match or change screens');
     assert.equal(ann.ui.match.phase, MATCH_PHASE.PLAYING);
+});
+
+// ---- Requests to the game mode's rules ----------------------------------------------------------
+
+/**
+ * A battle royale in which "mal" is a bare link, written to by the test. "ally" flies on mal's side, at the same
+ * planet; "vic" on the other, at the next one. Neither of them does anything.
+ */
+function royaleWithRawClient() {
+    let time = 0;
+    const info = normalizeMatchInfo(matchStart(['mal', 'vic', 'ally']));
+    const mode = gameModeOf(info).createRules(info);
+    const server = new MatchServer({ info, mode, now: () => time });
+    const [serverEnd, mallory] = createMemoryLinkPair({ clock: () => time });
+    server.attachLink('mal', serverEnd);
+    server.start();
+    const planets = STAR_SYSTEM.planets.map((planet) => planet.id);
+    for (const [name, faction, planet] of [['mal', FACTION.DAWN, planets[1]], ['ally', FACTION.DAWN, planets[1]], ['vic', FACTION.UMBRA, planets[2]]]) {
+        const contestant = mode.contestants.get(name);
+        contestant.pilot.zone.world.removeShip(contestant.pilot.ship);
+        contestant.faction = faction;
+        mode.launch(contestant, mode.places.get(planet), { warpIn: false }).throttle = 0;
+    }
+    mode.sidesAtStart = new Set([FACTION.DAWN, FACTION.UMBRA]);
+    say(mallory, { t: MSG.HELLO, v: NET.protocolVersion, m: info.matchId });
+    const step = () => {
+        time += 1 / 30;
+        serverEnd.deliver();
+        server.update(1 / 30);
+        mallory.deliver();
+    };
+    return { info, mode, server, mallory, step };
+}
+
+test('whatever a device asks of the battle royale\'s rules, in whatever shape, it takes nothing it has not earned and breaks nothing', (t) => {
+    const { mode, server, mallory, step } = royaleWithRawClient();
+    const warned = t.mock.method(console, 'warn', () => {});
+    const planets = STAR_SYSTEM.planets.map((planet) => planet.id);
+    const mal = mode.contestants.get('mal');
+    const vic = mode.contestants.get('vic');
+    for (let warm = 0; warm < 30; warm++) step();
+    assert.equal(server.pilots.get('mal').joined, true);
+
+    // What a request may name, and what it may not: ids that exist, ids of other people's things, names every object
+    // has, and values of every other type JSON can carry.
+    const words = [...planets, ...EQUIPMENT_ORDER, ...RATING_ORDER, 'vic', 'mal', 'ally', '', '__proto__', 'constructor', 'toString', 'hasOwnProperty', 'x'.repeat(80)];
+    const values = [...words, null, true, false, 0, 1, -1, 99, 1e308, 0.5, [], [planets[1]], ['vic'], {}, { id: 'vic' }, { to: planets[1] },
+        Object.fromEntries(RATING_ORDER.map((rating) => [rating, 99])), { [RATING_ORDER[0]]: -5 }, { __proto__: null, constructor: 9 }];
+    const fields = ['to', 'at', 'id', 'item', 'added', 'points', 'pilot', 'faction', 'kills', 'score'];
+    const names = [...Object.values(BR_REQUEST), 'grant', 'win', 'kill', 'capture', 'setFaction', 'giveUp'];
+    let seed = 20261127;
+    const pick = (list) => {
+        seed = (seed * 1664525 + 1013904223) >>> 0;
+        return list[seed % list.length];
+    };
+
+    const levels = (upgrades) => Object.values(upgrades).reduce((sum, value) => sum + value, 0);
+    const held = (who) => who.inventory.picks + levels(who.inventory.describe()) + levels(who.inventory.describeSpent());
+    const record = (who) => JSON.stringify({
+        faction: who.faction, points: who.points, summons: who.summons, kills: who.kills, score: who.score, deaths: who.deaths,
+        picks: who.inventory.picks, equipment: who.inventory.describe(), upgrades: who.pilot.upgrades, dock: who.dock, jump: who.jump, alive: who.alive,
+    });
+    const owners = () => JSON.stringify([...mode.places.values()].map((place) => place.owner));
+    const shipsOf = (id) => [...server.zones.values()].flatMap((zone) => zone.world.ships).filter((ship) => ship.alive && ship.pilotId === id);
+    const before = { vic: record(vic), ally: record(mode.contestants.get('ally')), owners: owners(), faction: mal.faction, held: held(mal) };
+    assert.equal(before.held, BATTLE_ROYALE.equipment.startingPicks);
+    let downAt = null;
+
+    const check = (asked) => {
+        const said = JSON.stringify(asked);
+        assert.equal(warned.mock.callCount(), 0, `the rules threw on ${said}`);
+        assert.equal(mal.points + levels(server.pilots.get('mal').upgrades), 0, `refit points out of nowhere after ${said}`);
+        assert.ok(held(mal) <= before.held, `equipment out of nowhere after ${said}`);
+        assert.deepEqual([mal.summons, mal.kills, mal.score, mal.deaths, mal.faction], [0, 0, 0, 0, before.faction], `a score, a call or a side changed after ${said}`);
+        assert.equal(record(vic), before.vic, `another player's record changed after ${said}`);
+        assert.equal(owners(), before.owners, `a station changed hands after ${said}`);
+        assert.ok(shipsOf('mal').length <= 1, `two ships for one pilot after ${said}`);
+        assert.equal(shipsOf('vic').length, 1);
+        assert.equal(record(mode.contestants.get('ally')), before.ally, `a comrade's record changed after ${said}`);
+        assert.equal(mode.result, null, `the match was decided after ${said}`);
+        assert.ok(mal.watching === null || mal.watching === 'ally', `watching somebody they may not after ${said}`);
+        if (mal.jump) assert.ok(mode.map.areNeighbours(mode.placeOf(mal).planet.id, mal.jump.to), `a jump further than the drive goes after ${said}`);
+        // Back in a ship before the wait was over, or anywhere but a station their side holds? Neither.
+        if (downAt !== null && mal.alive) assert.fail(`back from being shot down after ${said}: their side holds no station`);
+    };
+
+    const fuzz = (rounds) => {
+        for (let round = 0; round < rounds; round++) {
+            const data = {};
+            for (let count = pick([0, 1, 1, 2, 3]); count > 0; count--) data[pick(fields)] = pick(values);
+            const asked = { t: MSG.REQUEST, k: pick(names), d: data };
+            // (The skip of the introduction and the dock are real things a pilot may do; the rest of what is asked must come to nothing.)
+            mallory.sendMessage(JSON.stringify(asked));
+            step();
+            check(asked);
+        }
+    };
+
+    fuzz(900);
+    // Shot down: now the same from a pilot with no ship - coming back, watching, and everything else again.
+    destroyShip(server.pilots.get('mal').zone.world, server.pilots.get('mal').ship, null);
+    downAt = server.time;
+    step();
+    assert.equal(mal.alive, false);
+    assert.equal(mal.deaths, 1);
+    mal.deaths = 0;
+    fuzz(900);
+    // What a pilot who is down may ask for, they get: to watch their comrade fly - and nobody else.
+    say(mallory, { t: MSG.REQUEST, k: BR_REQUEST.WATCH, d: { id: 'ally' } });
+    step();
+    assert.equal(mal.watching, 'ally');
+    say(mallory, { t: MSG.REQUEST, k: BR_REQUEST.WATCH, d: { id: 'vic' } });
+    step();
+    assert.notEqual(mal.watching, 'vic');
+    assert.equal(server.pilots.get('mal').gone, false, 'well-formed requests, however senseless, are refused one by one: nobody is dropped for asking');
+});
+
+test('rules that throw on what a device sent cost that device a strike, not everybody the match', (t) => {
+    const warned = t.mock.method(console, 'warn', () => {});
+    const rules = arenaRules();
+    rules.onRequest = (pilot, name) => { if (name === 'boom') throw new TypeError('the rules had not thought of this'); };
+    const match = createTestMatch(['host', 'mallory', 'bo'], { rules });
+    match.run(0.5);
+    const [mallory, bo] = match.clients;
+
+    say(mallory.link, { t: MSG.REQUEST, k: 'boom' });
+    match.run(0.5);
+    assert.equal(warned.mock.callCount(), 1);
+    assert.equal(match.server.pilots.get('mallory').guard.strikes, 1);
+    assert.equal(bo.session.world.player?.alive, true, 'the match goes on');
+    assert.equal(mallory.session.world.player?.alive, true, 'for the sender too, this once');
+
+    // Keeping at it is no way to take the host down either: the device is dropped like any that sends rubbish.
+    for (let second = 0; second < 6; second++) {
+        for (let count = 0; count < 10; count++) say(mallory.link, { t: MSG.REQUEST, k: 'boom' });
+        match.run(1);
+    }
+    assert.equal(match.server.pilots.get('mallory').gone, true);
+    assert.equal(match.server.pilots.get('bo').gone, false);
+    assert.equal(bo.session.world.player?.alive, true);
 });

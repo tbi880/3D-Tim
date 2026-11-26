@@ -231,7 +231,8 @@ export class FakeLobbyServer {
                 const now = server.now();
                 let changed = false;
                 if (me.playerId !== rule.hostPlayerId || term !== rule.term) {
-                    if (term <= rule.term || server.hostAlive(room, now)) return server.ruling(room, false);
+                    // (Only the device next in line is taken at its word that it took the match over.)
+                    if (term <= rule.term || server.hostAlive(room, now) || server.nextHost(room)?.playerId !== me.playerId) return server.ruling(room, false);
                     Object.assign(rule, { hostPlayerId: me.playerId, term, reports: new Map() });
                     changed = true;
                 }
@@ -262,10 +263,7 @@ export class FakeLobbyServer {
                 const reports = [...rule.reports.values()].filter((at) => now - at <= 10000).length;
                 const others = room.players.filter((entry) => entry.connected && entry.playerId !== rule.hostPlayerId).length;
                 if (server.hostAlive(room, now) && !(reports >= 2 && reports * 2 > others)) return server.ruling(room, true);
-                const next = [...rule.succession, ...room.players.map((entry) => entry.playerId)]
-                    .filter((id) => id !== rule.hostPlayerId)
-                    .map((id) => room.players.find((entry) => entry.playerId === id))
-                    .find((entry) => entry?.connected);
+                const next = server.nextHost(room);
                 if (!next) return server.ruling(room, true);
                 Object.assign(rule, { hostPlayerId: next.playerId, term: rule.term + 1, reports: new Map(), freshUntil: now + 8000 });
                 server.announceHost(room);
@@ -278,6 +276,15 @@ export class FakeLobbyServer {
     hostAlive(room, now) {
         const { hosting } = room;
         return now <= hosting.freshUntil && room.players.some((entry) => entry.playerId === hosting.hostPlayerId && entry.connected);
+    }
+
+    /** The first player in the host's line, after the host, who is still connected (the backend's LanMatchReferee.NextHost). */
+    nextHost(room) {
+        const rule = room.hosting;
+        return [...rule.succession, ...room.players.map((entry) => entry.playerId)]
+            .filter((id) => id !== rule.hostPlayerId)
+            .map((id) => room.players.find((entry) => entry.playerId === id))
+            .find((entry) => entry?.connected) ?? null;
     }
 
     ruling(room, withSnapshot) {
@@ -348,10 +355,15 @@ export class FakeLobbyServer {
     /**
      * Player ids, the best host first, as the backend's LanRoomManager.RankHosts orders them:
      * linked to everybody first, then the lower "average round trip + 40 x step cost", then
-     * joining order (which, with nothing reported, leaves the owner first).
+     * joining order (which, with nothing reported, leaves the owner first). Where the two ends
+     * of a link report different round trips, the longer counts.
      */
     rankHosts(room) {
-        const rtt = (from, to) => from.fitness?.rttMs?.[to.playerId] ?? to.fitness?.rttMs?.[from.playerId] ?? null;
+        const rtt = (from, to) => {
+            const mine = from.fitness?.rttMs?.[to.playerId] ?? null;
+            const theirs = to.fitness?.rttMs?.[from.playerId] ?? null;
+            return mine !== null && theirs !== null ? Math.max(mine, theirs) : mine ?? theirs;
+        };
         return room.players.map((player, index) => {
             const others = room.players.filter((other) => other !== player).map((other) => rtt(player, other));
             const average = others.length === 0 ? 0 : others.reduce((sum, ms) => sum + (ms ?? 2000), 0) / others.length;

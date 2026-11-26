@@ -244,9 +244,15 @@ kill or a score, so there is nothing of that kind to forge:
 * what a client receives is checked too (`sanitize...`), so a broken host cannot crash it.
 
 What this does **not** cover: the host. The simulation runs on the host's own device, so a
-host who modifies their game can cheat, as in any LAN game - and a device can make itself
-host by reporting itself faster and nearer than it is. Closing that needs the server to run
-somewhere neutral - `MatchServer` has no browser in it for exactly that reason.
+host who modifies their game can cheat, as in any LAN game. Closing that needs the server to
+run somewhere neutral - `MatchServer` has no browser in it for exactly that reason.
+
+What is done is to keep a player from *making* their device the host. A link's round trip is
+measured at both ends, and where the two disagree the longer one counts (the lobby server's
+`RankHosts`, `MatchServer.rankSuccessors`); a device that claims to simulate faster than any
+device does is taken to be as fast as the fastest, no faster; and only the device next in
+line is believed when it says it took a quiet host's match over - anybody else can only
+report the host lost, and the next in line is given the match from the host's own snapshot.
 
 ## The host
 
