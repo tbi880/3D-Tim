@@ -740,7 +740,7 @@ html.eod-in-game .site-settings-toggle { display: none; }
     color: #e6f3ff; border-color: var(--eod-power-tone); background: rgba(6, 16, 28, 0.7);
     animation: eod-power-note 0.25s ease-out;
     /* A little short of the dock's width: a long toast in the right-hand corner comes up to the dock's edge on a narrow phone. */
-    max-width: calc(100% - 12px); box-sizing: border-box;
+    margin: 0 6px;
 }
 .eod-hud--touch .eod-alert--power strong { font-family: 'Orbitron', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; font-size: 11px; letter-spacing: 0.04em; color: var(--eod-power-tone); white-space: nowrap; }
 .eod-hud--touch .eod-alert--power-attack { --eod-power-tone: #ff9068; background: rgba(44, 14, 4, 0.7); }
