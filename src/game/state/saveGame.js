@@ -1,4 +1,5 @@
 import { DEFAULT_DIFFICULTY, DIFFICULTY, STORAGE_KEYS } from '../config/gameConfig.js';
+import { DEFAULT_GAME_MODE, knownGameMode } from '../config/gameModes.js';
 import { LOCALES, detectLocale } from '../i18n/index.js';
 import { DEFAULT_PLAYER_SHIP, isPlayerShip } from '../config/playerShips.js';
 import { DEFAULT_GRAPHICS, GRAPHICS } from '../config/graphics.js';
@@ -105,6 +106,10 @@ export function defaultSettings() {
         tipsSeen: [],
         /** Multiplayer: false until the pilot has said this is not their first time there, or has started a training match (ui/multiplayer/TrainingSetup.jsx asks). */
         multiplayerSeen: false,
+        /** Multiplayer: the mode the pilot last chose to play (config/gameModes.js): what a quick match, a new room and a training match are. */
+        multiplayerMode: DEFAULT_GAME_MODE,
+        /** Multiplayer: false until the pilot has said they know conquest, or has started a training match in it (asked when they first choose it). */
+        conquestSeen: false,
     };
 }
 
@@ -121,6 +126,8 @@ export function loadSettings() {
     settings.tutorial = Boolean(settings.tutorial);
     settings.tipsSeen = Array.isArray(settings.tipsSeen) ? settings.tipsSeen.filter((tipId) => typeof tipId === 'string') : [];
     settings.multiplayerSeen = Boolean(settings.multiplayerSeen);
+    settings.multiplayerMode = knownGameMode(settings.multiplayerMode);
+    settings.conquestSeen = Boolean(settings.conquestSeen);
     // Left in the settings saved by builds that still had the auto-fire assist.
     delete settings.autoFire;
     return settings;

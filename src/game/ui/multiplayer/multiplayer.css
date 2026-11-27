@@ -84,6 +84,16 @@
 .eod-gear-picks { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(225, 240, 255, 0.55); }
 .eod-gear-picks--some { color: var(--eod-amber); }
 
+/* ---- The choice of a mode (ModeChoice.jsx): on the multiplayer menu, in the lobby, in a room, before a training match. */
+.eod-mode-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+.eod-mode-label { grid-column: 1 / -1; font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase; text-align: left; color: rgba(160, 215, 255, 0.75); }
+.eod-mode-choice .eod-mode { width: 100%; min-width: 0; margin: 0; opacity: 0.72; }
+.eod-mode-choice .eod-mode small { text-transform: none; letter-spacing: 0.02em; }
+.eod-mode-choice .eod-mode--chosen { opacity: 1; color: var(--eod-amber); border-color: var(--eod-amber); box-shadow: 0 0 14px rgba(255, 182, 72, 0.3) inset; }
+.eod-mode-choice .eod-mode:disabled { cursor: default; }
+.eod-mode-choice--compact .eod-mode { padding-top: 7px; padding-bottom: 7px; font-size: 12px; }
+.eod-mode-rules { margin: 0; font-size: 12px; line-height: 1.6; text-align: left; color: rgba(225, 240, 255, 0.8); }
+
 /* ---- Match HUD --------------------------------------------------------------------------- */
 /* Placed by GameHud.jsx: the status in the top-left dock (a phone: a strip in the top-centre one, its buttons between the thumbs), the dock prompt over the comms line, the choice of where to come back in the top-centre dock (a phone: between the thumbs). */
 .eod-match-status { display: flex; flex-direction: column; gap: 5px; padding: 8px 12px; pointer-events: auto; }
@@ -91,6 +101,16 @@
 .eod-match-row strong { font-size: 13px; }
 .eod-match-row small { margin-left: auto; font-size: 10px; color: rgba(225, 240, 255, 0.6); }
 .eod-match-ready { color: var(--eod-green); }
+/* Conquest: the clock and how many planets each side holds, at the head of the top-centre dock. */
+/* (A panel is a column of rows - hud.css `.eod-panel` - and this one is a single row: said with both classes, so that it holds whichever sheet comes last.) */
+.eod-panel.eod-conquest-score { flex-direction: row; align-items: center; justify-content: center; gap: 14px; padding: 5px 16px; }
+.eod-conquest-clock { min-width: 4.2ch; font-size: 22px; font-weight: 700; letter-spacing: 0.08em; font-variant-numeric: tabular-nums; text-align: center; color: #fff; }
+.eod-conquest-clock--closing { color: var(--eod-amber); animation: eod-blink 1s steps(2) infinite; }
+.eod-conquest-side { display: flex; align-items: baseline; gap: 6px; padding: 2px 8px; border: 1px solid transparent; opacity: 0.8; }
+.eod-conquest-side small { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
+.eod-conquest-side b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.eod-conquest-side--mine { border-color: currentColor; }
+.eod-conquest-side--leading { opacity: 1; text-shadow: 0 0 10px currentColor; }
 /* Watching a comrade fly: whom (the status panel's first row; GameHud's ship panels: WatchTag), their refits. */
 .eod-match-row--watched strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .eod-match-watched-ship { font-size: 11px; color: rgba(225, 240, 255, 0.75); white-space: nowrap; }
@@ -253,6 +273,22 @@
 /* ---- Result ------------------------------------------------------------------------------ */
 .eod-result--victory .eod-screen-heading { color: var(--eod-green); }
 .eod-result--failure .eod-screen-heading { color: var(--eod-red); }
+.eod-result--draw .eod-screen-heading { color: var(--eod-amber); }
+/* Conquest: the planets each side held at the end, the winner's lit. */
+.eod-result-count { display: flex; justify-content: center; gap: 12px; margin: 0 0 12px; }
+.eod-result-count span { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 96px; padding: 8px 12px; background: var(--eod-panel); border: 1px solid var(--eod-border); opacity: 0.75; }
+.eod-result-count small { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+.eod-result-count b { font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
+.eod-result-count .eod-result-count--winner { border-color: currentColor; opacity: 1; box-shadow: 0 0 14px -4px currentColor; }
+/* A phone held sideways: the count as one low row and less air between the lines, so that the result, the table and the buttons are all in sight (and the heading is never pushed off the top). */
+@media (max-height: 520px) {
+    .eod-screen.eod-result { justify-content: safe center; gap: 8px; padding: 8px 12px; }
+    .eod-result .eod-screen-heading { font-size: 24px; }
+    .eod-result-count { gap: 8px; margin: 0; }
+    .eod-result-count span { flex-direction: row; align-items: baseline; gap: 6px; min-width: 0; padding: 3px 10px; }
+    .eod-result-count b { font-size: 18px; }
+    .eod-result-table td { padding: 4px 10px; }
+}
 .eod-result-table { width: min(620px, 94vw); border-collapse: collapse; font-size: 12px; }
 .eod-result-table th { padding: 4px 10px; font-size: 10px; font-weight: 600; letter-spacing: 0.16em; text-transform: uppercase; color: rgba(225, 240, 255, 0.55); text-align: left; }
 .eod-result-table td { padding: 7px 10px; text-align: left; background: var(--eod-panel); border-top: 1px solid var(--eod-border); }
@@ -264,6 +300,11 @@
 /* The match's part of the touch HUD (GameHud.jsx TouchHud): side, planet and jump drive as one
    short strip at the top centre; the four buttons in a row between the thumbs, under the comms
    line; the dock prompt, side by side with its button, over the comms line. */
+.eod-hud--touch .eod-panel.eod-conquest-score { gap: 6px; padding: 2px 8px; }
+.eod-hud--touch .eod-conquest-clock { font-size: 14px; }
+.eod-hud--touch .eod-conquest-side { gap: 3px; padding: 0 4px; }
+.eod-hud--touch .eod-conquest-side small { font-size: 8px; letter-spacing: 0.04em; }
+.eod-hud--touch .eod-conquest-side b { font-size: 13px; }
 .eod-hud--touch .eod-match-status--strip { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 2px 10px; width: 100%; padding: 4px 8px; }
 .eod-hud--touch .eod-match-status--strip .eod-match-row { gap: 4px; font-size: 9px; }
 .eod-hud--touch .eod-match-status--strip .eod-match-row strong { font-size: 10px; }
@@ -504,6 +545,15 @@
     .eod-training-side strong { font-size: 13px; }
     .eod-training-side p { font-size: 11px; line-height: 1.4; }
     .eod-training-advice { padding: 5px 10px; font-size: 11px; line-height: 1.4; }
+    /* The mode to play: its two buttons side by side right across the menu, small; and no long rules where a side is chosen (the match's first card says them). */
+    .eod-menu--modes .eod-mode-choice { grid-column: 1 / -1; }
+    /* (The menu's last button runs right across it - hud.css - but not the last of these two.) */
+    .eod-menu--modes .eod-mode-choice .eod-button:last-child { grid-column: auto; }
+    .eod-mode-choice { gap: 6px; }
+    .eod-mode-label { display: none; }
+    .eod-mode-choice .eod-mode { padding: 6px 10px; font-size: 13px; }
+    .eod-mode-choice .eod-mode small { font-size: 10px; line-height: 1.3; }
+    .eod-training .eod-mode-rules { display: none; }
 }
 /* The buttons that start the match stay in sight under the stores' cards, which are taller than most windows. */
 .eod-training > .eod-lan-actions { position: sticky; bottom: -16px; z-index: 1; box-sizing: border-box; width: 100%; justify-content: center; padding: 8px 0 12px; background: linear-gradient(to bottom, rgba(3, 9, 18, 0), rgba(3, 9, 18, 0.94) 30%); }
@@ -582,3 +632,8 @@
     .eod-career-match-line { grid-template-columns: 1fr 1fr 1fr; }
     .eod-career-match-line > span:nth-of-type(2) { display: none; }
 }
+
+/* Conquest (modes/conquest/): the count over the star map, a room's rules, and a side's plan on the training page. */
+.eod-map-score { margin: 0; font-weight: 700; letter-spacing: 0.08em; color: var(--eod-amber); }
+.eod-lan-rules--room { max-width: none; }
+.eod-training-side-plan { color: rgba(255, 226, 170, 0.9); }

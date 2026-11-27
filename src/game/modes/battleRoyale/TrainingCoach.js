@@ -1,9 +1,11 @@
 import { BATTLE_ROYALE, SIDE_SEATS, STAR_SYSTEM } from '../../config/battleRoyale.js';
+import { CONQUEST } from '../../config/conquest.js';
 import { areHostile } from '../../core/systems/damage.js';
 import { hasTranslation } from '../../i18n/index.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { isPirate } from './allegiance.js';
 import { BR_EVENT } from './battleRoyaleProtocol.js';
+import { conquestStandings, isConquest } from './battleRoyaleState.js';
 import { PLANET_STATUS } from './collapse.js';
 import { EQUIPMENT } from './equipment.js';
 import { STATION_TAG } from './station.js';
@@ -16,6 +18,14 @@ const PIRATE = 'pirate';
 /** The variant of the card about getting away for a ship with no ability to press. */
 const NO_ABILITY = 'plain';
 const { capture, equipment, jump, station, summon } = BATTLE_ROYALE;
+/** The variants of the cards a conquest match words differently (modes/conquest/): the brief by side, and the rest. */
+const CONQUEST_BRIEF = Object.freeze({ dawn: 'conquestDawn', umbra: 'conquestUmbra', pirate: 'conquestPirate' });
+const IN_CONQUEST = 'conquest';
+/** The variant of the card about coming back for a pilot whose side holds no station: in conquest they jump back in. */
+const REENTRY = 'reentry';
+/** The variants of the card about the last minutes: for a side that would win if the clock ran out now, and for one that would not. */
+const AHEAD = 'ahead';
+const BEHIND = 'behind';
 
 /**
  * The lessons of a training match, the most pressing first. Each is a card (config/tutorial.js
@@ -27,12 +37,16 @@ const { capture, equipment, jump, station, summon } = BATTLE_ROYALE;
  *                `{ variant, params }` (Tutorial.showTip), both optional
  * A lesson is given once in a match.
  */
+const BRIEF = {
+    // First of all, once the ship has dropped out of warp: the side, and how it wins.
+    id: 'mpBrief',
+    gap: 0,
+    when: (view) => view.flying && view.settled,
+};
+
 const LESSONS = Object.freeze([
     {
-        // First of all, once the ship has dropped out of warp: the side, and how it wins.
-        id: 'mpBrief',
-        gap: 0,
-        when: (view) => view.flying && view.settled,
+        ...BRIEF,
         card: (view) => ({ variant: view.side, params: { pilots: SIDE_SEATS[view.side], points: capture.points, piratePoints: capture.piratePoints } }),
     },
     {
@@ -119,12 +133,72 @@ const LESSONS = Object.freeze([
     },
 ]);
 
-/** The ids of the lessons, in the order they are weighed (for tests and tools). */
-export const TRAINING_LESSONS = Object.freeze(LESSONS.map((lesson) => lesson.id));
+const lessonOf = (id) => LESSONS.find((lesson) => lesson.id === id);
+
+/**
+ * The lessons of a training match in conquest (modes/conquest/), the most pressing first. How
+ * a station is taken, what it pays and how a ship is kept alive are the evacuation's lessons,
+ * as they are; what the match is about is not - no planet falls in, nobody is ever out, and
+ * the clock decides - so the brief, the comeback and the jump are worded for it, the cards
+ * about the collapse and the last stand are not here, and two of its own are: what the count
+ * at the top of the screen says, and what to do in the last minutes.
+ */
+const CONQUEST_LESSONS = Object.freeze([
+    {
+        ...BRIEF,
+        card: (view) => ({
+            variant: CONQUEST_BRIEF[view.side],
+            params: { pilots: SIDE_SEATS[view.side], minutes: Math.round(view.state.conquest.seconds / 60), points: capture.points, piratePoints: capture.piratePoints },
+        }),
+    },
+    {
+        id: 'mpRespawn',
+        gap: TUNING.promptGap,
+        when: (view) => view.down && view.sinceDown >= TUNING.settle,
+        card: ({ you }) => {
+            const { wait, next, reentry } = you.respawn;
+            return { variant: reentry ? REENTRY : IN_CONQUEST, params: { wait, next, planet: reentry ? { key: `mp.planet.${reentry}` } : '' } };
+        },
+    },
+    {
+        // The last minutes: hold what is held, or take one more - by how the count stands.
+        id: 'cqClosing',
+        gap: TUNING.urgentGap,
+        when: (view) => view.flying && view.state.conquest.left <= CONQUEST.closing,
+        card: (view) => ({
+            variant: view.leading ? AHEAD : BEHIND,
+            params: { minutes: Math.max(1, Math.round(view.state.conquest.left / 60)), seconds: station.heldSeconds },
+        }),
+    },
+    lessonOf('mpDanger'),
+    lessonOf('mpDock'),
+    lessonOf('mpReward'),
+    lessonOf('mpSummon'),
+    lessonOf('mpDefend'),
+    {
+        // Somebody holds a planet: what the count at the top of the screen says, and how a match that ends level is settled.
+        id: 'cqScore',
+        gap: TUNING.gap,
+        when: (view) => view.flying && view.settled && !view.docked && view.held > 0,
+        card: (view) => ({ params: { minutes: Math.max(1, Math.round(view.state.conquest.left / 60)), seconds: station.heldSeconds } }),
+    },
+    lessonOf('mpContest'),
+    {
+        id: 'mpJump',
+        gap: TUNING.gap,
+        // (Any planet next door will do: there is no way out to make for, and nothing to keep ahead of.)
+        when: (view) => view.flying && view.settled && !view.docked && view.mine && view.you.jump.cooldown === 0 && !view.you.jump.trapped,
+        card: () => ({ variant: IN_CONQUEST, params: { cooldown: jump.cooldown } }),
+    },
+]);
+
+/** The ids of the lessons of both modes, in the order they are weighed (for tests and tools). */
+export const TRAINING_LESSONS = Object.freeze([...new Set([...LESSONS, ...CONQUEST_LESSONS].map((lesson) => lesson.id))]);
 
 /**
  * The teacher of a training match (config/battleRoyale.js `training`): the battle royale's
- * presenter has one in such a match, and none in any other.
+ * presenter has one in such a match, and none in any other. It teaches the mode the match is
+ * played in: the evacuation (LESSONS) or conquest (CONQUEST_LESSONS).
  *
  * It watches the match as the pilot's own device sees it and, at the moments worth it, has the
  * tutorial put a card up (state/Tutorial.js `showTip`) - which stops the game until the pilot
@@ -150,6 +224,8 @@ export class TrainingCoach {
         this.presenter = presenter;
         this.client = client;
         this.session = session;
+        /** The lessons of the mode the match is played in. */
+        this.lessons = presenter.conquest ? CONQUEST_LESSONS : LESSONS;
         /** False once the pilot has had enough of being taught: no more cards (the next-step line stays). */
         this.enabled = true;
         /** The lessons given so far, by card id. */
@@ -192,6 +268,8 @@ export class TrainingCoach {
         const friendly = forces?.[you.faction] ?? 0;
         const all = forces ? Object.values(forces).reduce((sum, count) => sum + count, 0) : 0;
         const untilChange = here?.changesIn ?? null;
+        // Conquest: how the count stands for the pilot's side, and whether anybody holds a planet yet.
+        const standings = isConquest(state) ? conquestStandings(state) : null;
         return {
             state,
             you,
@@ -214,6 +292,9 @@ export class TrainingCoach {
             /** Long enough at this place to have looked round. */
             settled: this.sinceArrival >= TUNING.settle,
             sinceDown: this.sinceDown,
+            /** Conquest: the pilot's side would win if the clock ran out now; and how many planets are held, by anybody. */
+            leading: Boolean(standings?.find((entry) => entry.faction === you.faction)?.leading),
+            held: standings ? standings.reduce((sum, entry) => sum + entry.planets, 0) : 0,
             /** The planet of a station of the side's that is being taken, heard of a moment ago; null if none (or it is this one: the pilot sees that). */
             alarm: this.alarm && this.alarm.planet !== you.planet ? this.alarm.planet : null,
         };
@@ -251,7 +332,7 @@ export class TrainingCoach {
         view.sinceDown = this.sinceDown;
         if (!this.mayInterrupt) return;
 
-        const lesson = LESSONS.find((each) => !this.given.has(each.id) && this.quiet >= each.gap && each.when(view));
+        const lesson = this.lessons.find((each) => !this.given.has(each.id) && this.quiet >= each.gap && each.when(view));
         if (!lesson || !tutorial.showTip(lesson.id, lesson.card?.(view) ?? {})) return;
         this.given.add(lesson.id);
         this.showing = true;
@@ -274,6 +355,8 @@ export class TrainingCoach {
         }
         if (you.points > 0) return this.step('refit', { points: you.points });
         if (you.picks > 0) return this.step('pick');
+        // Conquest: on to any planet next door that is not the side's yet - there is no way out to make for.
+        if (this.presenter.conquest) return you.jump.cooldown > 0 ? this.step('charging', { seconds: you.jump.cooldown }) : this.step('jumpAny');
         if (here.id === GATE_PLANET) return null;
         return you.jump.cooldown > 0 ? this.step('charging', { seconds: you.jump.cooldown }) : this.step('jump');
     }

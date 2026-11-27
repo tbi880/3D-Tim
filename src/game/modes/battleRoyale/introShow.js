@@ -39,9 +39,11 @@ const smooth = (value) => {
  */
 export function introMoment(elapsed, timing) {
     const time = Math.min(timing.seconds, Math.max(0, elapsed));
-    let act = INTRO_ACTS[0];
+    // (A story told in fewer acts says which: `timing.acts`, conquest's.)
+    const acts = timing.acts ?? INTRO_ACTS;
+    let act = acts[0];
     let at = time;
-    for (const next of INTRO_ACTS.slice(1)) {
+    for (const next of acts.slice(1)) {
         if (at < timing[act].seconds) break;
         at -= timing[act].seconds;
         act = next;

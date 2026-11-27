@@ -1,9 +1,10 @@
 import { BATTLE_ROYALE, MAX_PLAYERS, STAR_SYSTEM } from '../config/battleRoyale.js';
+import { GAME_MODE_ORDER, gameModeText, knownGameMode } from '../config/gameModes.js';
 import { PLAYER_SHIPS } from '../config/playerShips.js';
 import { MATCH_ACTION, MATCH_PANEL, OUTRO_ACT } from '../modes/battleRoyale/BattleRoyalePresenter.js';
-import { dropMapText, jumpChoice, rankPlayers, respawnBlockedKey, rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
+import { clockText, conquestScoreText, dropMapText, introWords, isConquest, jumpChoice, matchOutcome, planetStateText, rankPlayers, reentryText, respawnBlockedKey, rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../modes/battleRoyale/collapse.js';
-import { EQUIPMENT, EQUIPMENT_ORDER, EQUIPMENT_TEXT_PARAMS } from '../modes/battleRoyale/equipment.js';
+import { EQUIPMENT, EQUIPMENT_ORDER, EQUIPMENT_TEXT_PARAMS, equipmentOffered } from '../modes/battleRoyale/equipment.js';
 import { LAN_STATUS, LOBBY_SCOPE, ROOM_STATE, ROOM_VISIBILITY } from '../net/lobby/LanMultiplayer.js';
 import { useLanStore } from '../net/lobby/lanStore.js';
 import { CHAT_PHRASES } from '../net/match/chat.js';
@@ -131,10 +132,21 @@ function shipRow(game, state, t, view, editable = true) {
     };
 }
 
+/**
+ * The mode to play as a row: left and right step through the modes (config/gameModes.js).
+ * `mode`: the one chosen now - the player's own choice, or in a room what the room plays.
+ */
+function modeRow(lan, mode, t) {
+    const change = (step) => () => lan.setGameMode(cycle(GAME_MODE_ORDER, mode, step));
+    const text = gameModeText(mode);
+    return { id: 'mode', label: t('mp.mode.label'), sub: t(text.hint), value: t(text.name), left: change(-1), right: change(1), select: change(1) };
+}
+
 function lobbyBrowser(game, state, lanState, t, view, exitItem) {
     const { lan, sound } = game;
     const global = lanState.scope === LOBBY_SCOPE.GLOBAL;
-    const lines = [t('mp.lan.rules')];
+    const mode = knownGameMode(state.settings.multiplayerMode);
+    const lines = [t(gameModeText(mode).rules)];
     if (lanState.error) lines.push(t(lanState.error));
     if (lanState.status === LAN_STATUS.CONNECTING) lines.push(t('mp.lan.connecting'));
     const items = [];
@@ -155,8 +167,9 @@ function lobbyBrowser(game, state, lanState, t, view, exitItem) {
         }
         items.push({ label: t('mp.lan.create'), sub: lanState.rooms.length === 0 ? t('mp.lan.noRooms') : null, select: () => lan.createRoom() });
     }
-    // The ship to go in with, chosen before a room is: a quick match may start soon after it is found.
-    if (lanState.status === LAN_STATUS.ONLINE && !lanState.matching) items.push(shipRow(game, state, t, view));
+    // What to play (a quick match finds a room of that mode, a room opened here plays it) and the ship to
+    // go in with, chosen before a room is: a quick match may start soon after it is found.
+    if (lanState.status === LAN_STATUS.ONLINE && !lanState.matching) items.push(modeRow(lan, mode, t), shipRow(game, state, t, view));
     items.push({ label: t('ui.back'), select: () => { lan.close(); view.setLobbyOpen(false); } }, exitItem);
     return { key: `lan:browser:${lanState.scope}`, title: t(global ? 'mp.global.title' : 'mp.lan.title'), lines, items };
 }
@@ -168,7 +181,7 @@ function lobbyRoom(game, state, lanState, t, view, exitItem) {
     const inLobby = room.state === ROOM_STATE.LOBBY;
     // A public room starts itself, on a countdown, once everybody is ready: no start, no options for its host.
     const isPublic = room.visibility === ROOM_VISIBILITY.PUBLIC;
-    const lines = [`${t(`mp.room.${room.visibility ?? ROOM_VISIBILITY.NETWORK}`)} · ${t('mp.lan.roomCode')}  ${room.code}`];
+    const lines = [`${t(`mp.room.${room.visibility ?? ROOM_VISIBILITY.NETWORK}`)} · ${t(gameModeText(room.mode).name)} · ${t('mp.lan.roomCode')}  ${room.code}`];
     if (isPublic && inLobby) {
         const seconds = lanState.startsAt === null ? null : Math.max(0, Math.ceil((lanState.startsAt - Date.now()) / 1000));
         lines.push(seconds !== null ? t('mp.global.startsIn', { seconds })
@@ -186,7 +199,7 @@ function lobbyRoom(game, state, lanState, t, view, exitItem) {
 
     const items = [shipRow(game, state, t, view, inLobby)];
     // The quartermaster: one piece to take along, or none yet (it can be chosen in the match).
-    const pieces = [null, ...EQUIPMENT_ORDER];
+    const pieces = [null, ...equipmentOffered(knownGameMode(room.mode))];
     const piece = lanState.loadout.equipment;
     const pieceRow = (step) => () => { if (inLobby) lan.setLoadout({ equipment: cycle(pieces, piece, step) }); };
     items.push({
@@ -198,10 +211,11 @@ function lobbyRoom(game, state, lanState, t, view, exitItem) {
     if (isPublic && lan.isHost) {
         // Nothing to set, nothing to start.
     } else if (lan.isHost) {
+        if (inLobby) items.push(modeRow(lan, knownGameMode(room.mode), t));
         const paces = Object.keys(BATTLE_ROYALE.paces);
         const pace = room.settings?.pace ?? BATTLE_ROYALE.defaultPace;
         const paceRow = (step) => () => lan.setOptions({ settings: { ...room.settings, pace: cycle(paces, pace, step) } });
-        items.push({ label: t('mp.lan.pace'), sub: t(`mp.lan.paceHint.${pace}`), value: t(`mp.lan.pace.${pace}`), left: paceRow(-1), right: paceRow(1), select: paceRow(1) });
+        items.push({ label: t('mp.lan.pace'), sub: t(gameModeText(room.mode).paceHint[pace] ?? `mp.lan.paceHint.${pace}`), value: t(`mp.lan.pace.${pace}`), left: paceRow(-1), right: paceRow(1), select: paceRow(1) });
         // Empty seats: taken by computer-flown players, or left empty.
         const botSettings = ['fill', 'none'];
         const bots = room.settings?.bots ?? BATTLE_ROYALE.bots.defaultSetting;
@@ -250,7 +264,8 @@ function introduction(presenter, state, t) {
     if (isStoryShown(state)) {
         return { key: 'match:intro:show', title: '', lines: [], items: [{ label: t('mp.intro.skipVR'), select: () => presenter?.skipIntro() }], footer: '', place };
     }
-    const lines = [t('mp.intro.line3'), t('mp.intro.goal')];
+    const words = introWords(match);
+    const lines = [t(words.brief), t(words.goal)];
     for (const side of rosterBySide(match)) {
         const count = side.players.length === 0 ? t('mp.intro.noPilots')
             : side.players.length === 1 ? t('mp.intro.onePilot') : t('mp.intro.pilots', { count: side.players.length });
@@ -260,7 +275,7 @@ function introduction(presenter, state, t) {
     }
     if (match.skip) lines.push(t('mp.intro.waiting', match.skip));
     lines.push(t('mp.intro.entering', { seconds: match.intro }));
-    return { key: 'match:intro', title: t('mp.intro.title'), lines, items: [], footer: '', place };
+    return { key: 'match:intro', title: t(words.title), lines, items: [], footer: '', place };
 }
 
 /**
@@ -286,10 +301,12 @@ function ending(state, t) {
 
 // ---- In a match -------------------------------------------------------------------------------
 
-function planetLine(planet, t) {
+function planetLine(planet, match, t) {
+    const station = planet.owner ? t('mp.map.station', { faction: t(`mp.faction.${planet.owner}`) }) : t('mp.map.stationFree');
+    // Conquest: no planet falls in, and whose a station is everybody knows.
+    if (isConquest(match)) return planet.known ? `${t('mp.map.forces', planet.forces)} · ${station}` : `${t('mp.conquest.map.unknown')} · ${station}`;
     const timer = planet.changesIn === null ? ''
         : ` · ${t(planet.status === PLANET_STATUS.SAFE ? 'mp.hud.fallsIn' : 'mp.hud.goneIn', { seconds: planet.changesIn })}`;
-    const station = planet.owner ? t('mp.map.station', { faction: t(`mp.faction.${planet.owner}`) }) : t('mp.map.stationFree');
     const intel = planet.known ? `${t('mp.map.forces', planet.forces)} · ${station}` : t('mp.map.unknown');
     return `${t(`mp.hud.status.${planet.status}`)}${timer} · ${intel}`;
 }
@@ -307,7 +324,7 @@ function starMap(session, presenter, match, t) {
         if (!jump) continue;
         // Going on the chip before the drive has charged: say what it costs.
         const value = jump.block ? t(jump.block.key, jump.block.params)
-            : jump.overdrive && you.jump.cooldown > 0 ? t('mp.map.overdriveCharging', { seconds: you.jump.cooldown }) : t(`mp.hud.status.${planet.status}`);
+            : jump.overdrive && you.jump.cooldown > 0 ? t('mp.map.overdriveCharging', { seconds: you.jump.cooldown }) : planetStateText(t, match, planet);
         items.push({
             label: `${jump.overdrive ? t('mp.map.overdrive') : t('mp.map.jump')} · ${t(`mp.planet.${planet.id}`)}`,
             planet: planet.id,
@@ -341,7 +358,9 @@ function starMap(session, presenter, match, t) {
         },
         { label: t('mp.map.close'), select: close },
     );
-    const lines = [`${t(`mp.faction.${you.faction}`)} · ${here ? `${t(`mp.planet.${here.id}`)} · ${planetLine(here, t)}` : ''}`];
+    const lines = [`${t(`mp.faction.${you.faction}`)} · ${here ? `${t(`mp.planet.${here.id}`)} · ${planetLine(here, match, t)}` : ''}`];
+    // Conquest: how long is left, and the planets each side holds.
+    if (isConquest(match)) lines.push(t('mp.conquest.map.score', { time: clockText(match.conquest.left), ...match.conquest.tally }));
     if (match.finalStand !== null) lines.push(t('mp.map.finalStand', { seconds: match.finalStand }));
     // What is happening to the whole system: a pod (where, and what is in it - the map marks the planet), else a flare.
     const { flare = null, drop = null } = match.events ?? {};
@@ -464,7 +483,7 @@ function carriedLine(you, t) {
 /** The quartermaster's stores (ui/multiplayer/EquipmentPanel.jsx in the headset): a row for each piece. */
 function equipment(presenter, match, t) {
     const { you } = match;
-    const items = EQUIPMENT_ORDER.map((item) => ({
+    const items = equipmentOffered(match.mode).map((item) => ({
         label: t(`mp.equipment.${item}.name`),
         sub: t(`mp.equipment.${item}.text`, EQUIPMENT_TEXT_PARAMS[item]),
         value: `×${you.equipment[item]}`,
@@ -516,21 +535,26 @@ function respawn(session, presenter, match, t, replay) {
         };
     }
     const comeback = you.respawn;
+    const conquest = isConquest(match);
     const ready = comeback.wait === 0;
+    // Conquest, and the pilot's side holds no station: nothing to choose - they jump back in where it entered the system.
+    const reentry = comeback.reentry ?? null;
     const open = comeback.stations.length > 0;
     const none = !open && comeback.contested.length === 0 && comeback.falling.length === 0;
-    const headline = !ready ? t('mp.respawn.waiting', { seconds: comeback.wait })
+    const headline = reentry ? reentryText(t, comeback)
+        : !ready ? t('mp.respawn.waiting', { seconds: comeback.wait })
         : none ? t('mp.respawn.noStation')
             : !open ? t(respawnBlockedKey(comeback)) : t('mp.respawn.choose', { seconds: comeback.choose ?? 0 });
     const statusOf = (planetId) => match.planets.find((planet) => planet.id === planetId)?.status ?? PLANET_STATUS.SAFE;
     // (Stations being taken or about to fall in are marked on the map, not listed: they cannot be chosen.)
     const items = comeback.stations.map((planetId, index) => {
-        const status = t(`mp.hud.status.${statusOf(planetId)}`);
+        // (Conquest: no planet falls in, so there is nothing to say of one but that it is the default.)
+        const status = conquest ? null : t(`mp.hud.status.${statusOf(planetId)}`);
         return {
             id: `respawn:${planetId}`,
             planet: planetId,
             label: t('mp.respawn.station', { planet: t(`mp.planet.${planetId}`) }),
-            value: index === 0 ? `${status} · ${t('mp.respawn.default')}` : status,
+            value: [status, index === 0 ? t('mp.respawn.default') : null].filter(Boolean).join(' · ') || null,
             disabled: !ready,
             select: () => presenter.respawnAt(planetId),
         };
@@ -542,7 +566,10 @@ function respawn(session, presenter, match, t, replay) {
     });
     // With more rows than fit under the map, the two lines of rules give way to them (the headline stays).
     const lines = [headline];
-    if (items.length <= RESPAWN_ROWS_WITH_RULES) lines.push(none ? t('mp.respawn.noStationText') : t('mp.respawn.text', { next: comeback.next }));
+    if (items.length <= RESPAWN_ROWS_WITH_RULES) {
+        lines.push(reentry ? t('mp.conquest.respawn.reentryText', { planet: t(`mp.planet.${reentry}`), next: comeback.next })
+            : none ? t('mp.respawn.noStationText') : t(conquest ? 'mp.conquest.respawn.text' : 'mp.respawn.text', { next: comeback.next }));
+    }
     if (match.finalStand !== null) lines.push(t('mp.map.finalStand', { seconds: match.finalStand }));
     const marks = respawnMarks(comeback);
     return {
@@ -588,10 +615,10 @@ function watchRows(presenter, match, t) {
 /** The result, with the way back to the lobby. */
 function result(lan, lanState, state, t, exitItem) {
     const { match } = state;
-    const disconnected = match.phase === MATCH_PHASE.DISCONNECTED;
-    const won = Boolean(match.winner) && match.you?.faction === match.winner;
-    const title = disconnected ? 'mp.result.disconnected' : !match.winner ? 'mp.result.draw' : won ? 'mp.result.victory' : 'mp.result.defeat';
-    const lines = [disconnected ? t('mp.result.disconnectedText') : match.winner ? t('mp.result.winner', { faction: t(`mp.faction.${match.winner}`) }) : t('mp.result.noWinner')];
+    const outcome = matchOutcome(t, match);
+    const lines = [outcome.text];
+    // Conquest: the planets each side held when the clock ran out.
+    if (isConquest(match) && match.phase === MATCH_PHASE.OVER) lines.push(conquestScoreText(t, match));
     // What the match did for the pilot's record (experience, rank), or that a guest's match is not kept.
     const record = !state.matchTraining && match.phase === MATCH_PHASE.OVER ? recordLine(t, lanState, match.matchId) : null;
     if (record) lines.push(record);
@@ -610,5 +637,5 @@ function result(lan, lanState, state, t, exitItem) {
     if (online && lan.isHost) items.push({ label: t('mp.result.backToLobby'), select: () => lan.returnToLobby() });
     else if (online) lines.push(t('mp.result.waitingForHost'));
     items.push({ label: t(training ? 'mp.training.result.leave' : 'mp.result.leave'), select: () => lan.leaveRoom() }, exitItem);
-    return { key: `match:result:${title}`, title: t(title), lines, items, tone: won ? 'victory' : 'failure', place: matchMenuPlace(state, true) };
+    return { key: `match:result:${outcome.titleKey}`, title: outcome.title, lines, items, tone: outcome.tone, place: matchMenuPlace(state, true) };
 }

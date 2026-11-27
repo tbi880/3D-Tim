@@ -1,6 +1,7 @@
 import { BATTLE_ROYALE, MAX_PLAYERS, PLAYER_FACTIONS, SIDE_SEATS } from '../config/battleRoyale.js';
+import { GAME_MODE, GAME_MODE_ORDER, gameModeText } from '../config/gameModes.js';
 import { PLAYER_SHIPS } from '../config/playerShips.js';
-import { EQUIPMENT_ORDER, EQUIPMENT_TEXT_PARAMS } from '../modes/battleRoyale/equipment.js';
+import { EQUIPMENT_TEXT_PARAMS, equipmentOffered } from '../modes/battleRoyale/equipment.js';
 
 /**
  * The way into a training match inside the headset (ui/multiplayer/TrainingSetup.jsx on the
@@ -13,6 +14,8 @@ import { EQUIPMENT_ORDER, EQUIPMENT_TEXT_PARAMS } from '../modes/battleRoyale/eq
  * `openTraining` / `closeTraining`, `openShipPage`, `answerNo` (not the pilot's first time),
  * `back` (to the title menu), `launch(classId, start)` (starts a game once its ship's model is
  * in), and what the lobby keeps of the pilot: `loadout` ({ equipment }) and `pilotName`.
+ * And the mode to play, which is the mode the match teaches: `mode`, `setMode`, and
+ * `answerNoConquest` (the pilot knows conquest: they are not asked about it again).
  */
 
 const cycle = (list, current, step) => list[(list.indexOf(current) + step + list.length) % list.length];
@@ -32,9 +35,34 @@ export function trainingQuestion(t, view, exitItem) {
     };
 }
 
+/**
+ * "First time in conquest?" - asked of a pilot who knows multiplayer and has chosen that mode
+ * for the first time. Back puts the mode back as it was.
+ */
+export function conquestQuestion(t, view, exitItem) {
+    return {
+        key: 'training:askConquest',
+        title: t('mp.conquest.ask.title'),
+        lines: [t('mp.conquest.ask.text')],
+        items: [
+            { label: t('mp.training.ask.yes'), sub: t('mp.training.ask.yesHint'), select: view.openTraining },
+            { label: t('mp.training.ask.no'), select: view.answerNoConquest },
+            { label: t('ui.back'), select: () => view.setMode(GAME_MODE.EVACUATION) },
+            exitItem,
+        ],
+    };
+}
+
+/** The mode to play as a row: left and right step through the modes. On the multiplayer menu, and where a training match is set up. */
+export function modeRow(t, view) {
+    const change = (step) => () => view.setMode(cycle(GAME_MODE_ORDER, view.mode, step));
+    const text = gameModeText(view.mode);
+    return { id: 'mode', label: t('mp.mode.label'), sub: t(text.hint), value: t(text.name), left: change(-1), right: change(1), select: change(1) };
+}
+
 /** The row on the multiplayer menu that leads here, for whoever wants a training match (again). */
 export function trainingRow(t, view) {
-    return { id: 'training', label: t('mp.training.open'), sub: t('mp.training.openHint'), select: view.openTraining };
+    return { id: 'training', label: t('mp.training.open'), sub: `${t('mp.training.openHint')} · ${t(gameModeText(view.mode).name)}`, select: view.openTraining };
 }
 
 /** Which side to try: a row for each, with what flying for it is like. */
@@ -46,10 +74,12 @@ function sideMenu(t, view, exitItem) {
         items: [
             ...PLAYER_FACTIONS.map((side) => ({
                 label: t(`mp.faction.${side}`),
-                sub: t(`mp.training.side.${side}`, { pilots: SIDE_SEATS[side] }),
+                // (Conquest: what the side's strength means for taking and holding planets.)
+                sub: view.mode === GAME_MODE.CONQUEST ? t(`mp.conquest.side.${side}`) : t(`mp.training.side.${side}`, { pilots: SIDE_SEATS[side] }),
                 value: t(`mp.training.side.tag.${side}`),
                 select: () => view.setSide(side),
             })),
+            modeRow(t, view),
             { label: t('ui.back'), select: view.closeTraining },
             exitItem,
         ],
@@ -65,7 +95,7 @@ function setupMenu(game, state, t, view, exitItem) {
     const changeShip = (step) => () => session.updateSettings({ playerShip: cycle(ships, ship, step) });
     // The quartermaster: one piece to take along, or none yet (it can be chosen in the match). The pieces that suit the side say so.
     const { loadout, pilotName } = view;
-    const pieces = [null, ...EQUIPMENT_ORDER];
+    const pieces = [null, ...equipmentOffered(view.mode)];
     const piece = loadout.equipment;
     const changePiece = (step) => () => lan.setLoadout({ equipment: cycle(pieces, piece, step) });
     const pieceName = piece ? t(`mp.equipment.${piece}.name`) : '—';
@@ -74,13 +104,13 @@ function setupMenu(game, state, t, view, exitItem) {
     const start = () => {
         sound.unlock();
         view.launch(ship, () => {
-            session.updateSettings({ multiplayerSeen: true });
-            lan.startTraining(side, { name: pilotName || t('mp.lan.namePlaceholder') });
+            session.updateSettings({ multiplayerSeen: true, ...(view.mode === GAME_MODE.CONQUEST ? { conquestSeen: true } : {}) });
+            lan.startTraining(side, { name: pilotName || t('mp.lan.namePlaceholder'), mode: view.mode });
         });
     };
     return {
         key: 'training:setup',
-        title: t('mp.training.setup.title', { faction: t(`mp.faction.${side}`) }),
+        title: `${t('mp.training.setup.title', { faction: t(`mp.faction.${side}`) })} · ${t(gameModeText(view.mode).name)}`,
         lines: [t('mp.training.setup.text', { bots: MAX_PLAYERS - 1 }), `${t('mp.training.gear.title')}: ${t(`mp.training.gear.${side}`)}`],
         items: [
             { label: t('mp.training.setup.start'), select: start },

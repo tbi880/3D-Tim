@@ -170,7 +170,9 @@ export const CARD_TOPIC = Object.freeze({ OPERATION: 'operation', STRATEGY: 'str
  *            of the menu A opens, so there the card is done once that menu is open)
  * Texts are `tutorial.<id>.title`, `.text` and `.keys` with the usual `.touch` / `.vr` twins;
  * a card shown in a `variant` (the pilot's side, say) reads `tutorial.<id>.<variant>.text`
- * first (ui/tutorialText.js `cardText`).
+ * first (ui/tutorialText.js `cardText`). A training match in conquest shows the same cards
+ * where the lesson is the same, some of them in variants of its own, and two that are only its
+ * (modes/battleRoyale/TrainingCoach.js CONQUEST_LESSONS).
  */
 export const TRAINING_CARDS = Object.freeze({
     /** Arrived: which side the pilot is on, what that side is good at, how it wins. */
@@ -216,6 +218,16 @@ export const TRAINING_CARDS = Object.freeze({
     mpDefend: { kind: 'info', topic: CARD_TOPIC.STRATEGY },
     /** The last stand has begun: how the match is won from here. */
     mpFinal: { kind: 'info', topic: CARD_TOPIC.STRATEGY },
+    /** Conquest (modes/conquest/): what the clock and the count at the top of the screen say, and how a match that ends level is settled. */
+    cqScore: {
+        kind: 'info', topic: CARD_TOPIC.STRATEGY,
+        target: { [DESKTOP]: '.eod-conquest-score', [TOUCH]: '.eod-conquest-score' },
+    },
+    /** Conquest: the last minutes - what to do with them, for a side that leads and for one that does not. */
+    cqClosing: {
+        kind: 'info', topic: CARD_TOPIC.STRATEGY,
+        target: { [DESKTOP]: '.eod-conquest-score', [TOUCH]: '.eod-conquest-score' },
+    },
 });
 
 /** A single card by its id: a flight tip, or a card of a training match. Null for anything else. */

@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { DIFFICULTY_ORDER } from '../config/gameConfig.js';
+import { GAME_MODE, gameModeText } from '../config/gameModes.js';
 import { GRAPHICS_ORDER } from '../config/graphics.js';
 import { FINAL_SCORE } from '../config/scoring.js';
 import { LOCALES, LOCALE_LABELS } from '../i18n/index.js';
@@ -22,6 +23,7 @@ import EquipmentPanel from './multiplayer/EquipmentPanel.jsx';
 import LanLobby from './multiplayer/LanLobby.jsx';
 import MatchCinematic from './multiplayer/MatchCinematic.jsx';
 import MatchResults from './multiplayer/MatchResults.jsx';
+import ModeChoice, { useChosenMode } from './multiplayer/ModeChoice.jsx';
 import RejoinScreen from './multiplayer/RejoinScreen.jsx';
 import StarMapPanel from './multiplayer/StarMapPanel.jsx';
 import TrainingSetup, { TrainingQuestion } from './multiplayer/TrainingSetup.jsx';
@@ -269,6 +271,9 @@ function TitleScreen({ session, lan, onStart }) {
     const lobbyScope = useLanStore((state) => state.scope);
     const pilotName = useLanStore((state) => state.pilotName);
     const multiplayerSeen = useGameStore((state) => state.settings.multiplayerSeen);
+    const conquestSeen = useGameStore((state) => state.settings.conquestSeen);
+    /** The mode a quick match, a new room and a training match will be (the multiplayer menu's choice, kept between visits). */
+    const gameMode = useChosenMode();
     const signedIn = useSignedIn();
     const playsAsGuest = useAccountStore((state) => state.guest);
     const t = useT();
@@ -313,11 +318,20 @@ function TitleScreen({ session, lan, onStart }) {
         setTrainingSide(null);
         setView('training');
     };
-    // Nobody is waited for: the match starts as soon as the ship's model is in.
+    // The mode to play. A pilot who chooses conquest for the first time is asked, as on their way
+    // into multiplayer, whether to start with a training match in it.
+    const chooseMode = (mode) => {
+        lan.setGameMode(mode);
+        if (mode === GAME_MODE.CONQUEST && !conquestSeen) setView('firstTime');
+    };
+    // Nobody is waited for: the match starts as soon as the ship's model is in. (Whoever has flown
+    // a training match is not asked again whether it is their first time - in conquest, either, if that is what it was.)
     const startTraining = () => beginLoading(session.settings.playerShip, () => {
-        session.updateSettings({ multiplayerSeen: true });
+        session.updateSettings({ multiplayerSeen: true, ...(lan.gameMode === GAME_MODE.CONQUEST ? { conquestSeen: true } : {}) });
         lan.startTraining(trainingSide, { name: pilotName || t('mp.lan.namePlaceholder') });
     }, 'training');
+    // The question on the way in: about multiplayer for a pilot new to it, else about conquest.
+    const askingConquest = multiplayerSeen && gameMode === GAME_MODE.CONQUEST;
     // Out of a lobby that failed to draw: leaving the room as well, since a room holds this screen on the lobby.
     const leaveBrokenLobby = () => {
         lan.close();
@@ -381,12 +395,17 @@ function TitleScreen({ session, lan, onStart }) {
             {view === 'career' && <CareerPage onBack={() => setView('multiplayer')} onSignIn={() => openSignIn('multiplayer')} />}
             {view === 'firstTime' && (
                 <TrainingQuestion
+                    conquest={askingConquest}
                     onYes={openTraining}
                     onNo={() => {
-                        session.updateSettings({ multiplayerSeen: true });
+                        session.updateSettings(askingConquest ? { conquestSeen: true } : { multiplayerSeen: true });
                         setView('multiplayer');
                     }}
-                    onBack={() => setView('main')}
+                    // (Back from the question about conquest: to the menu it was chosen on, with the mode as it was before.)
+                    onBack={() => {
+                        if (askingConquest) lan.setGameMode(GAME_MODE.EVACUATION);
+                        setView(askingConquest ? 'multiplayer' : 'main');
+                    }}
                 />
             )}
             {view === 'training' && (
@@ -396,6 +415,8 @@ function TitleScreen({ session, lan, onStart }) {
                 <div className="eod-menu eod-menu--modes">
                     <h2 className="eod-hangar-title">{t('mp.open')}</h2>
                     <AccountBar onCareer={() => setView('career')} onSignIn={() => openSignIn('multiplayer')} />
+                    {/* What to play, before where: a quick match, a room opened and a training match are of this mode. */}
+                    <ModeChoice value={gameMode} onChoose={chooseMode} />
                     <button type="button" className="eod-button" onClick={() => setView('global')}>
                         {t('mp.global.open')}
                         <small>{t('mp.global.openHint')}</small>
@@ -407,7 +428,7 @@ function TitleScreen({ session, lan, onStart }) {
                     {/* A first match alone, taught as it goes: always here, for whoever wants it (again). */}
                     <button type="button" className="eod-button eod-training-open" onClick={openTraining}>
                         {t('mp.training.open')}
-                        <small>{t('mp.training.openHint')}</small>
+                        <small>{t('mp.training.openHint')} · {t(gameModeText(gameMode).name)}</small>
                     </button>
                     <button type="button" className="eod-button" onClick={() => setView('main')}>{t('ui.back')}</button>
                 </div>

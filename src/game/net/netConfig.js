@@ -32,8 +32,11 @@ export const NET = Object.freeze({
      * 12: every sector's soft edge is twice as far out (WORLD.arenaRadius 12 km -> 24 km). The
      *    device that flies its own ship ahead of the host turns it back at that edge too, so an
      *    older device would be pulled round 12 km early at every word from a newer host.
+     * 13: a second mode, conquest (modes/conquest/; a room's `mode`). An older device takes a mode
+     *    it does not know for the evacuation: it would run, or be handed, a conquest match and
+     *    play it by the wrong rules, and would not understand a conquest match's state.
      */
-    protocolVersion: 12,
+    protocolVersion: 13,
 
     /** World snapshots the host sends each client per second. */
     snapshotHz: 30,

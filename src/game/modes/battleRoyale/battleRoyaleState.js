@@ -1,4 +1,6 @@
-import { PLAYER_FACTIONS, STAR_SYSTEM } from '../../config/battleRoyale.js';
+import { BATTLE_ROYALE, PLAYER_FACTIONS, STAR_SYSTEM } from '../../config/battleRoyale.js';
+import { CONQUEST } from '../../config/conquest.js';
+import { GAME_MODE } from '../../config/gameModes.js';
 import { RATING_ORDER } from '../../config/playerShips.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { LOYALTY } from './allegiance.js';
@@ -10,7 +12,8 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  * BattleRoyaleMode.describeState; this file is its description and its check).
  *
  * {
- *   mode: 'battleRoyale', matchId,
+ *   mode, matchId,        'battleRoyale' (the evacuation) or 'conquest' (MATCH_MODES): conquest plays by the same
+ *                         rules but for what its `conquest` entry is about, and its state is this one
  *   phase,                MATCH_PHASE
  *   winner,               the winning side once the match is over, or null (nobody won)
  *   record,               once the match is over: every pilot's part in it, those who left included (null before) -
@@ -26,6 +29,12 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *   },
  *   finalStand,           seconds left of the last planet's stand, or null before it
  *   out: [faction],       the sides that are out (every pilot of theirs was down at once)
+ *   conquest: {           in a conquest match (null in the evacuation):
+ *     seconds, left,      how long the match is fought, and how much of that is left
+ *     tally,              { dawn, umbra, pirate }: planets each side holds now - the most when time is up wins
+ *     held,               { dawn, umbra, pirate }: seconds each side has held planets so far, over all its
+ *                         planets: what settles it between sides that hold as many
+ *   },
  *   events: {             what is happening to the whole system (events.js), the same for every player:
  *     flare,              a solar flare: { in, left } - seconds until it is here (0: it is on) and seconds it
  *                         lasts from then; null when none is coming
@@ -60,6 +69,8 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *                         another side is docked at, taking them (not to be chosen); those their side holds on
  *                         a planet that will be swallowed before a new ship could jump away (not to be chosen); seconds left to choose
  *                         before they are sent (null: not counting); the wait after their next comeback.
+ *                         `reentry` (conquest): the planet they jump back into the system at once the wait
+ *                         is over, their side holding no station at all - else null.
  *                         Null while they fly.
  *     out,                whether their side is out of the match (they do not come back)
  *     watching,           while they are down: the player id of the pilot they watch fly, or null
@@ -86,7 +97,7 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *                         (null for the last planet, which never does)
  *     known,              whether their side has eyes on the planet (a pilot there, its station, or a
  *                         beacon); if not, the next three are null
- *     owner,              the side that holds its station
+ *     owner,              the side that holds its station (in conquest known of every planet: it is the score)
  *     forces,             { dawn, umbra, pirate }: ships there, players' included
  *     docking,            a side whose ship is docked at the station right now
  *     beacon,             whether a beacon of theirs watches it
@@ -95,6 +106,12 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *   players: [{ id, name, classId, bot, faction, alive, score, kills, deaths }],   `bot`: computer-flown
  * }
  */
+
+/** The modes whose match states are this one (modes/index.js GAME_MODES). */
+export const MATCH_MODES = GAME_MODE;
+const MODE_IDS = Object.values(MATCH_MODES);
+/** True for the state (or the announcement: its `mode`) of a conquest match. */
+export const isConquest = (match) => match?.mode === MATCH_MODES.CONQUEST;
 
 const PLANET_IDS = new Set(STAR_SYSTEM.planets.map((planet) => planet.id));
 const oneOf = (allowed, value, fallback) => (allowed.includes(value) ? value : fallback);
@@ -129,6 +146,13 @@ function cleanEvents(raw) {
             ? { planet: drop.planet, item: drop.item, at: [...drop.at], in: count(drop.in), left: count(drop.left) }
             : null,
     };
+}
+
+/** How a conquest match stands (`conquest`), or null for a state that says nothing of it. */
+function cleanConquest(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const bySide = (value) => Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, count(value?.[faction])]));
+    return { seconds: Math.max(1, count(raw.seconds)), left: count(raw.left), tally: bySide(raw.tally), held: bySide(raw.held) };
 }
 
 /** The pilot whose ship is clamped on to a station (`you.dock.busy`): { faction, name }, or null. */
@@ -166,6 +190,7 @@ function cleanYou(raw) {
             falling: planetList(raw.respawn.falling),
             choose: seconds(raw.respawn.choose),
             next: seconds(raw.respawn.next) ?? 0,
+            reentry: planetId(raw.respawn.reentry),
         }
         : null;
     return {
@@ -239,11 +264,14 @@ export function cleanMatchRecord(raw) {
  * the type the UI expects, or null if it is not a battle royale state at all.
  */
 export function sanitizeBattleRoyaleState(raw) {
-    if (!raw || typeof raw !== 'object' || raw.mode !== 'battleRoyale') return null;
+    if (!raw || typeof raw !== 'object' || !MODE_IDS.includes(raw.mode)) return null;
+    const conquest = raw.mode === MATCH_MODES.CONQUEST ? cleanConquest(raw.conquest) : null;
+    // (A conquest state that does not say how the match stands is no state at all.)
+    if (raw.mode === MATCH_MODES.CONQUEST && !conquest) return null;
     if (!Array.isArray(raw.planets) || !Array.isArray(raw.players)) return null;
     if (!Object.values(MATCH_PHASE).includes(raw.phase)) return null;
     return {
-        mode: 'battleRoyale',
+        mode: raw.mode,
         matchId: String(raw.matchId ?? ''),
         phase: raw.phase,
         winner: sideOrNull(raw.winner),
@@ -257,6 +285,7 @@ export function sanitizeBattleRoyaleState(raw) {
         finalStand: seconds(raw.finalStand),
         out: Array.isArray(raw.out) ? [...new Set(raw.out.map(sideOrNull).filter(Boolean))] : [],
         events: cleanEvents(raw.events),
+        conquest,
         you: cleanYou(raw.you),
         planets: raw.planets.slice(0, 16).filter((planet) => PLANET_IDS.has(planet?.id)).map((planet) => ({
             id: planet.id,
@@ -266,7 +295,7 @@ export function sanitizeBattleRoyaleState(raw) {
             goneAt: seconds(planet.fallsAt) === null ? null : seconds(planet.goneAt),
             known: Boolean(planet.known),
             beacon: Boolean(planet.beacon),
-            owner: planet.known ? sideOrNull(planet.owner) : null,
+            owner: planet.known || conquest ? sideOrNull(planet.owner) : null,
             forces: planet.known ? Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, count(planet.forces?.[faction])])) : null,
             docking: planet.known ? sideOrNull(planet.docking) : null,
             comrades: Array.isArray(planet.comrades) ? planet.comrades.slice(0, 16).map((name) => String(name).slice(0, 40)) : [],
@@ -463,4 +492,93 @@ export function rankWinners(state) {
 export function rankPlayers(state) {
     const won = (player) => (state.winner && player.faction === state.winner ? 1 : 0);
     return [...state.players].sort((a, b) => won(b) - won(a) || b.score - a.score || b.kills - a.kills || a.name.localeCompare(b.name));
+}
+
+/** Seconds as a clock reads them: "12:05". */
+export function clockText(seconds) {
+    const whole = Math.max(0, Math.ceil(seconds));
+    return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
+}
+
+/**
+ * How a conquest match stands, side by side in the order sides are always shown:
+ * `[{ faction, planets, held, leading }]` - `leading` for the side that would win if the
+ * clock ran out now (none while that would be nobody).
+ */
+export function conquestStandings(match) {
+    const { tally, held } = match.conquest;
+    let lead = null;
+    let tied = false;
+    for (const faction of PLAYER_FACTIONS) {
+        const order = lead ? tally[faction] - tally[lead] || held[faction] - held[lead] : 1;
+        if (order > 0) {
+            lead = faction;
+            tied = false;
+        } else if (order === 0) {
+            tied = true;
+        }
+    }
+    return PLAYER_FACTIONS.map((faction) => ({ faction, planets: tally[faction], held: held[faction], leading: !tied && faction === lead }));
+}
+
+/**
+ * How a match ended, in words, for the screen that says so (the page's and the headset's):
+ * `{ titleKey, title, text, tone }` - `tone`: 'victory', 'failure' or (nobody won a conquest
+ * match) 'draw'. A conquest match also says by how many planets, or that the sides were level
+ * and the longer hold decided it.
+ */
+export function matchOutcome(t, match) {
+    const say = (titleKey, text, tone) => ({ titleKey, title: t(titleKey), text, tone });
+    if (match.phase === MATCH_PHASE.DISCONNECTED) return say('mp.result.disconnected', t('mp.result.disconnectedText'), 'failure');
+    const won = Boolean(match.winner) && match.you?.faction === match.winner;
+    const headline = won ? 'mp.result.victory' : 'mp.result.defeat';
+    const tone = won ? 'victory' : 'failure';
+    if (isConquest(match)) {
+        if (!match.winner) return say('mp.conquest.result.draw', t('mp.conquest.result.noWinner'), 'draw');
+        const { tally } = match.conquest;
+        const count = tally[match.winner];
+        const level = PLAYER_FACTIONS.some((faction) => faction !== match.winner && tally[faction] === count);
+        const params = { faction: t(`mp.faction.${match.winner}`), count };
+        return say(headline, t(level ? 'mp.conquest.result.winnerHeld' : 'mp.conquest.result.winner', params), tone);
+    }
+    if (!match.winner) return say('mp.result.draw', t('mp.result.noWinner'), 'failure');
+    return say(headline, t('mp.result.winner', { faction: t(`mp.faction.${match.winner}`) }), tone);
+}
+
+/** A conquest match's score in one line: "Federation 2 · Umbra 1 · Pirates 0". */
+export function conquestScoreText(t, match) {
+    return conquestStandings(match).map(({ faction, planets }) => `${t(`mp.faction.${faction}`)} ${planets}`).join(' · ');
+}
+
+/**
+ * The words of the story before a match, by mode (i18n keys): its `title`, the `brief` and
+ * `goal` on the board a player who skipped it waits at, the caption for each `line` of it, and
+ * `goalFrom`: the first line that says what to do (from it on the words stand out).
+ */
+export function introWords(match) {
+    if (isConquest(match)) {
+        return {
+            title: 'mp.conquest.intro.title', brief: 'mp.conquest.intro.line1', goal: 'mp.conquest.intro.goal',
+            line: (index) => `mp.conquest.intro.line${index + 1}`, goalFrom: CONQUEST.intro.goalFrom,
+        };
+    }
+    return { title: 'mp.intro.title', brief: 'mp.intro.line3', goal: 'mp.intro.goal', line: (index) => `mp.intro.line${index + 1}`, goalFrom: BATTLE_ROYALE.intro.goalFrom };
+}
+
+/**
+ * What there is to say of a planet in a word or two: how the collapse stands at it - or, in a
+ * conquest match, where no planet ever falls in, whose its station is.
+ */
+export function planetStateText(t, match, planet) {
+    if (!isConquest(match)) return t(`mp.hud.status.${planet.status}`);
+    return planet.owner ? t('mp.conquest.hud.heldBy', { faction: t(`mp.faction.${planet.owner}`) }) : t('mp.conquest.hud.neutral');
+}
+
+/**
+ * Conquest: how the comeback stands of a pilot whose side holds no station (`you.respawn` with
+ * its `reentry`), in a line: they jump back in at the planet their side entered the system at.
+ */
+export function reentryText(t, respawn) {
+    const planet = t(`mp.planet.${respawn.reentry}`);
+    return respawn.wait > 0 ? t('mp.conquest.respawn.reentry', { seconds: respawn.wait, planet }) : t('mp.conquest.respawn.reentering', { planet });
 }

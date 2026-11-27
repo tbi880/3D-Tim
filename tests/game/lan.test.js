@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BATTLE_ROYALE } from '../../src/game/config/battleRoyale.js';
+import { CONQUEST } from '../../src/game/config/conquest.js';
+import { DEFAULT_GAME_MODE, GAME_MODE } from '../../src/game/config/gameModes.js';
 import { DEVICE_KIND, describeDevice } from '../../src/game/net/lobby/deviceInfo.js';
 import { LAN_ERROR, LAN_STATUS, LOBBY_SCOPE, ROOM_STATE, ROOM_VISIBILITY, cleanName } from '../../src/game/net/lobby/LanMultiplayer.js';
 import { LOBBY_ERROR, LobbyClient, LobbyError } from '../../src/game/net/lobby/LobbyClient.js';
@@ -800,6 +802,71 @@ test('a private room is found by nobody and joined with its code from anywhere',
     await tim.lan.startMatch();
     run(0.5);
     assert.equal(ann.session.phase, PHASE.PLAYING);
+});
+
+// ---- Which of the two modes is played (config/gameModes.js) -----------------------------------
+
+test('a player\'s choice of mode is remembered, and is what a room they open plays; anything else is the evacuation', async () => {
+    const { devices: [tim, ann] } = await strangers(['Tim', 'Ann']);
+    assert.equal(tim.lan.gameMode, DEFAULT_GAME_MODE);
+    assert.equal(DEFAULT_GAME_MODE, GAME_MODE.EVACUATION);
+    await tim.lan.setGameMode(GAME_MODE.CONQUEST);
+    assert.equal(tim.lan.gameMode, GAME_MODE.CONQUEST);
+    assert.equal(tim.session.settings.multiplayerMode, GAME_MODE.CONQUEST);
+    await tim.lan.setGameMode('somethingElse');
+    assert.equal(tim.lan.gameMode, DEFAULT_GAME_MODE);
+
+    await tim.lan.setGameMode(GAME_MODE.CONQUEST);
+    await tim.lan.createPrivateRoom();
+    assert.equal(tim.state.room.mode, GAME_MODE.CONQUEST);
+    await ann.lan.createPrivateRoom();
+    assert.equal(ann.state.room.mode, GAME_MODE.EVACUATION, 'nobody else\'s choice');
+});
+
+test('a quick match is for the mode asked for: pilots who want different modes are not put in one room', async () => {
+    const { devices: [tim, ann, bo], settle } = await strangers(['Tim', 'Ann', 'Bo']);
+    await tim.lan.setGameMode(GAME_MODE.CONQUEST);
+    await bo.lan.setGameMode(GAME_MODE.CONQUEST);
+    await tim.lan.quickMatch();
+    await ann.lan.quickMatch();
+    await bo.lan.quickMatch();
+    await settle();
+    assert.equal(tim.state.room.mode, GAME_MODE.CONQUEST);
+    assert.equal(ann.state.room.mode, GAME_MODE.EVACUATION);
+    assert.notEqual(ann.state.room.code, tim.state.room.code);
+    assert.equal(bo.state.room.code, tim.state.room.code);
+
+    // A public room plays what everybody in it asked for: its host's change of mind is their own, for next time.
+    await tim.lan.setGameMode(GAME_MODE.EVACUATION);
+    await settle();
+    assert.equal(tim.state.room.mode, GAME_MODE.CONQUEST);
+    assert.equal(bo.state.room.mode, GAME_MODE.CONQUEST);
+    assert.equal(tim.lan.gameMode, GAME_MODE.EVACUATION);
+});
+
+test('among friends the host says what the room plays, and the match that starts is that mode on every device', async () => {
+    const { host, guests: [ann], settle, run } = await gathered(['Tim', 'Ann']);
+    assert.equal(host.state.room.mode, GAME_MODE.EVACUATION);
+    // A guest's choice is theirs alone.
+    await ann.lan.setGameMode(GAME_MODE.CONQUEST);
+    await settle();
+    assert.equal(host.state.room.mode, GAME_MODE.EVACUATION);
+    // The host's is the room's, and everybody in it sees so.
+    await host.lan.setGameMode(GAME_MODE.CONQUEST);
+    await settle();
+    assert.equal(host.state.room.mode, GAME_MODE.CONQUEST);
+    assert.equal(ann.state.room.mode, GAME_MODE.CONQUEST);
+
+    await ann.lan.setReady(true);
+    await settle();
+    await host.lan.startMatch();
+    run(1);
+    for (const each of [host, ann]) {
+        assert.equal(each.session.phase, PHASE.PLAYING);
+        assert.equal(each.ui.match.mode, GAME_MODE.CONQUEST, each.name);
+        assert.ok(each.ui.match.conquest.left > 0 && each.ui.match.conquest.left <= CONQUEST.seconds, 'the clock that settles it is running');
+        assert.equal(each.ui.match.gate ?? null, null, 'no way out to make for');
+    }
 });
 
 test('the game tells the lobby which protocol it speaks, and which multiplayer it opened is remembered', async () => {

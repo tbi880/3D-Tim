@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BATTLE_ROYALE, MAX_PLAYERS, PLAYER_FACTIONS, SIDE_SEATS } from '../../src/game/config/battleRoyale.js';
+import { CONQUEST } from '../../src/game/config/conquest.js';
 import { FACTION } from '../../src/game/config/gameConfig.js';
+import { GAME_MODE } from '../../src/game/config/gameModes.js';
 import { CARD_TOPIC, TRAINING_CARDS, TUTORIAL_ACTION, TUTORIAL_PLATFORM, doneActions, tutorialCard } from '../../src/game/config/tutorial.js';
 import { applyDamage } from '../../src/game/core/systems/damage.js';
 import en from '../../src/game/i18n/en.js';
@@ -35,10 +37,11 @@ const t = (key, params) => translate('en', key, params);
 
 /**
  * A training match on `side`, started the way the menus start one, with the story before it
- * skipped: the session, what it shows (`ui`), the host's end (`server`, `mode`, `me` - the
+ * skipped (`mode`: which of the two modes, the evacuation if not said): the session, what it
+ * shows (`ui`), the host's end (`server`, `mode`, `me` - the
  * trainee's seat in the rules, `place` - where they start) and the pupil's hands.
  */
-function train(side = DAWN, { seed = 5, playerShip = 'kestrel', skipIntro = true } = {}) {
+function train(side = DAWN, { seed = 5, playerShip = 'kestrel', skipIntro = true, mode: matchMode = undefined } = {}) {
     const { session, ui } = createTestSession({ playerShip });
     let state = initialLanState();
     const lobbyCalls = [];
@@ -51,7 +54,7 @@ function train(side = DAWN, { seed = 5, playerShip = 'kestrel', skipIntro = true
         device: { name: 'Test', kind: 'Desktop' },
         nameStore: { load: () => 'Tim', save() {} },
     });
-    assert.equal(lan.startTraining(side, { seed }), true);
+    assert.equal(lan.startTraining(side, matchMode ? { seed, mode: matchMode } : { seed }), true);
     const seat = session.match;
     const { server } = seat;
     const controls = idle();
@@ -285,8 +288,10 @@ test('every lesson is a card with its words, for every side and every set of con
     assert.deepEqual(doneActions(TRAINING_CARDS.mpSummon, TUTORIAL_PLATFORM.TOUCH), [MATCH_ACTION.SUMMON]);
 
     const variants = {
-        mpBrief: PLAYER_FACTIONS, mpReward: [null, 'pirate'], mpFlee: [null, 'charging'], mpDanger: [null, 'plain'],
-        mpRespawn: [null, 'none'], mpContest: [null, 'pirate'], mpFinal: [null, 'pirate'],
+        mpBrief: [...PLAYER_FACTIONS, 'conquestDawn', 'conquestUmbra', 'conquestPirate'], mpReward: [null, 'pirate'], mpFlee: [null, 'charging'], mpDanger: [null, 'plain'],
+        mpRespawn: [null, 'none', 'conquest', 'reentry'], mpContest: [null, 'pirate'], mpFinal: [null, 'pirate'],
+        // A training match in conquest words these for itself, and has two cards of its own.
+        mpJump: [null, 'conquest'], cqClosing: ['ahead', 'behind'],
     };
     for (const dictionary of [en, zh]) {
         const has = (key) => Boolean(dictionary[key]);
@@ -303,7 +308,7 @@ test('every lesson is a card with its words, for every side and every set of con
         for (const side of PLAYER_FACTIONS) {
             for (const key of [`mp.training.side.${side}`, `mp.training.side.tag.${side}`, `mp.training.gear.${side}`]) assert.ok(has(key), key);
         }
-        for (const step of ['dock', 'clear', 'refit', 'pick', 'charging', 'jump']) assert.ok(has(`mp.training.step.${step}`), step);
+        for (const step of ['dock', 'clear', 'refit', 'pick', 'charging', 'jump', 'jumpAny']) assert.ok(has(`mp.training.step.${step}`), step);
     }
 });
 
@@ -557,6 +562,130 @@ test('word that a station of the side\'s is being taken becomes a card, while it
     assert.equal(coach.alarm, null);
 });
 
+// ---- A training match in conquest (modes/conquest/) ---------------------------------------------
+
+/** A conquest training match on `side`, with its clock jumped to `left` seconds before the end by `skipToLeft`. */
+function trainConquest(side = DAWN, options = {}) {
+    const game = train(side, { ...options, mode: GAME_MODE.CONQUEST });
+    game.skipToLeft = (left) => { game.server.time = game.mode.startedAt + game.mode.clock.endsAt - left; };
+    return game;
+}
+
+test('a conquest training match is a conquest match, taught as one: the brief, the dock, the count, the jump next door', () => {
+    const game = trainConquest(DAWN);
+    const { session, ui, seat, mode, lan } = game;
+    assert.equal(mode.modeId, GAME_MODE.CONQUEST);
+    assert.equal(seat.presenter.conquest, true);
+    assert.deepEqual(lan.training, { side: DAWN, name: 'Tim', mode: GAME_MODE.CONQUEST });
+    assert.equal(mode.training, DAWN, 'gentler opponents, as in any training match');
+    game.emptyPlace();
+
+    // The briefing: the side, and how this mode is won.
+    assert.equal(game.untilCard(5), 'mpBrief');
+    assert.deepEqual([ui.tutorial.kind, ui.tutorial.topic, ui.tutorial.variant], ['info', CARD_TOPIC.STRATEGY, 'conquestDawn']);
+    assert.equal(ui.tutorial.params.minutes, CONQUEST.seconds / 60);
+    assert.equal(ui.tutorial.params.pilots, SIDE_SEATS[DAWN]);
+    game.answer();
+    assert.equal(ui.objective.key, 'mp.training.step.dock');
+
+    // Taking a station and what it pays are the evacuation's lessons, as they are.
+    assert.equal(game.untilCard(10, game.parkAtDock), 'mpDock');
+    game.answer(MATCH_ACTION.DOCK);
+    assert.equal(game.untilCard(BATTLE_ROYALE.station.seconds + 5), 'mpReward');
+    assert.equal(game.place.owner, DAWN);
+    game.answer(MATCH_ACTION.REFIT);
+    session.applyRefit({ firepower: BATTLE_ROYALE.capture.points });
+    game.run(1);
+
+    // A planet is held: what the count at the top of the screen says.
+    assert.equal(game.untilCard(COACH.gap + 5, game.emptyPlace), 'cqScore');
+    assert.deepEqual([ui.tutorial.kind, ui.tutorial.topic, ui.tutorial.variant], ['info', CARD_TOPIC.STRATEGY, null]);
+    assert.equal(ui.tutorial.params.minutes, Math.round(seat.state.conquest.left / 60));
+    assert.equal(seat.state.conquest.tally[DAWN], 1);
+    game.answer();
+
+    // Then on to any planet next door.
+    assert.equal(game.untilCard(BATTLE_ROYALE.jump.cooldown + COACH.gap + 5, game.emptyPlace), 'mpJump');
+    assert.equal(ui.tutorial.variant, 'conquest');
+    game.answer(MATCH_ACTION.MAP);
+    assert.equal(ui.matchPanel, MATCH_PANEL.MAP);
+    session.handleAction(MATCH_ACTION.MAP);
+    game.run(0.5);
+    assert.equal(ui.objective.key, 'mp.training.step.pick', 'a piece of equipment still to choose');
+    for (const item of mode.equipmentOffered) {
+        if (seat.state.you.picks === 0) break;
+        seat.presenter.pickEquipment(item);
+        game.run(0.5);
+    }
+    assert.equal(seat.state.you.picks, 0);
+    assert.equal(ui.objective.key, 'mp.training.step.jumpAny', 'and then: on to any planet next door');
+    // (The shield against a black hole's pull is not on offer where there is no black hole to fall into.)
+    assert.equal(mode.equipmentOffered.includes(EQUIPMENT.GRAVITY_SHIELD), false);
+
+    // Nothing here falls in, and there is no last stand: those cards never come.
+    assert.equal(game.untilCard(COACH.gap * 2, game.emptyPlace), null);
+    for (const id of ['mpFlee', 'mpFinal']) assert.equal(seat.presenter.coach.lessons.some((lesson) => lesson.id === id), false, id);
+});
+
+test('every side has a conquest briefing of its own', () => {
+    for (const [side, variant] of [[DAWN, 'conquestDawn'], [UMBRA, 'conquestUmbra'], [PIRATE, 'conquestPirate']]) {
+        const game = trainConquest(side);
+        assert.equal(game.untilCard(5), 'mpBrief', side);
+        assert.equal(game.ui.tutorial.variant, variant);
+        const text = cardText(t, game.ui.tutorial, 'text', tutorialParams(t, game.ui.tutorial));
+        assert.ok(text.includes(String(CONQUEST.seconds / 60)), `${side}: how long the match lasts is said: ${text}`);
+        assert.equal(/\{\w+\}/.test(text), false, `${side}: nothing left unfilled: ${text}`);
+    }
+});
+
+test('the last minutes of a conquest match: hold what is held, or take one more', () => {
+    // Behind (nobody holds anything: no side leads).
+    const behind = trainConquest(DAWN);
+    behind.emptyPlace();
+    behind.untilCard(5);
+    behind.answer();
+    behind.skipToLeft(CONQUEST.closing - 5);
+    assert.equal(behind.untilCard(COACH.urgentGap + 5, behind.emptyPlace), 'cqClosing');
+    assert.equal(behind.ui.tutorial.variant, 'behind');
+    assert.equal(behind.ui.tutorial.params.minutes, Math.round((CONQUEST.closing - 5) / 60));
+
+    // Ahead: the pilot's side holds the only station taken.
+    const ahead = trainConquest(DAWN);
+    ahead.emptyPlace();
+    ahead.untilCard(5);
+    ahead.answer();
+    ahead.place.station.owner = DAWN;
+    ahead.place.owner = DAWN;
+    ahead.seat.presenter.setCoaching(false);
+    ahead.run(1);
+    ahead.skipToLeft(CONQUEST.closing - 5);
+    ahead.seat.presenter.setCoaching(true);
+    ahead.seat.presenter.coach.given.add('mpReward').add('cqScore').add('mpJump');
+    assert.equal(ahead.untilCard(COACH.urgentGap + 5, ahead.emptyPlace), 'cqClosing');
+    assert.equal(ahead.ui.tutorial.variant, 'ahead');
+});
+
+test('shot down in conquest: nobody is out - with no station held, the pilot is told where they will jump back in', () => {
+    const game = trainConquest(UMBRA);
+    const { ui } = game;
+    game.emptyPlace();
+    game.untilCard(5);
+    game.answer();
+    const start = game.seat.state.you.planet;
+    const world = game.place.zone.world;
+    game.mode.onShipDestroyed(game.place.zone, game.ship, null);
+    world.removeShip(game.ship);
+    assert.equal(game.untilCard(COACH.promptGap + COACH.settle + 3), 'mpRespawn');
+    assert.equal(ui.tutorial.variant, 'reentry');
+    // (Nobody holds a station: back in by a jump, at the planet the side entered the system at - where this pilot still is.)
+    assert.deepEqual(ui.tutorial.params.planet, { key: `mp.planet.${start}` });
+    assert.equal(ui.tutorial.params.next, CONQUEST.respawn.wait + CONQUEST.respawn.waitStep);
+    assert.ok(ui.tutorial.params.wait > 0 && ui.tutorial.params.wait <= CONQUEST.respawn.wait);
+    const text = cardText(t, ui.tutorial, 'text', tutorialParams(t, ui.tutorial));
+    assert.ok(text.includes(en[`mp.planet.${start}`]), text);
+    assert.equal(game.seat.state.you.out, false);
+});
+
 // ---- The way in, in a headset (the flat page's is ui/multiplayer/TrainingSetup.jsx) -------------
 
 test('the headset\'s menus ask the same things: first time, which side, ship and equipment - and start', () => {
@@ -564,8 +693,9 @@ test('the headset\'s menus ask the same things: first time, which side, ship and
     const log = [];
     let loadout = { equipment: null };
     const view = {
-        side: null, loadout, pilotName: '',
+        side: null, loadout, pilotName: '', mode: GAME_MODE.EVACUATION,
         setSide: (side) => { view.side = side; },
+        setMode: (mode) => { view.mode = mode; },
         openTraining: () => log.push('open'), closeTraining: () => log.push('close'), openShipPage: () => log.push('ship'),
         answerNo: () => log.push('no'), back: () => log.push('back'),
         launch: (classId, start) => { log.push(['launch', classId]); start(); },
@@ -608,7 +738,7 @@ test('the headset\'s menus ask the same things: first time, which side, ship and
 
     setup = build();
     setup.items[0].select();
-    assert.deepEqual(log, ['unlock', ['launch', settings.playerShip], ['start', DAWN, { name: en['mp.lan.namePlaceholder'] }]]);
+    assert.deepEqual(log, ['unlock', ['launch', settings.playerShip], ['start', DAWN, { name: en['mp.lan.namePlaceholder'], mode: GAME_MODE.EVACUATION }]]);
     assert.equal(settings.multiplayerSeen, true, 'nobody who has flown one is asked whether it is their first time');
 });
 

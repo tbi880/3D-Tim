@@ -1,4 +1,5 @@
 import { BATTLE_ROYALE } from '../../config/battleRoyale.js';
+import { GAME_MODE } from '../../config/gameModes.js';
 
 /**
  * Equipment: the single-use pieces a pilot can carry in the battle royale. What each one
@@ -43,6 +44,12 @@ export const EQUIPMENT_TEXT_PARAMS = Object.freeze({
 });
 
 export const isEquipment = (value) => EQUIPMENT_ORDER.includes(value);
+
+/** Conquest has no black hole, and so no use for the shield against one. */
+const CONQUEST_EQUIPMENT = Object.freeze(EQUIPMENT_ORDER.filter((item) => item !== EQUIPMENT.GRAVITY_SHIELD));
+
+/** The pieces the quartermaster offers in a match of mode `mode` (config/gameModes.js), in the order they are listed. */
+export const equipmentOffered = (mode) => (mode === GAME_MODE.CONQUEST ? CONQUEST_EQUIPMENT : EQUIPMENT_ORDER);
 
 /** What one pilot carries, and how many pieces they may still choose. */
 export class Inventory {

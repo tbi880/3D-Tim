@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { BATTLE_ROYALE } from '../../config/battleRoyale.js';
 import { isTouchDevice } from '../../input/device.js';
 import { OUTRO_ACT } from '../../modes/battleRoyale/BattleRoyalePresenter.js';
-import { rosterBySide } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { introWords, rosterBySide } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
 
 /**
@@ -92,14 +92,16 @@ function MatchIntro({ match, intro, session }) {
     }, [session, skipped]);
 
     const entering = t('mp.intro.entering', { seconds: match.intro });
+    // (The evacuation's story or conquest's: each has its own words.)
+    const words = introWords(match);
     const votes = match.skip ?? { voted: 0, voters: 0 };
     if (skipped) {
         // Skipped: the show goes on behind, dimmed, until everybody is ready; meanwhile, who is on which side.
         return (
             <div className="eod-cinematic eod-intro">
-                <h2 className="eod-cinematic-title">{t('mp.intro.title')}</h2>
-                <p className="eod-intro-line">{t('mp.intro.line3')}</p>
-                <p className="eod-intro-line eod-intro-line--last">{t('mp.intro.goal')}</p>
+                <h2 className="eod-cinematic-title">{t(words.title)}</h2>
+                <p className="eod-intro-line">{t(words.brief)}</p>
+                <p className="eod-intro-line eod-intro-line--last">{t(words.goal)}</p>
                 <ol className="eod-intro-sides">
                     {rosterBySide(match).map((side) => (
                         <SideCard key={side.faction} side={side} yours={side.faction === match.you?.faction} localId={match.localId} />
@@ -110,12 +112,12 @@ function MatchIntro({ match, intro, session }) {
         );
     }
     // The lines that say what to do stand out from the story.
-    const goal = intro.line >= BATTLE_ROYALE.intro.goalFrom;
+    const goal = intro.line >= words.goalFrom;
     return (
         <div className="eod-cinematic eod-intro eod-intro--show" onClick={skip}>
-            {intro.line === 0 && <h2 className="eod-cinematic-title">{t('mp.intro.title')}</h2>}
+            {intro.line === 0 && <h2 className="eod-cinematic-title">{t(words.title)}</h2>}
             {/* Keyed by the line, so each comes in afresh. */}
-            <p key={intro.line} className={`eod-intro-caption ${goal ? 'eod-intro-caption--last' : ''}`}>{t(`mp.intro.line${intro.line + 1}`)}</p>
+            <p key={intro.line} className={`eod-intro-caption ${goal ? 'eod-intro-caption--last' : ''}`}>{t(words.line(intro.line))}</p>
             {intro.sides && <SideChips match={match} />}
             <p className="eod-cinematic-footnote">
                 {t(IS_TOUCH ? 'mp.intro.skipTouch' : 'mp.intro.skip')} · {votes.voted > 0 ? `${t('mp.intro.votes', votes)} · ` : ''}{entering}

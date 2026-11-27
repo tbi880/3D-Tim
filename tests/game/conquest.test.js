@@ -1,0 +1,325 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { BATTLE_ROYALE, PLAYER_FACTIONS, STAR_SYSTEM } from '../../src/game/config/battleRoyale.js';
+import { CONQUEST } from '../../src/game/config/conquest.js';
+import { FACTION } from '../../src/game/config/gameConfig.js';
+import { destroyShip } from '../../src/game/core/systems/damage.js';
+import { BR_EVENT, BR_REQUEST } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
+import { clockText, conquestStandings, isConquest, sanitizeBattleRoyaleState } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
+import { PLANET_STATUS } from '../../src/game/modes/battleRoyale/collapse.js';
+import { INTRO_ACT, introMoment } from '../../src/game/modes/battleRoyale/introShow.js';
+import { planSide } from '../../src/game/modes/battleRoyale/strategy.js';
+import { ConquestClock } from '../../src/game/modes/conquest/ConquestClock.js';
+import { CONQUEST_MODE, ConquestMode, conquestWinner } from '../../src/game/modes/conquest/ConquestMode.js';
+import { DEFAULT_GAME_MODE, GAME_MODES, GAME_MODE_ORDER, gameModeOf, knownGameMode } from '../../src/game/modes/index.js';
+import { MATCH_PHASE } from '../../src/game/net/match/matchState.js';
+import { WORLD_EVENT } from '../../src/game/net/protocol.js';
+import { MatchServer } from '../../src/game/net/server/MatchServer.js';
+import { createTestMatch, createTestServer } from './support/matchHarness.js';
+
+/**
+ * Conquest: the evacuation's rules with no collapse, settled on a clock by who holds the most
+ * planets (modes/conquest/). Played on a bare server, as the evacuation's own tests are.
+ */
+
+const { DAWN, UMBRA, PIRATE } = FACTION;
+const PLANETS = STAR_SYSTEM.planets.map((planet) => planet.id);
+const [INNERMOST, SECOND, THIRD] = PLANETS;
+
+/** A conquest match with every pilot put on a chosen side at a chosen planet, engines stopped, and no garrisons anywhere. */
+function arrange(seats, settings = {}) {
+    const names = Object.keys(seats);
+    const game = createTestServer(names, { start: { mode: CONQUEST_MODE, settings } });
+    const { server, mode } = game;
+    const told = new Map();
+    for (const place of mode.places.values()) {
+        for (const ship of [...place.zone.world.ships]) {
+            if (ship.alive && !ship.isPlayer && !ship.invulnerable && ship.faction !== FACTION.NEUTRAL) place.zone.world.removeShip(ship);
+        }
+        place.hangars = [];
+    }
+    for (const [name, [faction, planet]] of Object.entries(seats)) {
+        const contestant = mode.contestants.get(name);
+        const { pilot } = contestant;
+        pilot.zone.world.removeShip(pilot.ship);
+        contestant.faction = faction;
+        contestant.start = mode.places.get(planet);
+        const ship = mode.launch(contestant, contestant.start, { warpIn: false });
+        ship.throttle = 0;
+        const heard = [];
+        told.set(name, heard);
+        const tell = pilot.tell.bind(pilot);
+        pilot.tell = (...entry) => { heard.push(entry); tell(...entry); };
+    }
+    mode.sidesAtStart = new Set(Object.values(seats).map(([faction]) => faction));
+    game.ship = (name) => server.pilots.get(name).ship;
+    game.who = (name) => mode.contestants.get(name);
+    game.ask = (name, request, data = {}) => mode.onRequest(server.pilots.get(name), request, data);
+    game.state = (name) => mode.describeState(server.pilots.get(name));
+    game.told = (name, event) => told.get(name).filter((entry) => entry[0] === WORLD_EVENT.MODE && entry[1] === event).map((entry) => entry[2]);
+    game.take = (name) => {
+        const ship = game.ship(name);
+        ship.position.copy(mode.placeOf(game.who(name)).station.mouth);
+        ship.velocity.set(0, 0, 0);
+        game.ask(name, BR_REQUEST.DOCK);
+        game.run(game.who(name).dock.seconds + 0.2);
+    };
+    game.moveTo = (name, planet) => {
+        const contestant = game.who(name);
+        contestant.pilot.zone.world.removeShip(contestant.pilot.ship);
+        mode.launch(contestant, mode.places.get(planet), { warpIn: false }).throttle = 0;
+    };
+    game.shootDown = (name) => destroyShip(server.pilots.get(name).zone.world, game.ship(name), null);
+    /** Jumps the match's clock to `left` seconds before its end. */
+    game.skipToLeft = (left) => { server.time = mode.startedAt + mode.clock.endsAt - left; game.run(0.1); };
+    return game;
+}
+
+test('conquest is a mode of its own, offered after the evacuation', () => {
+    assert.deepEqual(GAME_MODE_ORDER, [DEFAULT_GAME_MODE, CONQUEST_MODE]);
+    assert.equal(gameModeOf({ mode: CONQUEST_MODE }), GAME_MODES.conquest);
+    assert.ok(GAME_MODES.conquest.createRules({ mode: CONQUEST_MODE, seed: 1, settings: {}, players: [] }) instanceof ConquestMode);
+    assert.equal(knownGameMode(CONQUEST_MODE), CONQUEST_MODE);
+    assert.equal(knownGameMode('somethingElse'), DEFAULT_GAME_MODE);
+    assert.equal(CONQUEST.seconds, 900, 'a match is settled after fifteen minutes');
+});
+
+test('the clock counts fifteen minutes down, and no planet ever falls in', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    assert.ok(game.mode.clock instanceof ConquestClock);
+    assert.equal(game.state('ann').mode, CONQUEST_MODE);
+    assert.equal(game.state('ann').conquest.seconds, 900);
+    game.run(5);
+    assert.equal(game.state('ann').conquest.left, 895);
+    game.skipToLeft(30);
+    const state = game.state('ann');
+    assert.equal(state.phase, MATCH_PHASE.PLAYING);
+    assert.equal(state.finalStand, null);
+    for (const planet of state.planets) {
+        assert.equal(planet.status, PLANET_STATUS.SAFE);
+        assert.equal(planet.changesIn, null);
+        assert.equal(planet.fallsAt, null);
+    }
+    assert.ok(game.ship('ann').alive && game.ship('bo').alive, 'nothing drains a ship anywhere');
+});
+
+test('when time is up the side that holds the most planets has won', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    game.take('ann');
+    game.moveTo('ann', THIRD);
+    game.take('ann');
+    game.take('bo');
+    assert.deepEqual(game.state('bo').conquest.tally, { [DAWN]: 2, [UMBRA]: 1, [PIRATE]: 0 });
+    game.skipToLeft(1);
+    assert.equal(game.mode.result, null, 'not before the clock is out');
+    game.run(1.2);
+    assert.equal(game.mode.result.winner, DAWN);
+    const state = game.state('bo');
+    assert.equal(state.phase, MATCH_PHASE.OVER);
+    assert.equal(state.winner, DAWN);
+    assert.equal(state.conquest.left, 0);
+    assert.equal(state.record.length, 2, 'the match goes on record as any other does');
+});
+
+test('a planet can be taken back, and the count follows', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, INNERMOST] });
+    game.take('ann');
+    assert.equal(game.state('ann').conquest.tally[DAWN], 1);
+    game.take('bo');
+    assert.deepEqual(game.state('ann').conquest.tally, { [DAWN]: 0, [UMBRA]: 1, [PIRATE]: 0 });
+    game.skipToLeft(0);
+    game.run(0.2);
+    assert.equal(game.mode.result.winner, UMBRA);
+});
+
+test('sides that hold as many planets are told apart by how long they have held them; nobody wins if that is the same too', () => {
+    assert.equal(conquestWinner({ [DAWN]: 2, [UMBRA]: 2, [PIRATE]: 1 }, { [DAWN]: 300, [UMBRA]: 420, [PIRATE]: 800 }), UMBRA);
+    assert.equal(conquestWinner({ [DAWN]: 0, [UMBRA]: 0, [PIRATE]: 0 }, { [DAWN]: 0, [UMBRA]: 0, [PIRATE]: 0 }), null);
+    assert.equal(conquestWinner({ [DAWN]: 3, [UMBRA]: 2, [PIRATE]: 1 }, { [DAWN]: 1, [UMBRA]: 900, [PIRATE]: 900 }), DAWN, 'planets first');
+    assert.equal(conquestWinner({ [DAWN]: 1, [UMBRA]: 1, [PIRATE]: 1 }, { [DAWN]: 50.2, [UMBRA]: 50.9, [PIRATE]: 50.5 }), null, 'held to the second');
+
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    game.take('ann');
+    game.run(20);
+    game.take('bo');
+    const { held, tally } = game.state('ann').conquest;
+    assert.equal(tally[DAWN], tally[UMBRA]);
+    assert.ok(held[DAWN] > held[UMBRA] + 15, 'the Federation has held its planet for longer');
+    game.skipToLeft(0);
+    game.run(0.2);
+    assert.equal(game.mode.result.winner, DAWN);
+
+    const nobody = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    nobody.skipToLeft(0);
+    nobody.run(0.2);
+    assert.deepEqual(nobody.mode.result.winner, null);
+    assert.equal(nobody.state('ann').phase, MATCH_PHASE.OVER);
+});
+
+test('who holds a planet is known to everybody, what stands there only to a side with eyes on it', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, THIRD] });
+    game.take('ann');
+    const seen = game.state('bo').planets.find((planet) => planet.id === INNERMOST);
+    assert.equal(seen.known, false);
+    assert.equal(seen.owner, DAWN);
+    assert.equal(seen.forces, null);
+    const clean = sanitizeBattleRoyaleState(game.state('bo'));
+    assert.equal(clean.planets.find((planet) => planet.id === INNERMOST).owner, DAWN, 'and a device keeps it');
+    assert.deepEqual(game.told('bo', BR_EVENT.PLANET_TAKEN), [{ planet: INNERMOST, faction: DAWN, former: null }]);
+    assert.deepEqual(game.told('ann', BR_EVENT.PLANET_TAKEN), [], 'whoever is there was told it was captured');
+});
+
+test('nobody is out of a conquest match: a side with every pilot down comes back, and keeps what it holds', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    game.take('ann');
+    game.shootDown('ann');
+    game.run(1);
+    assert.deepEqual(game.state('ann').out, []);
+    assert.equal(game.mode.result, null, 'the last side flying has not won');
+    assert.equal(game.mode.places.get(INNERMOST).owner, DAWN);
+    const { respawn } = game.state('ann').you;
+    assert.deepEqual(respawn.stations, [INNERMOST]);
+    assert.equal(respawn.reentry, null);
+    game.run(CONQUEST.respawn.wait);
+    game.ask('ann', BR_REQUEST.RESPAWN, { at: INNERMOST });
+    assert.ok(game.who('ann').alive);
+});
+
+test('a pilot whose side holds no station jumps back into the system where it entered it', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    game.moveTo('ann', THIRD);
+    game.shootDown('ann');
+    game.run(1);
+    const { respawn } = game.state('ann').you;
+    assert.deepEqual(respawn.stations, []);
+    assert.equal(respawn.reentry, INNERMOST);
+    assert.equal(sanitizeBattleRoyaleState(game.state('ann')).you.respawn.reentry, INNERMOST);
+    game.run(CONQUEST.respawn.wait - 2);
+    assert.equal(game.who('ann').alive, false, 'not before the wait is over');
+    game.run(1.5);
+    assert.ok(game.who('ann').alive);
+    assert.equal(game.who('ann').pilot.zone.id, INNERMOST);
+    assert.deepEqual(game.told('ann', BR_EVENT.REENTERED), [{ planet: INNERMOST }]);
+    assert.ok(game.state('ann').you.jump.cooldown <= BATTLE_ROYALE.respawn.jumpCooldown, 'with the short charge of a ship that has come back');
+});
+
+test('the wait to come back grows more slowly than in the evacuation, and stops growing', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    const waits = [0, 1, 2, 3, 4, 5, 9].map((respawns) => game.mode.respawnWait(respawns));
+    assert.deepEqual(waits, [10, 15, 20, 25, 30, 30, 30]);
+});
+
+test('everybody is told how long is left, at the moments worth it', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    game.skipToLeft(601);
+    assert.deepEqual(game.told('ann', BR_EVENT.TIME_LEFT), []);
+    game.run(2);
+    assert.deepEqual(game.told('ann', BR_EVENT.TIME_LEFT), [{ seconds: 600 }]);
+    game.skipToLeft(301);
+    game.run(2);
+    game.skipToLeft(61);
+    game.run(2);
+    game.skipToLeft(11);
+    game.run(2);
+    assert.deepEqual(game.told('bo', BR_EVENT.TIME_LEFT).map((entry) => entry.seconds), [600, 300, 60, 10]);
+});
+
+test('a quick room plays a shorter match', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] }, { pace: 'quick' });
+    assert.equal(game.state('ann').conquest.seconds, Math.round(900 * BATTLE_ROYALE.paces.quick.timeScale));
+});
+
+test('a conquest match is handed on to another device with its clock and its count', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    game.take('ann');
+    game.run(30);
+    const checkpoint = JSON.parse(JSON.stringify(game.server.capture()));
+    const before = game.state('bo').conquest;
+    let time = game.server.time;
+    const mode = gameModeOf(game.info).createRules(game.info);
+    const server = new MatchServer({ info: game.info, mode, now: () => time, checkpoint });
+    server.start();
+    time += 1 / 30;
+    server.update(1 / 30);
+    const after = mode.describeState(server.pilots.get('bo')).conquest;
+    assert.ok(mode.clock instanceof ConquestClock);
+    assert.equal(after.seconds, before.seconds);
+    assert.ok(Math.abs(after.left - before.left) <= 1);
+    assert.deepEqual(after.tally, before.tally);
+    assert.ok(Math.abs(after.held[DAWN] - before.held[DAWN]) <= 1);
+});
+
+test('the computer-flown sides spread over the whole system instead of making for the gate', () => {
+    const place = (orbit, extra = {}) => ({
+        id: PLANETS[orbit], orbit, mine: false, swallowed: false, safeFor: Infinity, beingTaken: false, enemy: 0, friends: 0, units: 0, pilots: 0, underFire: false, losses: 0, ...extra,
+    });
+    const situation = {
+        places: PLANETS.map((_, orbit) => place(orbit, orbit === 4 ? { mine: true, units: 1 } : {})),
+        front: 0, gateOrbit: PLANETS.length - 1, flying: 2, fallen: 0, holdsStation: true, timing: { cooldown: 60, spool: 3 },
+        units: [
+            { key: 'a', orbit: 4, readyIn: 0, reach: 1, strength: 1, squad: false, current: null, fixed: null },
+            { key: 'b', orbit: 4, readyIn: 0, reach: 1, strength: 1, squad: false, current: null, fixed: null },
+        ],
+    };
+    const evacuation = planSide(situation);
+    const conquest = planSide(situation, CONQUEST.strategy);
+    const takes = (plan) => plan.tasks.filter((task) => task.task === 'take').map((task) => task.orbit);
+    assert.deepEqual(takes(evacuation), [0, 1, 2], 'the evacuation keeps to the planets the collapse is coming for');
+    assert.deepEqual(takes(conquest), [0, 1, 2, 3, 5], 'conquest goes for every station it does not hold');
+    const worth = new Set(conquest.tasks.filter((task) => task.task === 'take').map((task) => task.priority));
+    assert.equal(worth.size, 1, 'and none is worth more for lying further out');
+
+    // The side's last pilot in the air does not hide: nobody is ever out.
+    const alone = { ...situation, flying: 1, fallen: 1, units: [situation.units[0]] };
+    assert.equal(planSide(alone).orders.get('a').task, 'hide');
+    assert.notEqual(planSide(alone, CONQUEST.strategy).orders.get('a').task, 'hide');
+});
+
+test('a match of bots is fought to the clock, and somebody holds planets at the end', () => {
+    const game = createTestServer(['ann'], { start: { mode: CONQUEST_MODE, settings: { bots: 'fill', pace: 'quick' } } });
+    const { mode } = game;
+    game.run(mode.clock.endsAt + 1, 1 / 20);
+    assert.ok(mode.result, 'the match is over when the clock is');
+    const { tally } = mode.describeState(game.server.pilots.get('ann')).conquest;
+    assert.ok(Object.values(tally).reduce((sum, planets) => sum + planets, 0) > 0, `somebody took a planet: ${JSON.stringify(tally)}`);
+    assert.deepEqual([...mode.outSides], []);
+});
+
+test('the story before a conquest match is the flight across the system, alone', () => {
+    const { intro } = CONQUEST;
+    assert.deepEqual(intro.acts, [INTRO_ACT.ROAD]);
+    assert.equal(introMoment(0, intro).act, INTRO_ACT.ROAD);
+    assert.equal(introMoment(intro.seconds, intro).act, INTRO_ACT.ROAD);
+    assert.equal(introMoment(1, intro).line, 0);
+    assert.equal(introMoment(intro.lines[1] + 0.1, intro).line, 1, 'then what to do about it');
+    assert.equal(intro.goalFrom, 1);
+    assert.equal(introMoment(0, intro).sides, true);
+    assert.equal(introMoment(0, BATTLE_ROYALE.intro).act, INTRO_ACT.FALL, 'the evacuation still tells all four');
+});
+
+test('every device of a conquest match shows the clock and the count, and the result as soon as time is up', () => {
+    const match = createTestMatch(['host', 'ann'], { start: { mode: CONQUEST_MODE, settings: { pace: 'quick' } } });
+    match.run(1);
+    const [ann] = match.clients;
+    assert.ok(isConquest(ann.ui.match));
+    assert.equal(ann.ui.match.conquest.seconds, 270);
+    assert.equal(ann.match.presenter.conquest, true);
+    const standings = conquestStandings(ann.ui.match);
+    assert.deepEqual(standings.map((side) => side.faction), PLAYER_FACTIONS);
+    assert.ok(standings.every((side) => !side.leading), 'nobody leads before anybody holds anything');
+
+    const { mode } = match.server;
+    match.server.time = mode.startedAt + mode.clock.endsAt;
+    match.advanceClock(mode.clock.endsAt);
+    match.run(1);
+    assert.equal(ann.ui.match.phase, MATCH_PHASE.OVER);
+    assert.equal(ann.ui.phase, 'matchover', 'no ending is played first');
+    assert.equal(ann.ui.matchOutro ?? null, null);
+});
+
+test('clocks read as minutes and seconds', () => {
+    assert.equal(clockText(900), '15:00');
+    assert.equal(clockText(59.2), '1:00');
+    assert.equal(clockText(5), '0:05');
+    assert.equal(clockText(-3), '0:00');
+});

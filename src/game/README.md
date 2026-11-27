@@ -25,10 +25,23 @@ its older Penumbra-class sisters 3.4 km, and Lantern Station's ring 4.7 km. Figh
 big ones happen along their hulls, not at a point.
 
 There is also a multiplayer mode - one "Multiplayer" entry on the title menu, then LAN
-(devices on one Wi-Fi) or global (players anywhere, by quick match or room code): a battle
-royale across a collapsing star system, where sides take planets by docking at their
-stations - described in `net/README.md` (the machinery) and `modes/battleRoyale/` (the rules,
-starting at `BattleRoyaleMode.js`; tuning in `config/battleRoyale.js`). Its own keys: G star map,
+(devices on one Wi-Fi) or global (players anywhere, by quick match or room code) - played in
+one of two ways (`config/gameModes.js`; the player's choice is the `multiplayerMode` setting,
+made on the multiplayer menu, in a lobby or on the training page - `ui/multiplayer/ModeChoice.jsx`,
+in a headset a row of the same menus). **The evacuation** (its id in the code and on the wire is
+still `battleRoyale`): a battle royale across a collapsing star system, where sides take
+planets by docking at their stations - described in `net/README.md` (the machinery) and
+`modes/battleRoyale/` (the rules, starting at `BattleRoyaleMode.js`; tuning in
+`config/battleRoyale.js`). **Conquest** (`modes/conquest/`, tuning in `config/conquest.js`):
+the same system, sides and stations, but the sun holds - no planet falls in, nobody is ever
+out, and after fifteen minutes the side that holds the most planets has won (level: the side
+that has held its planets longer in all; still level: a draw). `ConquestMode` is the
+evacuation's rules on a clock that never swallows anything (`ConquestClock`), with its own
+comeback (a short wait, and a jump back in at the planet the side started at when it holds no
+station), strategy weights, events and a one-act story; every device presents it with the
+evacuation's presenter told which mode it is (`presenter.conquest`), which shows the count
+(`ConquestScore` in `ui/multiplayer/MatchHud.jsx`) in place of the collapse. Tests:
+`tests/game/conquest.test.js`. Their keys: G star map,
 E dock / let go, I equipment, U refit, B reinforcements, K the death replay. In a headset the star map is a picture
 on the menu panel (`xr/vrStarMap.js`), and a pilot who is shot down chooses where to come back
 on the same picture: the stations they may (or for now may not) come back to are marked on it,
@@ -460,7 +473,10 @@ makes both fleets and the computer-flown pilots gentler and gives the trainee a 
 own of whatever hits them (`BATTLE_ROYALE.training`; the difficulty's `pilots`). Being alone it
 can stand still - `GameSession.canFreeze` - under the menu and under a card: its seat runs the
 server and the client on a clock that only moves when the seat is updated.
-It is taught by `modes/battleRoyale/TrainingCoach.js`, which the presenter has in such a match:
+A training match is played in the mode the pilot chose (`startTraining(side, { mode })`); the
+first time a pilot chooses conquest they are asked whether to learn it first (`conquestSeen`).
+It is taught by `modes/battleRoyale/TrainingCoach.js` (`LESSONS` for the evacuation,
+`CONQUEST_LESSONS` for conquest), which the presenter has in such a match:
 it watches the match state and has `Tutorial.showTip` put up the cards of `TRAINING_CARDS`
 (`config/tutorial.js`), each once and never close on another (`training.coach`). A card's
 `topic` is `operation` (a control, taught when it is first of use; an action card waits until

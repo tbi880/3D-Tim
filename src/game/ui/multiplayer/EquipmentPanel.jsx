@@ -1,5 +1,5 @@
 import { BATTLE_ROYALE } from '../../config/battleRoyale.js';
-import { EQUIPMENT, EQUIPMENT_ORDER, EQUIPMENT_TEXT_PARAMS } from '../../modes/battleRoyale/equipment.js';
+import { EQUIPMENT, EQUIPMENT_TEXT_PARAMS, equipmentOffered } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
 
 /**
@@ -24,12 +24,13 @@ export const EQUIPMENT_ICONS = Object.freeze({
  * @param {(item: string) => import('react').ReactNode} props.action what goes under each card's text (a button, a count...)
  * @param {string | null} [props.selected] the piece to show as chosen
  * @param {readonly string[]} [props.recommended] pieces to mark as worth taking first (a training match: config/battleRoyale.js `training.gear`)
+ * @param {string} [props.mode] the mode the pieces are for (config/gameModes.js): each offers its own (equipment.js `equipmentOffered`)
  */
-export function EquipmentList({ action, selected = null, recommended = [] }) {
+export function EquipmentList({ action, selected = null, recommended = [], mode = undefined }) {
     const t = useT();
     return (
         <ul className="eod-gear-list">
-            {EQUIPMENT_ORDER.map((item) => (
+            {equipmentOffered(mode).map((item) => (
                 <li key={item} className={`eod-gear-card ${selected === item ? 'eod-gear-card--chosen' : ''} ${recommended.includes(item) ? 'eod-gear-card--recommended' : ''}`}>
                     {recommended.includes(item) && <em className="eod-gear-recommended">{t('mp.training.gear.recommended')}</em>}
                     <span className="eod-gear-icon" aria-hidden="true">{EQUIPMENT_ICONS[item]}</span>
@@ -62,6 +63,7 @@ export function GearAdvice({ side }) {
  */
 export default function EquipmentPanel({ session }) {
     const you = useGameStore((state) => state.match?.you);
+    const mode = useGameStore((state) => state.match?.mode);
     // In a training match the stores say which pieces suit the pilot's side.
     const training = useGameStore((state) => Boolean(state.matchTraining));
     const t = useT();
@@ -77,6 +79,7 @@ export default function EquipmentPanel({ session }) {
             </p>
             {training && <GearAdvice side={you.faction} />}
             <EquipmentList
+                mode={mode}
                 recommended={training ? BATTLE_ROYALE.training.gear[you.faction] : undefined}
                 action={(item) => (
                     <>

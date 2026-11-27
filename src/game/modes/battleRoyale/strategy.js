@@ -237,7 +237,8 @@ export function planSide(situation, tuning = TUNING) {
     // nobody flying, the side would be out of the match. (With no station to come back to,
     // the others can only be brought back by taking one, and that is worth the risk.)
     const pilots = free.filter((unit) => !unit.squad);
-    if (situation.flying === 1 && situation.fallen > 0 && situation.holdsStation && pilots.length === 1) {
+    // (Not where nobody is ever out of the match: `lieLow` false, conquest.)
+    if (tuning.lieLow !== false && situation.flying === 1 && situation.fallen > 0 && situation.holdsStation && pilots.length === 1) {
         const [last] = pilots;
         const hiding = hideout(last, situation, tuning);
         if (hiding) {
@@ -327,7 +328,7 @@ export class WarCouncil {
             this.tasks = [];
             return;
         }
-        const plan = planSide(this.survey(units));
+        const plan = planSide(this.survey(units), this.mode.strategyTuning ?? TUNING);
         this.orders = plan.orders;
         this.tasks = plan.tasks;
     }

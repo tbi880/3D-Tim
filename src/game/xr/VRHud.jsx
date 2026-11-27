@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { BATTLE_ROYALE } from '../config/battleRoyale.js';
+import { CONQUEST } from '../config/conquest.js';
 import { TUTORIAL_TIPS } from '../config/tutorial.js';
 import { CHARACTERS } from '../config/characters.js';
 import { TIDE_ALERTS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { translate } from '../i18n/index.js';
-import { EVENT_TONE, HEAD_UP_EFFECTS, describeLoadout, eventAlerts, jumpStatusText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
+import { EVENT_TONE, HEAD_UP_EFFECTS, clockText, conquestStandings, describeLoadout, eventAlerts, introWords, isConquest, jumpStatusText, planetStateText, reentryText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
 import { CABIN_SCALE } from '../scene/CockpitCabin.jsx';
 import layout from '../scene/cockpitLayout.json';
 import { isHullHitOnPlayer, playerFeedback } from '../scene/effects/playerFeedback.js';
@@ -116,7 +116,6 @@ const SCORE_ROW_HEIGHT = 22;
 
 const FONT = '"PingFang SC", "Microsoft YaHei", Orbitron, sans-serif';
 /** The first line of the story before a match that says what to do (from it on the lines are drawn as the ones that matter). */
-const STORY_GOAL_LINE = BATTLE_ROYALE.intro.goalFrom;
 const percentText = (value) => `${Math.round(Math.max(0, Math.min(1, value)) * 100)}%`;
 
 /** Shared with the controller input: whether the comms line is still being typed out. */
@@ -307,6 +306,49 @@ export function drawTutorialCard(ctx, tutorial, t) {
  * Text overlays on the head-up pane (logical pixels). `scoreFeed`: see drawScoreFeed.
  * `feedTime`: the clock the message feed's lines are timed by (`session.feed.time`).
  */
+/** The sides' colours on the pane, as the page's HUD has them. */
+const SIDE_TEXT_COLORS = Object.freeze({ dawn: '#59d0ff', umbra: '#c88bff', pirate: '#ffb648' });
+
+/**
+ * Conquest: the clock with the planets each side holds round it, under the objective (where a
+ * story mission has its boss and escort bars; a match has none) - the page's ConquestScore.
+ * The side that would win now is brighter, the pilot's own underlined; from `CONQUEST.closing`
+ * seconds left the clock is amber and blinks.
+ */
+function drawConquestScore(ctx, match, t, now, centre, y) {
+    const { left } = match.conquest;
+    const closing = left <= CONQUEST.closing;
+    ctx.textAlign = 'center';
+    ctx.font = `700 20px ${FONT}`;
+    ctx.globalAlpha = closing && Math.floor(now * 2) % 2 === 1 ? 0.6 : 1;
+    drawShadowedText(ctx, clockText(left), centre, y, closing ? '#ffb648' : '#ffffff');
+    ctx.globalAlpha = 1;
+    const sides = conquestStandings(match);
+    // One side left of the clock, the others right of it, as on the page.
+    const slots = [-96, 84, 168];
+    sides.forEach(({ faction, planets, leading }, index) => {
+        const x = centre + slots[index];
+        const label = `${t(`mp.faction.${faction}`)} ${planets}`;
+        ctx.font = `${leading ? 700 : 600} 12px ${FONT}`;
+        ctx.globalAlpha = leading ? 1 : 0.8;
+        drawShadowedText(ctx, label, x, y - 3, SIDE_TEXT_COLORS[faction]);
+        ctx.globalAlpha = 1;
+        if (faction === match.you.faction) {
+            const half = ctx.measureText(label).width / 2;
+            ctx.fillStyle = SIDE_TEXT_COLORS[faction];
+            ctx.fillRect(x - half, y + 2, half * 2, 1.5);
+        }
+    });
+}
+
+/** How the comeback of a pilot who is down stands, in a line (what the replay and the watch view say under their own). */
+function comebackLine(t, you) {
+    if (you.out) return t('mp.out.title');
+    if (you.respawn?.reentry) return reentryText(t, you.respawn);
+    if (you.respawn?.wait > 0) return t('mp.respawn.waiting', { seconds: you.respawn.wait });
+    return you.respawn?.stations.length ? t('mp.respawn.choose', { seconds: you.respawn.choose ?? 0 }) : t('mp.respawn.noStation');
+}
+
 function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
     const [width, height] = VIEW_LOGICAL;
     const centre = width / 2;
@@ -362,6 +404,7 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         ctx.fillRect(centre - 110, barY + 7, 220 * ship.hull, 2);
         barY += 26;
     }
+    if (state.match?.you && isConquest(state.match) && state.match.intro == null) drawConquestScore(ctx, state.match, t, now, centre, 116);
 
     // Alerts, just above the reticle.
     const hud = state.hud;
@@ -402,7 +445,7 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         const here = state.match.planets.find((planet) => planet.id === pilot.planet);
         const drive = watched?.dock ? t('mp.watch.docking', { name: watched.name, seconds: Math.ceil(watched.dock.left) })
             : `${t('mp.hud.jump')}: ${jumpStatusText(t, pilot.jump, pilot.equipment)}`;
-        const place = here ? `${t(`mp.planet.${here.id}`)} · ${t(`mp.hud.status.${here.status}`)}${here.changesIn !== null ? ` ${here.changesIn}s` : ''}` : '';
+        const place = here ? `${t(`mp.planet.${here.id}`)} · ${planetStateText(t, state.match, here)}${here.changesIn !== null ? ` ${here.changesIn}s` : ''}` : '';
         ctx.textAlign = 'center';
         ctx.font = `600 11px ${FONT}`;
         const line = [watched ? null : t(`mp.faction.${you.faction}`), place, drive].filter(Boolean).join(' · ');
@@ -451,9 +494,7 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         // The replay of the pilot's own last flight (the menu is away for it): that it is one and what is left of it,
         // how the comeback stands meanwhile, and A to end it.
         if (!you.alive && state.matchReplay?.playing) {
-            const comeback = you.out ? t('mp.out.title')
-                : you.respawn?.wait > 0 ? t('mp.respawn.waiting', { seconds: you.respawn.wait })
-                    : you.respawn?.stations.length ? t('mp.respawn.choose', { seconds: you.respawn.choose ?? 0 }) : t('mp.respawn.noStation');
+            const comeback = comebackLine(t, you);
             ctx.textAlign = 'center';
             ctx.font = `700 13px ${FONT}`;
             drawShadowedText(ctx, `● ${t('mp.replay.title')}  ${t('mp.replay.left', { seconds: state.matchReplay.left })}`, centre, height / 2 + 26, '#ff8a8a');
@@ -462,9 +503,7 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         } else if (!you.alive && you.watching && state.matchWatchView) {
             const player = state.match.players.find((entry) => entry.id === you.watching);
             const name = player ? `${player.name} · ${t(`ship.${player.classId}`)}` : '';
-            const comeback = you.out ? t('mp.out.title')
-                : you.respawn?.wait > 0 ? t('mp.respawn.waiting', { seconds: you.respawn.wait })
-                    : you.respawn?.stations.length ? t('mp.respawn.choose', { seconds: you.respawn.choose ?? 0 }) : t('mp.respawn.noStation');
+            const comeback = comebackLine(t, you);
             ctx.textAlign = 'center';
             ctx.font = `700 13px ${FONT}`;
             drawShadowedText(ctx, `${t('mp.watch.label')}  ${name}`, centre, height / 2 + 26, '#59d0ff');
@@ -820,7 +859,7 @@ export default function VRHud({ game, seatRef }) {
         if (story && local.textTimer <= 0) {
             local.textTimer = 1 / TEXT_RATE;
             beginLogicalFrame(textPane);
-            drawStoryCaption(textPane.ctx, storyCaption(store.matchIntro, store.match, t, STORY_GOAL_LINE), VIEW_LOGICAL[0], FONT);
+            drawStoryCaption(textPane.ctx, storyCaption(store.matchIntro, store.match, t, introWords(store.match).goalFrom), VIEW_LOGICAL[0], FONT);
             textPane.commit();
         }
         if (headUp) {

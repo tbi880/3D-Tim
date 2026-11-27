@@ -1,5 +1,5 @@
 import { BATTLE_ROYALE, PLAYER_FACTIONS } from '../config/battleRoyale.js';
-import { isBattle } from '../modes/battleRoyale/battleRoyaleState.js';
+import { isBattle, isConquest } from '../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../modes/battleRoyale/collapse.js';
 import { FALL_PHASE } from '../modes/battleRoyale/planetFall.js';
 import { drawCachedBackdrop, isGatePlanet, lookOf, paintPlanet, paintPlanetFall } from '../ui/systemChart.js';
@@ -103,11 +103,13 @@ export function drawStarMap(ctx, x, y, width, match, t, { marks = null, focus = 
     const seconds = fallSeconds(clock);
     const moment = {};
     const { planets, you } = match;
+    // Conquest: no planet falls in, and whose each station is is the score - known of every planet, and said under its name.
+    const conquest = isConquest(match);
     const { cell, xs: planetXs } = mapColumns(x, width, planets.length);
     const centreY = y + 62;
     drawCachedBackdrop(ctx, {
         x: x - 24, y, width: width + 48, height: MAP_HEIGHT, eclipticY: centreY, sunEdge: x + 30, planetXs, captionY: y + MAP_HEIGHT - 8,
-    }, { sun: t('mp.map.sun'), outer: t('mp.map.outer') }, { font: MAP_FONT, scale: 1.55 });
+    }, conquest ? { sun: t('mp.conquest.map.sun'), outer: t('mp.conquest.map.outer') } : { sun: t('mp.map.sun'), outer: t('mp.map.outer') }, { font: MAP_FONT, scale: 1.55 });
     ctx.save();
     ctx.textBaseline = 'alphabetic';
 
@@ -162,8 +164,13 @@ export function drawStarMap(ctx, x, y, width, match, t, { marks = null, focus = 
         ctx.fillText(t(`mp.planet.${planet.id}`), cx, centreY + 56);
         ctx.fillStyle = color;
         ctx.font = `600 15px ${MAP_FONT}`;
-        const status = gate && planet.status === PLANET_STATUS.SAFE ? t('mp.map.gate') : t(`mp.hud.status.${planet.status}`);
-        ctx.fillText(planet.changesIn === null ? status : `${status} ${planet.changesIn}s`, cx, centreY + 77);
+        if (conquest) {
+            ctx.fillStyle = planet.owner ? SIDE_COLORS[planet.owner] : 'rgba(225, 240, 255, 0.6)';
+            ctx.fillText(planet.owner ? t(`mp.faction.${planet.owner}`) : t('mp.conquest.hud.neutral'), cx, centreY + 77);
+        } else {
+            const status = gate && planet.status === PLANET_STATUS.SAFE ? t('mp.map.gate') : t(`mp.hud.status.${planet.status}`);
+            ctx.fillText(planet.changesIn === null ? status : `${status} ${planet.changesIn}s`, cx, centreY + 77);
+        }
 
         ctx.font = `700 16px ${MAP_FONT}`;
         if (!planet.known) {

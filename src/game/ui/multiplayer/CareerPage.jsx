@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { loadLeaderboard, loadMatches, refreshCareer, useAccountStore, useSignedIn } from '../../net/account/accountStore.js';
+import { gameModeText } from '../../config/gameModes.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
 import { clockText, ladderText, playTimeText, rankText, tierName, winRate } from '../careerText.js';
 import './multiplayer.css';
@@ -87,7 +88,7 @@ function MatchRow({ match }) {
             <button type="button" className="eod-career-match-line" aria-expanded={open} onClick={() => setOpen(!open)}>
                 <strong>{settled ? t(`career.match.outcome.${match.outcome}`) : t(`career.match.status.${match.status}`)}</strong>
                 <span>
-                    {t(`career.match.queue.${match.queue}`)}
+                    {t(`career.match.queue.${match.queue}`)} · {t(gameModeText(match.mode).name)}
                     <small>{date(match.endedAt, true)} · {clockText(match.durationSeconds)}</small>
                 </span>
                 <span>

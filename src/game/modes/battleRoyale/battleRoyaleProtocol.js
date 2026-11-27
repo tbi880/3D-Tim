@@ -85,6 +85,13 @@ export const BR_EVENT = Object.freeze({
     DROP_TAKEN: 'dropTaken',
     /** { planet, reason: DROP_END } - nobody took it */
     DROP_LOST: 'dropLost',
+    // Conquest only (modes/conquest/ConquestMode.js):
+    /** { planet, faction, former } - a side took a planet somewhere else in the system (those at the planet hear `captured`, the side that lost it `stationLost`) */
+    PLANET_TAKEN: 'planetTaken',
+    /** { seconds } - so much of the match is left */
+    TIME_LEFT: 'timeLeft',
+    /** { planet } - shot down with no station to come back to: the player has jumped back into the system at that planet */
+    REENTERED: 'reentered',
 });
 
 /** Why a supply pod is gone with nobody having taken it. */

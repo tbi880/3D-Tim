@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import AuthPanel from '../../../Tools/AuthPanel';
 import { useAuthStore } from '../../../hooks/useAuthStore';
 import { BATTLE_ROYALE, MAX_PLAYERS } from '../../config/battleRoyale.js';
+import { gameModeText, knownGameMode } from '../../config/gameModes.js';
 import { LAN_ERROR, LAN_STATUS, LOBBY_SCOPE, ROOM_STATE, ROOM_VISIBILITY } from '../../net/lobby/LanMultiplayer.js';
 import { useLanStore } from '../../net/lobby/lanStore.js';
 import { LINK_STATUS } from '../../net/transport/PeerLink.js';
@@ -11,6 +12,7 @@ import Hangar from '../Hangar.jsx';
 import { hangarImage } from '../hangarImages.js';
 import { shipAbilityText } from '../shipText.js';
 import { EquipmentList } from './EquipmentPanel.jsx';
+import ModeChoice, { useChosenMode } from './ModeChoice.jsx';
 import './multiplayer.css';
 
 /**
@@ -20,6 +22,11 @@ import './multiplayer.css';
  * the quartermaster's stores. The ship is chosen on a page of its own, the hangar the title
  * screen uses (ui/Hangar.jsx), opened from the lobby before a room or from inside one.
  * It only shows the LAN store and calls LanMultiplayer; nothing is decided here.
+ *
+ * Which mode is played (ModeChoice.jsx) is chosen before a room: a quick match looks for a room
+ * of that mode, and a room opened here plays it. In a room it is the room's: its host can
+ * change it while the room gathers (not in a public room, which was found by its mode), and
+ * everybody else reads it - a room found on the Wi-Fi or by its code may play either.
  */
 
 const PACES = Object.keys(BATTLE_ROYALE.paces);
@@ -237,13 +244,15 @@ function RoomOptions({ lan, room }) {
     const t = useT();
     const pace = room.settings?.pace ?? BATTLE_ROYALE.defaultPace;
     const editable = lan.isHost;
+    // (What the pace does depends on the mode: how fast the planets fall in, or how long the match is.)
+    const paceHint = t(gameModeText(room.mode).paceHint[pace] ?? `mp.lan.paceHint.${pace}`);
     const setPace = () => lan.setOptions({ settings: { ...room.settings, pace: next(PACES, pace) } });
     const setSeats = () => lan.setOptions({ maxPlayers: next(SEATS.filter((seats) => seats >= room.players.length), room.maxPlayers) });
     const bots = room.settings?.bots ?? BATTLE_ROYALE.bots.defaultSetting;
     const setBots = () => lan.setOptions({ settings: { ...room.settings, bots: next(BOT_SETTINGS, bots) } });
     return (
         <div className="eod-settings eod-lan-options">
-            <button type="button" className="eod-setting" disabled={!editable} title={t(`mp.lan.paceHint.${pace}`)} onClick={setPace}>
+            <button type="button" className="eod-setting" disabled={!editable} title={paceHint} onClick={setPace}>
                 <span>{t('mp.lan.pace')}</span><strong>{t(`mp.lan.pace.${pace}`)}</strong>
             </button>
             <button type="button" className="eod-setting" disabled={!editable} onClick={setSeats}>
@@ -252,7 +261,7 @@ function RoomOptions({ lan, room }) {
             <button type="button" className="eod-setting" disabled={!editable} title={t('mp.lan.botsHint', { count: BATTLE_ROYALE.bots.fillTo })} onClick={setBots}>
                 <span>{t('mp.lan.bots')}</span><strong>{t(`mp.lan.bots.${bots}`, { count: BATTLE_ROYALE.bots.fillTo })}</strong>
             </button>
-            <p className="eod-setting-hint">{t(`mp.lan.paceHint.${pace}`)}</p>
+            <p className="eod-setting-hint">{paceHint}</p>
         </div>
     );
 }
@@ -261,13 +270,14 @@ function RoomOptions({ lan, room }) {
  * The piece of equipment this player takes into the match. Nobody else in the room is told;
  * leaving it open is a choice too - it can be made at any time in the match.
  */
-function Loadout({ lan, editable }) {
+function Loadout({ lan, editable, mode }) {
     const chosen = useLanStore((state) => state.loadout.equipment);
     const t = useT();
     return (
         <div className="eod-lan-loadout">
             <h3 className="eod-lan-heading">{t('mp.lan.loadout')}</h3>
             <EquipmentList
+                mode={mode}
                 selected={chosen}
                 action={(item) => (
                     <button
@@ -309,11 +319,14 @@ function Room({ lan, onStart, onOpenShipPage }) {
     // Audio can only be unlocked inside a tap: the taps that lead into a match do it.
     const ready = () => { onStart(); lan.setReady(!self?.ready); };
     const start = () => { onStart(); lan.startMatch(); };
+    // What the room plays: its host's to change while it gathers - but not a public room's, which was found by its mode.
+    const mode = knownGameMode(room.mode);
+    const modeEditable = lan.isHost && inLobby && !isPublic;
 
     return (
         <div className="eod-lan-room-view">
             <div className="eod-lan-code-banner">
-                <span>{t(`mp.room.${room.visibility ?? ROOM_VISIBILITY.NETWORK}`)} · {t('mp.lan.roomCode')}</span>
+                <span>{t(`mp.room.${room.visibility ?? ROOM_VISIBILITY.NETWORK}`)} · {t(gameModeText(mode).name)} · {t('mp.lan.roomCode')}</span>
                 <strong>{room.code}</strong>
                 <span>{t('mp.lan.players', { count: room.players.length, max: room.maxPlayers })}</span>
             </div>
@@ -338,9 +351,11 @@ function Room({ lan, onStart, onOpenShipPage }) {
                     />
                 ))}
             </ul>
+            {modeEditable && <ModeChoice compact value={mode} onChoose={(chosen) => lan.setGameMode(chosen)} />}
+            <p className="eod-lan-rules eod-lan-rules--room">{t(gameModeText(mode).rules)}</p>
             <ShipSummary disabled={!inLobby} onOpen={onOpenShipPage} />
             {!isPublic && <RoomOptions lan={lan} room={room} />}
-            <Loadout lan={lan} editable={inLobby} />
+            <Loadout lan={lan} editable={inLobby} mode={mode} />
             {!inLobby && <p className="eod-lan-empty">{t('mp.lan.matchRunning')}</p>}
             <div className="eod-lan-actions">
                 {!isPublic && lan.isHost && (
@@ -383,6 +398,8 @@ export default function LanLobby({ lan, session, scope = LOBBY_SCOPE.LAN, onStar
     const inRoom = useLanStore((state) => Boolean(state.room));
     // A room that is playing a match takes no change of ship.
     const shipLocked = useLanStore((state) => Boolean(state.room) && state.room.state !== ROOM_STATE.LOBBY);
+    const gameMode = useChosenMode();
+    const matching = useLanStore((state) => state.matching);
     const t = useT();
     const global = scope === LOBBY_SCOPE.GLOBAL;
     /**
@@ -442,7 +459,9 @@ export default function LanLobby({ lan, session, scope = LOBBY_SCOPE.LAN, onStar
             )}
             {status === LAN_STATUS.ONLINE && !inRoom && (
                 <>
-                    <p className="eod-lan-rules">{t('mp.lan.rules')}</p>
+                    {/* What to play: a quick match finds a room of this mode, a room opened here plays it. (Not while one is being looked for.) */}
+                    <ModeChoice value={gameMode} disabled={matching} onChoose={(chosen) => lan.setGameMode(chosen)} />
+                    <p className="eod-lan-rules">{t(gameModeText(gameMode).rules)}</p>
                     <Identity lan={lan} />
                     <ShipSummary onOpen={openShipPage} />
                     {global ? <GlobalBrowser lan={lan} onStart={onStart} /> : <RoomBrowser lan={lan} />}

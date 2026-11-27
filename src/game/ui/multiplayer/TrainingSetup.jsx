@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { BATTLE_ROYALE, MAX_PLAYERS, PLAYER_FACTIONS, SIDE_SEATS } from '../../config/battleRoyale.js';
+import { GAME_MODE, gameModeText } from '../../config/gameModes.js';
 import { useLanStore } from '../../net/lobby/lanStore.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
 import Hangar from '../Hangar.jsx';
 import { hangarImage } from '../hangarImages.js';
 import { shipAbilityText } from '../shipText.js';
 import { EquipmentList, GearAdvice } from './EquipmentPanel.jsx';
+import ModeChoice, { useChosenMode } from './ModeChoice.jsx';
 import './multiplayer.css';
 
 /**
@@ -16,16 +18,24 @@ import './multiplayer.css';
  * asks), and the ship and the piece of equipment to take, with a word on which pieces suit
  * that side. Nobody is waited for: the last button starts the match.
  *
+ * The match teaches the mode the pilot has chosen to play (ModeChoice.jsx) - the evacuation or
+ * conquest, each with cards of its own (modes/battleRoyale/TrainingCoach.js) - and the first
+ * screen says which, and lets them change it.
+ *
  * In a headset the same choices are rows of xr/VRTrainingMenu.js.
  */
 
-/** "First time in multiplayer?" - asked once, of a pilot who has not answered it yet. */
-export function TrainingQuestion({ onYes, onNo, onBack }) {
+/**
+ * "First time in multiplayer?" - asked once, of a pilot who has not answered it yet. And
+ * (`conquest`) "first time in conquest?", of one who knows multiplayer and chooses that mode
+ * for the first time: it is played differently enough to be worth a training match of its own.
+ */
+export function TrainingQuestion({ conquest = false, onYes, onNo, onBack }) {
     const t = useT();
     return (
         <div className="eod-menu eod-menu--modes eod-training-ask">
-            <h2 className="eod-hangar-title">{t('mp.training.ask.title')}</h2>
-            <p className="eod-training-text">{t('mp.training.ask.text')}</p>
+            <h2 className="eod-hangar-title">{t(conquest ? 'mp.conquest.ask.title' : 'mp.training.ask.title')}</h2>
+            <p className="eod-training-text">{t(conquest ? 'mp.conquest.ask.text' : 'mp.training.ask.text')}</p>
             <button type="button" className="eod-button eod-button--primary" onClick={onYes}>
                 {t('mp.training.ask.yes')}
                 <small>{t('mp.training.ask.yesHint')}</small>
@@ -36,12 +46,15 @@ export function TrainingQuestion({ onYes, onNo, onBack }) {
     );
 }
 
-/** The three sides as cards: what flying for each is like, and a button to take it. */
-function SideChoice({ onPick, onBack }) {
+/** The mode to learn, and the three sides as cards: what flying for each is like, and a button to take it. */
+function SideChoice({ lan, onPick, onBack }) {
+    const mode = useChosenMode();
     const t = useT();
     return (
         <div className="eod-lan eod-training">
             <h2 className="eod-hangar-title">{t('mp.training.side.title')}</h2>
+            <ModeChoice value={mode} onChoose={(chosen) => lan.setGameMode(chosen)} />
+            <p className="eod-mode-rules">{t(gameModeText(mode).rules)}</p>
             <p className="eod-training-text">{t('mp.training.side.text')}</p>
             <ul className="eod-training-sides">
                 {PLAYER_FACTIONS.map((side) => (
@@ -49,6 +62,8 @@ function SideChoice({ onPick, onBack }) {
                         <strong className={`eod-side--${side}`}>{t(`mp.faction.${side}`)}</strong>
                         <em>{t(`mp.training.side.tag.${side}`)}</em>
                         <p>{t(`mp.training.side.${side}`, { pilots: SIDE_SEATS[side] })}</p>
+                        {/* (Conquest: what the side's strength means for taking and holding planets.) */}
+                        {mode === GAME_MODE.CONQUEST && <p className="eod-training-side-plan">{t(`mp.conquest.side.${side}`)}</p>}
                         <button type="button" className="eod-button eod-button--primary" onClick={() => onPick(side)}>{t('mp.training.side.pick')}</button>
                     </li>
                 ))}
@@ -78,16 +93,18 @@ function ShipRow({ onOpen }) {
 /** The ship and the piece of equipment for the match, and the button that starts it. */
 function Loadout({ lan, side, onShipPage, onStart, onChangeSide, onBack }) {
     const chosen = useLanStore((state) => state.loadout.equipment);
+    const mode = useChosenMode();
     const t = useT();
     return (
         <div className="eod-lan eod-training">
-            <h2 className="eod-hangar-title">{t('mp.training.setup.title', { faction: t(`mp.faction.${side}`) })}</h2>
+            <h2 className="eod-hangar-title">{t('mp.training.setup.title', { faction: t(`mp.faction.${side}`) })} · {t(gameModeText(mode).name)}</h2>
             <p className="eod-training-text">{t('mp.training.setup.text', { bots: MAX_PLAYERS - 1 })}</p>
             <ShipRow onOpen={onShipPage} />
             <div className="eod-lan-loadout">
                 <h3 className="eod-lan-heading">{t('mp.lan.loadout')}</h3>
                 <GearAdvice side={side} />
                 <EquipmentList
+                    mode={mode}
                     selected={chosen}
                     recommended={BATTLE_ROYALE.training.gear[side]}
                     action={(item) => (
@@ -126,7 +143,7 @@ export default function TrainingSetup({ lan, session, side, onSide, onStart, onB
     /** While the ship page is open: the ship the pilot had on opening it, which Back gives them again. Null while it is closed. */
     const [shipBefore, setShipBefore] = useState(null);
 
-    if (!side) return <SideChoice onPick={onSide} onBack={onBack} />;
+    if (!side) return <SideChoice lan={lan} onPick={onSide} onBack={onBack} />;
     if (shipBefore !== null) {
         const cancel = () => {
             if (session.settings.playerShip !== shipBefore) session.updateSettings({ playerShip: shipBefore });

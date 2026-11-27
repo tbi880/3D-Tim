@@ -351,7 +351,7 @@ test('a well-formed state comes through unchanged in substance', () => {
     assert.equal(clean.you.upgrades.hull, 2);
     assert.equal(clean.you.upgrades.speed, 0, 'every rating is present');
     assert.equal(clean.you.loyalty, 'warned');
-    assert.deepEqual(clean.you.respawn, { wait: 0, stations: ['rust', 'veil'], contested: ['ember'], falling: ['haven'], choose: 17, next: 30 });
+    assert.deepEqual(clean.you.respawn, { wait: 0, stations: ['rust', 'veil'], contested: ['ember'], falling: ['haven'], choose: 17, next: 30, reentry: null });
     assert.deepEqual([clean.you.out, clean.you.watching, clean.out], [false, 'b', ['pirate']]);
     assert.deepEqual(clean.you.team, goodState().you.team);
     assert.equal(clean.planets.length, STAR_SYSTEM.planets.length);
@@ -505,7 +505,7 @@ test('odd values are replaced by safe ones, never passed on', () => {
     assert.equal(clean.you.upgrades.evil, undefined);
     assert.equal(clean.you.upgrades.speed, 0);
     assert.deepEqual(clean.you.jump, { cooldown: 0, to: null, spool: 0, trapped: true, reach: 1 });
-    assert.deepEqual(clean.you.respawn, { wait: 0, stations: ['rust', 'veil'], contested: [], falling: ['haven'], choose: null, next: 0 },
+    assert.deepEqual(clean.you.respawn, { wait: 0, stations: ['rust', 'veil'], contested: [], falling: ['haven'], choose: null, next: 0, reentry: null },
         'only real planets, each once, in the order sent; no time is ever negative');
     assert.equal(clean.you.watching, null);
     assert.deepEqual(clean.you.team, [{ id: '7', name: 'n'.repeat(40), classId: '', bot: false, planet: null, alive: true, hull: 100, shield: 0, docking: false, wait: null }],

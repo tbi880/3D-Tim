@@ -1,5 +1,6 @@
 import { BATTLE_ROYALE } from '../config/battleRoyale.js';
 import { DIFFICULTY_ORDER } from '../config/gameConfig.js';
+import { GAME_MODE, knownGameMode } from '../config/gameModes.js';
 import { PLAYER_SHIPS, RATING_MAX, RATING_ORDER } from '../config/playerShips.js';
 import { UPGRADE_PER_LEVEL } from '../config/refit.js';
 import { mergeUpgrades, upgradedRatings } from '../core/refit.js';
@@ -15,7 +16,7 @@ import { CAREER_PAGES, accountQuestion, accountRow, careerMenu } from './VRAccou
 import { buildMatchMenu, isMatchMenuOpen } from './VRMatchMenu.js';
 import { MENU_PLACE } from './menuPlacement.js';
 import { drawShipSheet, shipSheetKey } from './VRShipSheet.js';
-import { trainingMenu, trainingQuestion, trainingRow } from './VRTrainingMenu.js';
+import { conquestQuestion, modeRow, trainingMenu, trainingQuestion, trainingRow } from './VRTrainingMenu.js';
 import { vrBenchmark } from './vrBenchmark.js';
 import { vrPerformance } from './vrPerformance.js';
 import { VR_DIAGNOSTICS, exitVR, vr } from './vrState.js';
@@ -237,6 +238,8 @@ export class VRMenu {
      * The multiplayer screen of the title menu: with pilots anywhere, or with whoever is on this
      * Wi-Fi (xr/VRMatchMenu.js draws the lobby; its Back comes back here) - or alone, in a training
      * match (xr/VRTrainingMenu.js), which a pilot who has never been here is asked about first.
+     * Its first row is what to play: the evacuation or conquest (a pilot who chooses conquest for
+     * the first time is asked about a training match in it).
      */
     buildMultiplayer(state, t, exitItem) {
         const openLobby = (scope) => () => {
@@ -244,6 +247,7 @@ export class VRMenu {
             this.game.lan.open(scope);
         };
         const { loadout, pilotName } = useLanStore.getState();
+        const mode = knownGameMode(state.settings.multiplayerMode);
         const training = {
             loadout,
             pilotName,
@@ -253,6 +257,11 @@ export class VRMenu {
             closeTraining: () => this.closeTraining(),
             openShipPage: () => this.openShipPage(),
             answerNo: () => this.game.session.updateSettings({ multiplayerSeen: true }),
+            // The mode to play (config/gameModes.js): what a quick match, a room opened and a training match are.
+            mode,
+            setMode: (chosen) => this.game.lan.setGameMode(chosen),
+            // Conquest chosen for the first time: the same question, about that mode.
+            answerNoConquest: () => this.game.session.updateSettings({ conquestSeen: true }),
             back: () => this.closeMultiplayer(),
             // (Once the match is over the title menu is back on the multiplayer screen, not in the middle of setting one up.)
             launch: (classId, start) => {
@@ -289,11 +298,13 @@ export class VRMenu {
         if (this.career) return careerMenu(t, account, exitItem);
         if (this.training) return trainingMenu(this.game, state, t, training, exitItem);
         if (!state.settings.multiplayerSeen) return trainingQuestion(t, training, exitItem);
+        if (mode === GAME_MODE.CONQUEST && !state.settings.conquestSeen) return conquestQuestion(t, training, exitItem);
         return {
             key: 'multiplayer',
             title: t('mp.open'),
             lines: [t('mp.choose')],
             items: [
+                modeRow(t, training),
                 { label: t('mp.global.open'), sub: t('mp.global.openHint'), select: openLobby(LOBBY_SCOPE.GLOBAL) },
                 { label: t('mp.lan.open'), sub: t('mp.lan.openHint'), select: openLobby(LOBBY_SCOPE.LAN) },
                 trainingRow(t, training),
@@ -593,7 +604,7 @@ function drawMenu(panel, menu, selected, t) {
         ctx.globalAlpha = item.disabled ? 0.4 : 1;
         ctx.textAlign = 'left';
         ctx.fillStyle = isSelected ? '#ffffff' : 'rgba(225, 240, 255, 0.9)';
-        ctx.font = `600 ${rowHeight > 60 ? 31 : rowHeight > 47 ? 27 : 23}px "PingFang SC", "Microsoft YaHei", Orbitron, sans-serif`;
+        ctx.font = `600 ${rowHeight > 64 ? 31 : rowHeight > 47 ? 27 : 23}px "PingFang SC", "Microsoft YaHei", Orbitron, sans-serif`;
         ctx.fillText(item.label, left, labelY);
         if (hasSub) {
             ctx.font = '400 19px "PingFang SC", "Microsoft YaHei", sans-serif';

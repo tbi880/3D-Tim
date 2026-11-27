@@ -1,4 +1,4 @@
-import { rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
+import { introWords, rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
 import { wrapText } from './canvasPanel.js';
 
 /**
@@ -38,7 +38,7 @@ function pilotCount(t, count) {
  * @param {{ line: number, sides: boolean }} intro where the story stands (`matchIntro` of the game store)
  * @param {object} match the match state
  * @param {(key: string, params?: object) => string} t
- * @param {number} goalLine index of the first line that says what to do (BATTLE_ROYALE.intro.goalFrom): from it on the words stand out
+ * @param {number} goalLine index of the first line that says what to do (battleRoyaleState.js introWords `goalFrom`): from it on the words stand out
  * @returns {{ title: string | null, line: string, last: boolean, yours: string | null, others: string | null, hint: string }}
  */
 export function storyCaption(intro, match, t, goalLine) {
@@ -46,9 +46,11 @@ export function storyCaption(intro, match, t, goalLine) {
     const own = roster.find((side) => side.faction === match.you?.faction);
     const count = (side) => `${t(`mp.faction.${side.faction}`)} ${pilotCount(t, side.players.length)}`;
     const votes = match.skip?.voted > 0 ? `${t('mp.intro.votes', match.skip)} · ` : '';
+    // (The evacuation's story or conquest's: each has its own words.)
+    const words = introWords(match);
     return {
-        title: intro.line === 0 ? t('mp.intro.title') : null,
-        line: t(`mp.intro.line${intro.line + 1}`),
+        title: intro.line === 0 ? t(words.title) : null,
+        line: t(words.line(intro.line)),
         last: intro.line >= goalLine,
         yours: intro.sides && own ? `${t('mp.intro.yourSide', { faction: t(`mp.faction.${own.faction}`) })} · ${pilotCount(t, own.players.length)}` : null,
         others: intro.sides ? roster.filter((side) => side !== own).map(count).join(' · ') : null,

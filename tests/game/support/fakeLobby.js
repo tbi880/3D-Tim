@@ -155,7 +155,9 @@ export class FakeLobbyServer {
             },
             async quickMatch(profile, criteria) {
                 const avoid = new Set(criteria?.avoid ?? []);
-                const room = [...server.rooms.values()].find((candidate) => candidate.visibility === 'Public' && candidate.state === 'Lobby'
+                // (As the backend does: a quick match is for one mode, and finds only rooms that play it.)
+                const mode = criteria?.mode ?? 'battleRoyale';
+                const room = [...server.rooms.values()].find((candidate) => candidate.visibility === 'Public' && candidate.state === 'Lobby' && candidate.mode === mode
                     && candidate.players.length < candidate.maxPlayers && !avoid.has(candidate.code) && !candidate.removed.includes(me.playerId));
                 return room ? enter(room, profile) : server.snapshot(server.openRoom(player(profile, true), { mode: criteria?.mode }, 'Public'));
             },

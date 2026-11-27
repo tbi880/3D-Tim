@@ -3,7 +3,8 @@
 Multiplayer for Echoes of Dawn: several devices - computers, phones, VR headsets - in one
 match, on one Wi-Fi ("LAN") or anywhere on the internet ("global"). This folder is the
 machinery (who talks to whom, and what they say); what a match is *about* is a game mode in
-`../modes/` (today: the battle royale).
+`../modes/` (today two: the evacuation - a battle royale - and conquest; a room's `mode` says
+which, a quick match is asked for by mode, and the host of a room among friends may change it).
 
 The two kinds differ only in how a room is found (see "Rooms" below). Names in the code say
 "Lan" throughout because LAN play came first.

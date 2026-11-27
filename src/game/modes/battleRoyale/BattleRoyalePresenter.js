@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { BATTLE_ROYALE, NPC_FACTIONS, STAR_SYSTEM } from '../../config/battleRoyale.js';
+import { CONQUEST } from '../../config/conquest.js';
 import { FACTION, WORLD } from '../../config/gameConfig.js';
 import { SECTORS } from '../../config/sectors.js';
 import { SHIP_CLASSES } from '../../config/shipClasses.js';
@@ -7,7 +8,7 @@ import { GAME_EVENTS } from '../../core/EventBus.js';
 import { destroyShip } from '../../core/systems/damage.js';
 import { t } from '../../i18n/index.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
-import { sanitizeBattleRoyaleState, watchedPilot } from './battleRoyaleState.js';
+import { MATCH_MODES, clockText, sanitizeBattleRoyaleState, watchedPilot } from './battleRoyaleState.js';
 import { BR_EVENT, BR_REQUEST } from './battleRoyaleProtocol.js';
 import { PLANET_STATUS } from './collapse.js';
 import { isEquipment } from './equipment.js';
@@ -76,8 +77,12 @@ export class BattleRoyalePresenter {
     /**
      * @param {object} [options]
      * @param {string | null} [options.startingEquipment] the piece the player chose in the lobby (EQUIPMENT), if any
+     * @param {string} [options.mode] which of the modes built on these rules is being presented (MATCH_MODES): the
+     *        evacuation by default; conquest has a story of its own before the match, none after it, and other words for what to do
      */
-    constructor({ startingEquipment = null } = {}) {
+    constructor({ startingEquipment = null, mode = MATCH_MODES.EVACUATION } = {}) {
+        /** True when the match presented is a conquest match (modes/conquest/). */
+        this.conquest = mode === MATCH_MODES.CONQUEST;
         this.client = null;
         this.session = null;
         /** The lobby's choice of equipment, until the host has been asked for it. */
@@ -173,7 +178,7 @@ export class BattleRoyalePresenter {
             this.session.playMusic(showing ? 'calm' : 'battle');
             if (showing) {
                 this.session.playCue(CUE.INTRO);
-                this.intro = new IntroStage({ client: this.client, session: this.session });
+                this.intro = new IntroStage({ client: this.client, session: this.session, timing: this.conquest ? CONQUEST.intro : BATTLE_ROYALE.intro });
             } else {
                 this.endIntro();
             }
@@ -211,6 +216,15 @@ export class BattleRoyalePresenter {
         this.setPanel(null);
         this.refitOpen = false;
         this.decided = true;
+        // Conquest ends on the clock, where everybody is: nobody leaves and nothing falls in, so there is no
+        // show to cut to - the fanfare, and the result at once.
+        if (this.conquest) {
+            this.stopReplay();
+            session.setWaypoint(null);
+            session.ui.set({ refit: null });
+            session.playCue(won ? CUE.VICTORY : CUE.DEFEAT);
+            return false;
+        }
         session.world.spectating = null;
         // Whatever the black hole was doing where the player was: the ending has its own. Nor is there a flare or a pod in it.
         Object.assign(session.world.tide, NO_TIDE);
@@ -506,6 +520,16 @@ export class BattleRoyalePresenter {
                 break;
             case BR_EVENT.DROP_LOST:
                 session.showToast(`mp.drop.lost.${String(data?.reason)}`, { planet: planetName(data?.planet) });
+                break;
+            case BR_EVENT.PLANET_TAKEN:
+                session.showToast('mp.conquest.taken', { planet: planetName(data?.planet), faction: factionName(data?.faction) });
+                break;
+            case BR_EVENT.TIME_LEFT:
+                session.showToast('mp.conquest.timeLeft', { time: clockText(Number(data?.seconds) || 0) });
+                session.playCue('alarm');
+                break;
+            case BR_EVENT.REENTERED:
+                session.showToast('mp.conquest.reentered', { planet: planetName(data?.planet) });
                 break;
             default:
         }
@@ -961,6 +985,8 @@ export class BattleRoyalePresenter {
             else if (here.status === PLANET_STATUS.SWALLOWED) objective = { key: 'mp.objective.doomed', params: null };
             // The dock holds one ship: a comrade's in it is to be covered, another side's to be shot off it.
             else if (!mine && here.docking) objective = { key: here.docking === state.you.faction ? 'mp.objective.cover' : 'mp.objective.dislodge', params: null };
+            // Conquest: no way out to make for - what is held is to be kept, and the next one taken.
+            else if (this.conquest && mine) objective = { key: 'mp.conquest.objective.held', params: null };
             else objective = { key: mine ? 'mp.objective.outward' : 'mp.objective.station', params: null };
         }
         // A training match says what to do next, where the match's own line does not already.

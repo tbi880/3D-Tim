@@ -1,6 +1,7 @@
+import { CONQUEST } from '../../config/conquest.js';
 import { LOYALTY } from '../../modes/battleRoyale/allegiance.js';
 import { MATCH_ACTION } from '../../modes/battleRoyale/BattleRoyalePresenter.js';
-import { GEAR_STATE, describeLoadout, dockBusyText, eventAlerts, gearStateText, jumpStatusText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { GEAR_STATE, clockText, conquestStandings, describeLoadout, dockBusyText, eventAlerts, gearStateText, isConquest, jumpStatusText, reentryText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT_ORDER } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -20,6 +21,10 @@ import { TalkButton } from './VoicePanel.jsx';
  * While the player is down and watches a comrade fly, the panels that are about a pilot in
  * flight - planet, jump drive, refits, equipment, a docking in progress, the collapse's warnings
  * - are about that comrade (`watchedPilot`), and say whose they are.
+ *
+ * In a conquest match (modes/conquest/) the same parts say what that mode is about: the clock
+ * and how many planets each side holds (ConquestScore), who holds the planet the pilot is at,
+ * and a comeback that nobody is ever shut out of.
  *
  * Each part is placed by ui/GameHud.jsx in one of its docks, so that it stacks with the
  * panels it shows up with instead of covering them. GameHud shows none of them during a
@@ -94,6 +99,37 @@ export function WatchTag({ pilotId }) {
 }
 
 /**
+ * Conquest: the clock, and the planets each side holds - the pilot's own side marked, the side
+ * that would win if the clock ran out now lit. Nothing in any other match. From
+ * `CONQUEST.closing` seconds left the clock reads as urgent.
+ */
+export function ConquestScore() {
+    const match = useGameStore((state) => state.match);
+    const t = useT();
+    if (!match?.you || !isConquest(match)) return null;
+    const { left } = match.conquest;
+    const sides = conquestStandings(match);
+    const side = ({ faction, planets, leading }) => (
+        <span
+            key={faction}
+            className={`eod-conquest-side eod-side--${faction} ${leading ? 'eod-conquest-side--leading' : ''} ${faction === match.you.faction ? 'eod-conquest-side--mine' : ''}`}
+            title={t('mp.conquest.hud.holds', { faction: t(`mp.faction.${faction}`), count: planets })}
+        >
+            <small>{t(`mp.faction.${faction}`)}</small>
+            <b>{planets}</b>
+        </span>
+    );
+    // (The clock between the first side and the others: a scoreboard, read at a glance.)
+    return (
+        <div className="eod-panel eod-conquest-score" role="status" aria-label={t('mp.conquest.hud.label')}>
+            {side(sides[0])}
+            <strong className={`eod-conquest-clock ${left <= CONQUEST.closing ? 'eod-conquest-clock--closing' : ''}`}>{clockText(left)}</strong>
+            {sides.slice(1).map(side)}
+        </div>
+    );
+}
+
+/**
  * Side, planet and jump drive, and (`gear`) what the pilot carries. While the player watches
  * somebody fly: whom (and their ship), and that pilot's planet, drive, refits and equipment.
  */
@@ -104,6 +140,10 @@ function MatchRows({ match, gear }) {
     const here = match.planets.find((planet) => planet.id === pilot.planet);
     const timer = here && here.changesIn !== null
         ? t(here.status === PLANET_STATUS.SAFE ? 'mp.hud.fallsIn' : 'mp.hud.goneIn', { seconds: here.changesIn })
+        : null;
+    // Conquest: no planet ever falls in, and what there is to say of one is whose it is.
+    const holder = isConquest(match) && here
+        ? (here.owner ? <small className={`eod-side--${here.owner}`}>{t('mp.conquest.hud.heldBy', { faction: t(`mp.faction.${here.owner}`) })}</small> : <small>{t('mp.conquest.hud.neutral')}</small>)
         : null;
     const ping = Number.isFinite(match.rtt) && <small className="eod-match-ping">{t('mp.hud.ping', { ms: match.rtt })}</small>;
     const refits = watched ? upgradesText(t, watched.upgrades) : '';
@@ -128,7 +168,7 @@ function MatchRows({ match, gear }) {
                 <div className="eod-match-row eod-match-row--planet">
                     <span className="eod-meter-label">{t('mp.hud.planet')}</span>
                     <strong className={`eod-match-planet--${here.status}`}>{t(`mp.planet.${here.id}`)}</strong>
-                    <small>{timer ?? t(`mp.hud.status.${here.status}`)}</small>
+                    {holder ?? <small>{timer ?? t(`mp.hud.status.${here.status}`)}</small>}
                 </div>
             )}
             <div className="eod-match-row eod-match-row--jump">
@@ -308,6 +348,20 @@ export function RespawnPrompt({ session }) {
     }
     const { respawn } = you;
     const ready = respawn.wait === 0;
+    // Conquest, and the pilot's side holds no station: nothing to choose, they jump back in where it entered the system.
+    if (respawn.reentry) {
+        const planet = t(`mp.planet.${respawn.reentry}`);
+        const status = reentryText(t, respawn);
+        if (replay?.playing) return <ReplayBar replay={replay} status={status} presenter={presenter} />;
+        return (
+            <div className="eod-panel eod-match-respawn">
+                <strong>{status}</strong>
+                <p>{t('mp.conquest.respawn.reentryText', { planet, next: respawn.next })}</p>
+                <ReplayButton replay={replay} presenter={presenter} />
+                <WatchBar match={match} presenter={presenter} />
+            </div>
+        );
+    }
     const open = respawn.stations.length > 0;
     const none = !open && respawn.contested.length === 0 && respawn.falling.length === 0;
     const headline = !ready ? t('mp.respawn.waiting', { seconds: respawn.wait })
@@ -318,7 +372,7 @@ export function RespawnPrompt({ session }) {
     return (
         <div className={`eod-panel eod-match-respawn ${ready && open ? 'eod-match-respawn--ready' : ''}`}>
             <strong>{headline}</strong>
-            <p>{none ? t('mp.respawn.noStationText') : t('mp.respawn.text', { next: respawn.next })}</p>
+            <p>{none ? t('mp.respawn.noStationText') : t(isConquest(match) ? 'mp.conquest.respawn.text' : 'mp.respawn.text', { next: respawn.next })}</p>
             {!none && (
                 <div className="eod-match-respawn-stations">
                     {respawn.stations.map((planetId, index) => (
@@ -333,8 +387,9 @@ export function RespawnPrompt({ session }) {
                                 {index === 0 && <kbd>{t('mp.hud.keyDock')}</kbd>}
                                 {t('mp.respawn.station', { planet: t(`mp.planet.${planetId}`) })}
                             </span>
+                            {/* (Conquest: no planet falls in, so there is nothing to say of one but that it is the default.) */}
                             <small className={`eod-match-planet--${statusOf(planetId)}`}>
-                                {t(`mp.hud.status.${statusOf(planetId)}`)}{index === 0 ? ` · ${t('mp.respawn.default')}` : ''}
+                                {[!isConquest(match) && t(`mp.hud.status.${statusOf(planetId)}`), index === 0 && t('mp.respawn.default')].filter(Boolean).join(' · ')}
                             </small>
                         </button>
                     ))}

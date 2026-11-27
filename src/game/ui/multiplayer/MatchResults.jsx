@@ -1,20 +1,29 @@
-import { rankPlayers } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { conquestStandings, isConquest, matchOutcome, rankPlayers } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { useLanStore } from '../../net/lobby/lanStore.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
 import { settlementLines } from '../careerText.js';
 
 /**
- * The end of a match: who won, the players in order (the winning side first, by score),
- * and the way back to the lobby - the host's to open for everybody. A training match has no
+ * The end of a match: who won (a conquest match: with how many planets each side held), the
+ * players in order (the winning side first, by score), and the way back to the lobby - the host's to open for everybody. A training match has no
  * lobby to go back to: it says what a match online will be like, and offers another.
  */
 
-function outcome(match) {
-    if (match.phase === MATCH_PHASE.DISCONNECTED) return { title: 'mp.result.disconnected', text: 'mp.result.disconnectedText', tone: 'failure' };
-    if (!match.winner) return { title: 'mp.result.draw', text: 'mp.result.noWinner', tone: 'failure' };
-    const won = match.you?.faction === match.winner;
-    return { title: won ? 'mp.result.victory' : 'mp.result.defeat', text: 'mp.result.winner', tone: won ? 'victory' : 'failure' };
+/** A conquest match's final count: the planets each side held when the clock ran out, the winner's lit. */
+function ConquestCount({ match }) {
+    const t = useT();
+    return (
+        <div className="eod-result-count">
+            {conquestStandings(match).map(({ faction, planets }) => (
+                <span key={faction} className={`eod-side--${faction} ${faction === match.winner ? 'eod-result-count--winner' : ''}`}>
+                    <small>{t(`mp.faction.${faction}`)}</small>
+                    <b>{planets}</b>
+                    <small>{t('mp.conquest.result.planets')}</small>
+                </span>
+            ))}
+        </div>
+    );
 }
 
 /**
@@ -45,13 +54,14 @@ export default function MatchResults({ lan }) {
     const training = useGameStore((state) => state.matchTraining);
     const t = useT();
     if (!match) return null;
-    const { title, text, tone } = outcome(match);
+    const { title, text, tone } = matchOutcome(t, match);
     const players = match.players?.length ? rankPlayers(match) : [];
 
     return (
         <div className={`eod-screen eod-screen--overlay eod-result eod-result--${tone}`}>
-            <h2 className="eod-screen-heading">{t(title)}</h2>
-            <p className="eod-screen-text">{t(text, { faction: match.winner ? t(`mp.faction.${match.winner}`) : '' })}</p>
+            <h2 className="eod-screen-heading">{title}</h2>
+            <p className="eod-screen-text">{text}</p>
+            {isConquest(match) && match.phase === MATCH_PHASE.OVER && <ConquestCount match={match} />}
             {players.length > 0 && (
                 <table className="eod-result-table">
                     <thead>

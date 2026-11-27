@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { BATTLE_ROYALE, PLAYER_FACTIONS, STAR_SYSTEM } from '../../config/battleRoyale.js';
-import { dropMapText, isBattle, jumpChoice } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { clockText, dropMapText, isBattle, isConquest, jumpChoice } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -15,6 +15,10 @@ import { EQUIPMENT_ICONS } from './EquipmentPanel.jsx';
  * Behind the cards, the system side on (ui/systemChart.js): the sun at the left, the orbits
  * round it, each planet drawn at the top of its card, and "Sun → outer orbits" along the bottom.
  * Opened with G or the HUD's map button; the ship holds its course while it is open.
+ *
+ * In a conquest match (modes/conquest/) no planet falls in and who holds each station is the
+ * score, known to everybody: the map says how long is left and how many planets each side
+ * holds, and every card whose its station is, watched or not.
  */
 
 const ORBITS = STAR_SYSTEM.planets;
@@ -39,7 +43,17 @@ function Intel({ planet }) {
     );
 }
 
-function PlanetCard({ planet, you, presenter, drop }) {
+/** Whose a planet's station is, on a card of a planet the player's side cannot see into (conquest: that much is known of every planet). */
+function Holder({ planet }) {
+    const t = useT();
+    return (
+        <span className={`eod-map-owner ${planet.owner ? `eod-side--${planet.owner}` : ''}`}>
+            {planet.owner ? t('mp.map.station', { faction: t(`mp.faction.${planet.owner}`) }) : t('mp.map.stationFree')}
+        </span>
+    );
+}
+
+function PlanetCard({ planet, you, presenter, drop, conquest }) {
     const t = useT();
     const here = planet.id === you.planet;
     const orbits = Math.abs(orbitOf(planet.id) - orbitOf(you.planet));
@@ -54,9 +68,15 @@ function PlanetCard({ planet, you, presenter, drop }) {
             {/* The planet itself is painted behind the card (SystemBackdrop); this is the ring round it that shows its state and holder. */}
             <span className="eod-map-globe" style={{ '--eod-planet-size': lookOf(planet.id).size }} aria-hidden="true" />
             <strong>{t(`mp.planet.${planet.id}`)}</strong>
-            <span className="eod-map-status">{gate && planet.status === PLANET_STATUS.SAFE ? t('mp.map.gate') : t(`mp.hud.status.${planet.status}`)}</span>
+            {/* (Conquest: every planet is as safe as the next, and the gate leads nowhere anybody is going.) */}
+            {!conquest && <span className="eod-map-status">{gate && planet.status === PLANET_STATUS.SAFE ? t('mp.map.gate') : t(`mp.hud.status.${planet.status}`)}</span>}
             {timer && <span className="eod-map-timer">{timer}</span>}
-            {planet.known ? <Intel planet={planet} /> : <span className="eod-map-unknown">{t('mp.map.unknown')}</span>}
+            {planet.known ? <Intel planet={planet} /> : (
+                <>
+                    <span className="eod-map-unknown">{t(conquest ? 'mp.conquest.map.unknown' : 'mp.map.unknown')}</span>
+                    {conquest && <Holder planet={planet} />}
+                </>
+            )}
             {/* A supply pod is everybody's news (events.js): it is on the card whether the planet is watched or not. */}
             {drop && <span className="eod-map-pod">{dropMapText(t, drop)}</span>}
             {planet.beacon && <span className="eod-map-watched">{EQUIPMENT_ICONS[EQUIPMENT.BEACON]} {t('mp.map.watched')}</span>}
@@ -128,13 +148,13 @@ const FALL_FRAME = 1 / 30;
  * paintPlanetFall), timed by the host's clock (`clock`: the presenter's FallClock), so every
  * device's map shows the same moment of it.
  */
-function SystemBackdrop({ planets, clock }) {
+function SystemBackdrop({ planets, clock, conquest }) {
     const t = useT();
     const canvasRef = useRef(null);
     const [chart, setChart] = useState(null);
     const states = planets.map((planet) => `${planet.id}:${planet.status}`).join();
-    const sunLabel = t('mp.map.sun');
-    const outerLabel = t('mp.map.outer');
+    const sunLabel = t(conquest ? 'mp.conquest.map.sun' : 'mp.map.sun');
+    const outerLabel = t(conquest ? 'mp.conquest.map.outer' : 'mp.map.outer');
     // The newest planets for the painter, which outlives the render that started it.
     const latest = useRef(planets);
     latest.current = planets;
@@ -208,17 +228,21 @@ export default function StarMapPanel({ session }) {
     const presenter = session.match?.presenter;
     if (!match?.you || !presenter) return null;
     const { flare = null, drop = null } = match.events ?? {};
+    const conquest = isConquest(match);
     const headline = match.finalStand !== null ? t('mp.map.finalStand', { seconds: match.finalStand })
         : flare ? t(flare.in > 0 ? 'mp.flare.mapComing' : 'mp.flare.map', { seconds: flare.in > 0 ? flare.in : flare.left })
-            : t('mp.map.hint');
+            : t(conquest ? 'mp.conquest.map.hint' : 'mp.map.hint');
 
     return (
         <div className="eod-screen eod-screen--overlay eod-map">
             <h2 className="eod-screen-heading eod-refit-title">{t('mp.map.title')}</h2>
+            {conquest && <p className="eod-screen-text eod-map-score">{t('mp.conquest.map.score', { time: clockText(match.conquest.left), ...match.conquest.tally })}</p>}
             <p className={`eod-screen-text ${flare && match.finalStand === null ? 'eod-map-flare' : ''}`}>{headline}</p>
-            <ol className="eod-map-orbits" aria-label={t('mp.map.order')}>
-                <li className="eod-map-sun" aria-hidden="true"><SystemBackdrop planets={match.planets} clock={presenter.fallClock} /></li>
-                {match.planets.map((planet) => <PlanetCard key={planet.id} planet={planet} you={match.you} presenter={presenter} drop={drop?.planet === planet.id ? drop : null} />)}
+            <ol className="eod-map-orbits" aria-label={t(conquest ? 'mp.conquest.map.order' : 'mp.map.order')}>
+                <li className="eod-map-sun" aria-hidden="true"><SystemBackdrop planets={match.planets} clock={presenter.fallClock} conquest={conquest} /></li>
+                {match.planets.map((planet) => (
+                    <PlanetCard key={planet.id} planet={planet} you={match.you} presenter={presenter} drop={drop?.planet === planet.id ? drop : null} conquest={conquest} />
+                ))}
             </ol>
             <div className="eod-menu">
                 <button type="button" className="eod-button" onClick={() => presenter.setPanel(null)}>{t('mp.map.close')}</button>

@@ -1,5 +1,7 @@
 import { BattleRoyaleMode } from './battleRoyale/BattleRoyaleMode.js';
 import { BattleRoyalePresenter } from './battleRoyale/BattleRoyalePresenter.js';
+import { DEFAULT_GAME_MODE, GAME_MODE_ORDER, knownGameMode } from '../config/gameModes.js';
+import { CONQUEST_MODE, ConquestMode } from './conquest/ConquestMode.js';
 
 /**
  * Game modes: what a multiplayer match is about. The match machinery (net/) moves ships
@@ -67,9 +69,20 @@ export const GAME_MODES = Object.freeze({
         createRules: (info) => new BattleRoyaleMode(info),
         createPresenter: (loadout) => new BattleRoyalePresenter({ startingEquipment: loadout?.equipment ?? null }),
     },
+    /**
+     * Conquest: the evacuation's system and sides with no collapse, fought for a quarter of an
+     * hour over who holds the most planets (modes/conquest/). Its rules are the evacuation's
+     * with a few of them changed, and so is what a device shows of it: one presenter, told
+     * which of the two it is presenting.
+     */
+    [CONQUEST_MODE]: {
+        id: CONQUEST_MODE,
+        createRules: (info) => new ConquestMode(info),
+        createPresenter: (loadout) => new BattleRoyalePresenter({ startingEquipment: loadout?.equipment ?? null, mode: CONQUEST_MODE }),
+    },
 });
 
-export const DEFAULT_GAME_MODE = 'battleRoyale';
+export { DEFAULT_GAME_MODE, GAME_MODE_ORDER, knownGameMode };
 
 /** The mode a match is played in; an id this build does not know falls back to the default. */
 export function gameModeOf(info) {

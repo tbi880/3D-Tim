@@ -19,7 +19,7 @@ import { cleanMatchRecord } from './battleRoyaleState.js';
 import { BotPilot, seatBots } from './bots.js';
 import { Hangar, berthCarrier, restoreHangars } from './carriers.js';
 import { CollapseClock, PLANET_STATUS } from './collapse.js';
-import { EQUIPMENT, Inventory } from './equipment.js';
+import { EQUIPMENT, Inventory, equipmentOffered } from './equipment.js';
 import { EventDirector, dropPoint, fairestOrbits } from './events.js';
 import { dragOf, fallMoment, holeDirection } from './planetFall.js';
 import { callReinforcements, planGarrisons, stationGarrison } from './garrisons.js';
@@ -167,7 +167,7 @@ export class BattleRoyaleMode {
         this.botTuning = this.training ? Object.freeze({ ...BATTLE_ROYALE.bots, ...BATTLE_ROYALE.training.bots }) : BATTLE_ROYALE.bots;
         this.pace = BATTLE_ROYALE.paces[info.settings.pace] ?? BATTLE_ROYALE.paces[BATTLE_ROYALE.defaultPace];
         /** Seconds of introduction left; nobody is in the system until it reaches zero. */
-        this.introLeft = info.settings.intro === 'skip' ? 0 : BATTLE_ROYALE.intro.seconds;
+        this.introLeft = info.settings.intro === 'skip' ? 0 : this.introSeconds;
         /** Ids of the players who have asked to skip the introduction: it ends once every player has (`checkIntroSkips`). */
         this.introSkips = new Set();
         /** Server time at which the ships entered the system: the collapse counts from there. */
@@ -198,8 +198,46 @@ export class BattleRoyaleMode {
         this.councils = new Map();
         /** When the system's events come - a solar flare, a supply pod (events.js) - with random numbers of their own. */
         this.events = new EventDirector({
-            timing: BATTLE_ROYALE.events, timeScale: this.pace.timeScale, seed: (info.seed ^ 0x5eed1e57) >>> 0, enabled: info.settings.events !== 'none',
+            timing: this.eventTiming, timeScale: this.pace.timeScale, seed: (info.seed ^ 0x5eed1e57) >>> 0, enabled: info.settings.events !== 'none',
         });
+    }
+
+    /** The id this mode's match states carry (modes/index.js GAME_MODES). */
+    get modeId() {
+        return 'battleRoyale';
+    }
+
+    /** How long the story before the match is (each device stages it meanwhile: introStage.js). */
+    get introSeconds() {
+        return BATTLE_ROYALE.intro.seconds;
+    }
+
+    /** What happens to the whole system during a match, and when (events.js EventDirector `timing`). */
+    get eventTiming() {
+        return BATTLE_ROYALE.events;
+    }
+
+    /** The pieces of equipment a pilot can choose in this mode (equipment.js). */
+    get equipmentOffered() {
+        return equipmentOffered(this.modeId);
+    }
+
+    /** How the side's computer-flown units are sent about (strategy.js): BATTLE_ROYALE.strategy. */
+    get strategyTuning() {
+        return BATTLE_ROYALE.strategy;
+    }
+
+    /**
+     * The match's clock, new: what falls in when (collapse.js). Whatever a mode built on these
+     * rules gives instead must answer the same questions (modes/conquest/ConquestClock.js).
+     */
+    createClock(rng) {
+        return new CollapseClock({ planets: this.map.count, rng, timing: BATTLE_ROYALE.collapse, timeScale: this.pace.timeScale });
+    }
+
+    /** The clock a checkpoint holds (its `capture()`), going on from there; null if that is none of this mode's. */
+    resumeClock(data) {
+        return CollapseClock.resume(data, this.map.count, BATTLE_ROYALE.collapse);
     }
 
     get jumpCooldown() {
@@ -241,7 +279,7 @@ export class BattleRoyaleMode {
         this.server = server;
         const { map, rng } = this;
         if (this.training) this.difficulty = this.trainingDifficulty(server);
-        this.clock = new CollapseClock({ planets: map.count, rng, timing: BATTLE_ROYALE.collapse, timeScale: this.pace.timeScale });
+        this.clock = this.createClock(rng);
 
         const garrisons = planGarrisons(map.planets, NPC_FACTIONS, rng);
         map.planets.forEach((planet, orbit) => {
@@ -393,8 +431,7 @@ export class BattleRoyaleMode {
         this.result = data.result && typeof data.result === 'object' ? { winner: side(data.result.winner), record: cleanMatchRecord(data.result.record) } : null;
         this.sidesAtStart = new Set((Array.isArray(data.sidesAtStart) ? data.sidesAtStart : []).map(side).filter(Boolean));
         this.outSides = new Set((Array.isArray(data.outSides) ? data.outSides : []).map(side).filter(Boolean));
-        this.clock = CollapseClock.resume(data.clock, map.count, BATTLE_ROYALE.collapse)
-            ?? new CollapseClock({ planets: map.count, rng, timing: BATTLE_ROYALE.collapse, timeScale: this.pace.timeScale });
+        this.clock = this.resumeClock(data.clock) ?? this.createClock(rng);
         this.clock.advanceTo(Math.max(0, time - this.startedAt));
         // (A flare that was on is on again from this device's first frame: `updateEvents` puts it on every place.)
         this.events.restore(data.events, this.clock.time, (id) => map.has(id));
@@ -1326,7 +1363,7 @@ export class BattleRoyaleMode {
 
     /** Spends one of a contestant's choices on a piece of equipment. */
     pickEquipment(contestant, item) {
-        if (!contestant.inventory.pick(item)) return;
+        if (!this.equipmentOffered.includes(item) || !contestant.inventory.pick(item)) return;
         this.armEmergencyShield(contestant);
         this.server.publishState();
     }
@@ -1748,7 +1785,7 @@ export class BattleRoyaleMode {
         const { time } = this.server;
         const here = you ? this.placeOf(you) : null;
         return {
-            mode: 'battleRoyale',
+            mode: this.modeId,
             matchId: this.info.matchId,
             phase: this.result ? MATCH_PHASE.OVER : MATCH_PHASE.PLAYING,
             winner: this.result?.winner ?? null,

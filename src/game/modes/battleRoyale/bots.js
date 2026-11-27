@@ -187,7 +187,8 @@ export class BotPilot {
 
     attendToChoices() {
         const { mode, contestant, rng } = this;
-        if (contestant.inventory.picks > 0) mode.pickEquipment(contestant, pick(rng, BOT_EQUIPMENT));
+        // (Of the pieces this mode offers: the list is the whole of BOT_EQUIPMENT in the evacuation.)
+        if (contestant.inventory.picks > 0) mode.pickEquipment(contestant, pick(rng, BOT_EQUIPMENT.filter((item) => mode.equipmentOffered.includes(item))));
         if (contestant.alive && contestant.points > 0) mode.spendPoints(contestant, { [pick(rng, RATING_ORDER)]: 1 });
         // Shot down: back the moment the wait is over - at the station nearest whatever its side most needs doing.
         if (!contestant.alive && contestant.respawnAt !== null && mode.server.time >= contestant.respawnAt && mode.holdsStation(contestant.faction)) {

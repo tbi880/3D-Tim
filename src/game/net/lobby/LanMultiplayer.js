@@ -1,4 +1,5 @@
-import { DEFAULT_GAME_MODE, gameModeOf } from '../../modes/index.js';
+import { knownGameMode } from '../../config/gameModes.js';
+import { gameModeOf } from '../../modes/index.js';
 import { ClientMatch } from '../match/ClientMatch.js';
 import { HostSeat } from '../match/HostSeat.js';
 import { normalizeMatchInfo } from '../match/matchInfo.js';
@@ -328,9 +329,30 @@ export class LanMultiplayer {
 
     // ---- Rooms -------------------------------------------------------------------------------
 
-    /** Opens a room: one listed to this network by default; `options.visibility` (ROOM_VISIBILITY) says otherwise. */
-    async createRoom(options = { mode: DEFAULT_GAME_MODE }) {
-        this.enterRoom(await this.attempt(() => this.lobby.createRoom(this.profile(), options)));
+    /**
+     * The mode this player has chosen to play (config/gameModes.js; the session's `multiplayerMode`
+     * setting, kept between visits): what a room they open, a quick match they ask for and a
+     * training match they start are. A room they join plays what its host chose.
+     */
+    get gameMode() {
+        return knownGameMode(this.session.settings.multiplayerMode);
+    }
+
+    /** Chooses the mode to play. The host of a room that is still gathering changes what the room plays with it. */
+    setGameMode(mode) {
+        const chosen = knownGameMode(mode);
+        if (chosen !== this.session.settings.multiplayerMode) this.session.updateSettings({ multiplayerMode: chosen });
+        const { room } = this.state;
+        // (A public room was found by its mode: it plays what everybody in it asked for.)
+        const mine = room && this.isHost && room.state === ROOM_STATE.LOBBY && room.visibility !== ROOM_VISIBILITY.PUBLIC;
+        if (mine && room.mode !== chosen) return this.setOptions({ mode: chosen });
+        return Promise.resolve(null);
+    }
+
+    /** Opens a room for the chosen mode: one listed to this network by default; `options.visibility` (ROOM_VISIBILITY) says otherwise. */
+    async createRoom(options = {}) {
+        const asked = { mode: this.gameMode, ...options };
+        this.enterRoom(await this.attempt(() => this.lobby.createRoom(this.profile(), asked)));
     }
 
     /**
@@ -344,7 +366,7 @@ export class LanMultiplayer {
 
     /** Opens a room nobody finds by themselves: for friends anywhere who are given its code. */
     createPrivateRoom() {
-        return this.createRoom({ mode: DEFAULT_GAME_MODE, visibility: ROOM_VISIBILITY.PRIVATE });
+        return this.createRoom({ visibility: ROOM_VISIBILITY.PRIVATE });
     }
 
     /**
@@ -361,7 +383,7 @@ export class LanMultiplayer {
     }
 
     async seekMatch() {
-        const criteria = { mode: DEFAULT_GAME_MODE, avoid: this.unreachableRooms };
+        const criteria = { mode: this.gameMode, avoid: this.unreachableRooms };
         const room = await this.attempt(() => this.lobby.quickMatch(this.profile(), criteria));
         if (room) this.enterRoom(room);
         else this.store.set({ matching: false });
@@ -696,15 +718,16 @@ export class LanMultiplayer {
      * @param {object} [options]
      * @param {string} [options.name] what the player is called in it (default: the name they go by)
      * @param {number} [options.seed] the match's seed (default: drawn by chance)
+     * @param {string} [options.mode] the mode to learn (default: the one the player has chosen to play)
      * @returns {boolean} false if it could not be started (the player is in a room, or in a match)
      */
-    startTraining(side, { name = this.state.pilotName, seed = Math.floor(Math.random() * 0x7fffffff) } = {}) {
+    startTraining(side, { name = this.state.pilotName, seed = Math.floor(Math.random() * 0x7fffffff), mode: asked = this.gameMode } = {}) {
         if (this.state.room || this.inMatch) return false;
         const info = normalizeMatchInfo({
             matchId: `training-${seed}`,
             seed,
             hostPlayerId: TRAINEE_ID,
-            mode: DEFAULT_GAME_MODE,
+            mode: knownGameMode(asked),
             settings: { training: side },
             players: [{ playerId: TRAINEE_ID, displayName: name, shipClassId: this.session.settings.playerShip }],
         });
@@ -714,18 +737,18 @@ export class LanMultiplayer {
         const createClient = (link) => new ClientMatch({
             info, localPlayerId: TRAINEE_ID, link, now: clock.now, presenter: mode.createPresenter(this.state.loadout),
         });
-        this.training = { side, name };
+        this.training = { side, name, mode: info.mode };
         this.store.set({ matching: false, startsAt: null, error: null });
         this.session.beginMatch(new SoloSeat({ server, createClient, localPlayerId: TRAINEE_ID, clock }));
         return true;
     }
 
-    /** Ends the training match being played and starts another like it: the same side, a new draw of everything else. */
+    /** Ends the training match being played and starts another like it: the same side and mode, a new draw of everything else. */
     restartTraining() {
         const asked = this.training;
         if (!asked) return false;
         this.endMatch();
-        return this.startTraining(asked.side, { name: asked.name });
+        return this.startTraining(asked.side, { name: asked.name, mode: asked.mode });
     }
 
     endMatch() {
