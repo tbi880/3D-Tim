@@ -171,7 +171,7 @@ export const CARD_TOPIC = Object.freeze({ OPERATION: 'operation', STRATEGY: 'str
  * Texts are `tutorial.<id>.title`, `.text` and `.keys` with the usual `.touch` / `.vr` twins;
  * a card shown in a `variant` (the pilot's side, say) reads `tutorial.<id>.<variant>.text`
  * first (ui/tutorialText.js `cardText`). A training match in conquest shows the same cards
- * where the lesson is the same, some of them in variants of its own, and two that are only its
+ * where the lesson is the same, some of them in variants of its own, and three that are only its
  * (modes/battleRoyale/TrainingCoach.js CONQUEST_LESSONS).
  */
 export const TRAINING_CARDS = Object.freeze({
@@ -225,6 +225,11 @@ export const TRAINING_CARDS = Object.freeze({
     },
     /** Conquest: the last minutes - what to do with them, for a side that leads and for one that does not. */
     cqClosing: {
+        kind: 'info', topic: CARD_TOPIC.STRATEGY,
+        target: { [DESKTOP]: '.eod-conquest-score', [TOUCH]: '.eod-conquest-score' },
+    },
+    /** Conquest: the side that is behind is protected (modes/conquest/protection.js) - what that is, and what to do while it lasts, for the side it helps and for the others. */
+    cqProtection: {
         kind: 'info', topic: CARD_TOPIC.STRATEGY,
         target: { [DESKTOP]: '.eod-conquest-score', [TOUCH]: '.eod-conquest-score' },
     },

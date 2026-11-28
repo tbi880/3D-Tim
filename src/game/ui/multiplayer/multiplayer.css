@@ -111,6 +111,8 @@
 .eod-conquest-side b { font-size: 20px; font-variant-numeric: tabular-nums; }
 .eod-conquest-side--mine { border-color: currentColor; }
 .eod-conquest-side--leading { opacity: 1; text-shadow: 0 0 10px currentColor; }
+.eod-conquest-protected { align-self: center; padding: 0 4px; border: 1px solid #8ff0d0; border-radius: 2px; font-size: 10px; font-style: normal; font-weight: 700; line-height: 14px; color: #8ff0d0; text-shadow: none; white-space: nowrap; }
+.eod-map-protection { margin: 0; color: #8ff0d0; }
 /* Watching a comrade fly: whom (the status panel's first row; GameHud's ship panels: WatchTag), their refits. */
 .eod-match-row--watched strong { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .eod-match-watched-ship { font-size: 11px; color: rgba(225, 240, 255, 0.75); white-space: nowrap; }
@@ -305,6 +307,7 @@
 .eod-hud--touch .eod-conquest-side { gap: 3px; padding: 0 4px; }
 .eod-hud--touch .eod-conquest-side small { font-size: 8px; letter-spacing: 0.04em; }
 .eod-hud--touch .eod-conquest-side b { font-size: 13px; }
+.eod-hud--touch .eod-conquest-protected { padding: 0 2px; font-size: 8px; line-height: 11px; }
 .eod-hud--touch .eod-match-status--strip { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 2px 10px; width: 100%; padding: 4px 8px; }
 .eod-hud--touch .eod-match-status--strip .eod-match-row { gap: 4px; font-size: 9px; }
 .eod-hud--touch .eod-match-status--strip .eod-match-row strong { font-size: 10px; }

@@ -291,7 +291,7 @@ test('every lesson is a card with its words, for every side and every set of con
         mpBrief: [...PLAYER_FACTIONS, 'conquestDawn', 'conquestUmbra', 'conquestPirate'], mpReward: [null, 'pirate'], mpFlee: [null, 'charging'], mpDanger: [null, 'plain'],
         mpRespawn: [null, 'none', 'conquest', 'reentry'], mpContest: [null, 'pirate'], mpFinal: [null, 'pirate'],
         // A training match in conquest words these for itself, and has two cards of its own.
-        mpJump: [null, 'conquest'], cqClosing: ['ahead', 'behind'],
+        mpJump: [null, 'conquest'], cqClosing: ['ahead', 'behind'], cqProtection: ['yours', 'other', 'pirate'],
     };
     for (const dictionary of [en, zh]) {
         const has = (key) => Boolean(dictionary[key]);
@@ -825,5 +825,57 @@ test('the last stand: how the match is won from here, for the side the pilot fli
         assert.equal(ui.tutorial.variant, variant);
         assert.deepEqual(ui.tutorial.params, { gate: { key: 'mp.planet.threshold' }, minutes: 4, seconds: BATTLE_ROYALE.station.heldSeconds });
         assertWorded(ui);
+    }
+});
+
+test('a conquest training match shows what the protection of the side behind is - level, it is the trainee\'s side that gets it', () => {
+    const { protection } = CONQUEST;
+    /** Plays a conquest training match on `side` up to its first protection, and returns it with the card that came up. */
+    const toProtection = (side, before = null) => {
+        const game = trainConquest(side);
+        game.emptyPlace();
+        assert.equal(game.untilCard(5), 'mpBrief');
+        game.answer();
+        before?.(game);
+        // (Only this lesson is weighed here: the others have tests of their own.)
+        for (const lesson of game.seat.presenter.coach.lessons) if (lesson.id !== 'cqProtection') game.seat.presenter.coach.given.add(lesson.id);
+        game.server.time = game.mode.startedAt + game.mode.protection.pending[0] - 0.05;
+        return game;
+    };
+
+    // Nobody holds anything: in any other match nobody would be protected; here the trainee's side is, to show it.
+    const mine = toProtection(DAWN);
+    assert.equal(mine.untilCard(COACH.urgentGap + 5, mine.emptyPlace), 'cqProtection');
+    assert.equal(mine.mode.protection.faction, DAWN);
+    assert.deepEqual([mine.ui.tutorial.kind, mine.ui.tutorial.topic, mine.ui.tutorial.variant], ['info', CARD_TOPIC.STRATEGY, 'yours']);
+    assert.equal(mine.ui.tutorial.params.times, protection.reward);
+    assert.ok(mine.ui.tutorial.params.seconds > 0 && mine.ui.tutorial.params.seconds <= protection.seconds);
+    const shown = mine.seat.state.conquest.protection.left;
+    // The card stops the game, and the protection's clock with it.
+    mine.run(5);
+    assert.equal(mine.seat.state.conquest.protection.left, shown);
+    const cards = [mine.ui.tutorial];
+    mine.answer();
+    // What the trainee takes now pays double.
+    assert.equal(mine.mode.captureShare(DAWN), protection.reward);
+
+    // The trainee's side holds more: the other side is protected, and the card says what that means for the trainee.
+    const theirs = toProtection(DAWN, (game) => { game.place.owner = DAWN; });
+    assert.equal(theirs.untilCard(COACH.urgentGap + 5, theirs.emptyPlace), 'cqProtection');
+    assert.equal(theirs.mode.protection.faction, UMBRA);
+    assert.equal(theirs.ui.tutorial.variant, 'other');
+
+    // A trainee who flies with the pirates is never protected, and is told so.
+    const pirate = toProtection(PIRATE);
+    assert.equal(pirate.untilCard(COACH.urgentGap + 5, pirate.emptyPlace), 'cqProtection');
+    assert.notEqual(pirate.mode.protection.faction, PIRATE);
+    assert.equal(pirate.ui.tutorial.variant, 'pirate');
+
+    for (const shownCard of [...cards, theirs.ui.tutorial, pirate.ui.tutorial]) {
+        for (const platform of Object.values(TUTORIAL_PLATFORM)) {
+            const card = { ...shownCard, platform };
+            const text = cardText(t, card, 'text', tutorialParams(t, card));
+            assert.ok(text && !/\{\w+\}/.test(text), `${shownCard.variant} on ${platform}: nothing left unfilled: ${text}`);
+        }
     }
 });

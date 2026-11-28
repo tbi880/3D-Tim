@@ -430,7 +430,8 @@ export class BattleRoyalePresenter {
                 session.playCue('power');
                 break;
             case BR_EVENT.REWARD:
-                session.showToast('mp.reward', { points: Number(data?.points) || 0, summons: Number(data?.summons) || 0 });
+                // (Paid more than the usual: the pilot's side is protected, and is told that this is why.)
+                session.showToast(data?.share > 1 ? 'mp.reward.protected' : 'mp.reward', { points: Number(data?.points) || 0, summons: Number(data?.summons) || 0 });
                 break;
             case BR_EVENT.REVIVED:
                 session.showToast('mp.revived', { planet: planetName(data?.planet) });
@@ -530,6 +531,16 @@ export class BattleRoyalePresenter {
                 break;
             case BR_EVENT.REENTERED:
                 session.showToast('mp.conquest.reentered', { planet: planetName(data?.planet) });
+                break;
+            case BR_EVENT.PROTECTION_START: {
+                // For the side it helps, something to use; for everybody else, something to watch out for.
+                const yours = data?.faction === this.client.state?.you?.faction;
+                session.showToast(yours ? 'mp.protection.start.yours' : 'mp.protection.start.other', { faction: factionName(data?.faction), seconds: Number(data?.seconds) || 0 });
+                session.playCue(yours ? 'power' : 'alarm');
+                break;
+            }
+            case BR_EVENT.PROTECTION_END:
+                session.showToast(data?.faction === this.client.state?.you?.faction ? 'mp.protection.end.yours' : 'mp.protection.end.other', { faction: factionName(data?.faction) });
                 break;
             default:
         }

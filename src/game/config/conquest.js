@@ -49,6 +49,28 @@ export const CONQUEST = Object.freeze({
         drop: Object.freeze({ ...BATTLE_ROYALE.events.drop, cargo: Object.freeze(BATTLE_ROYALE.events.drop.cargo.filter((item) => item !== 'gravityShield')) }),
     }),
     /**
+     * Protection for the side that is behind (modes/conquest/protection.js): twice in a match
+     * the host looks at how it stands and, for `seconds`, taking a station pays the pilots of
+     * the side that holds fewer planets `reward` times what it pays otherwise
+     * (`BATTLE_ROYALE.capture`: refit points, calls for reinforcements, choices of equipment and
+     * score - not the count that settles the match: a planet is one planet, whoever takes it).
+     *   windows   one entry for each time it comes: the stretch of the match ([from, to], seconds
+     *             since the ships entered the system; a room's pace scales it) in which it starts,
+     *             at a moment of chance. The second is over a minute before the clock runs out,
+     *             so it always lasts its whole time.
+     *   seconds   how long it lasts - whatever the room's pace: a station takes as long to take.
+     * Which side: of the Federation and the Umbra, the one that holds fewer planets at that
+     * moment - and it stays that side's until it is over, however the count turns meanwhile.
+     * If they hold as many, nobody is protected that time. The pirates are never protected, and
+     * what they hold is not looked at: a crew that lives off others' stations gets no help.
+     * A room with no events (`events: 'none'`) has none of this either.
+     */
+    protection: Object.freeze({
+        windows: Object.freeze([Object.freeze([5 * 60, 7 * 60]), Object.freeze([12 * 60, 14 * 60])]),
+        seconds: 60,
+        reward: 2,
+    }),
+    /**
      * The story before a match (modes/battleRoyale/introShow.js): one act of the evacuation's
      * four - the flight across the system, past every planet and the station at each, which is
      * worth taking - with words of its own (two lines: what this is, then what to do) and no

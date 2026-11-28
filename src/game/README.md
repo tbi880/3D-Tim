@@ -40,7 +40,12 @@ evacuation's rules on a clock that never swallows anything (`ConquestClock`), wi
 comeback (a short wait, and a jump back in at the planet the side started at when it holds no
 station), strategy weights, events and a one-act story; every device presents it with the
 evacuation's presenter told which mode it is (`presenter.conquest`), which shows the count
-(`ConquestScore` in `ui/multiplayer/MatchHud.jsx`) in place of the collapse. Tests:
+(`ConquestScore` in `ui/multiplayer/MatchHud.jsx`) in place of the collapse. Twice a match
+(`CONQUEST.protection`: once between minutes 5 and 7, once between 12 and 14) the side that is
+behind is protected for a minute - of the Federation and the Umbra the one holding fewer
+planets, nobody when they are level, never the pirates - and taking a station pays its pilots
+double (`modes/conquest/protection.js`: the host's timetable; `conquest.protection` of the
+match state; a line in every HUD's alerts and a mark in the count). Tests:
 `tests/game/conquest.test.js`. Their keys: G star map,
 E dock / let go, I equipment, U refit, B reinforcements, K the death replay. In a headset the star map is a picture
 on the menu panel (`xr/vrStarMap.js`), and a pilot who is shot down chooses where to come back

@@ -108,8 +108,11 @@ const TYPE_SPEED = 55;
 const SCORE_POPUP_SECONDS = 3.8;
 /** Warnings over the reticle at once: the nearest to it is the first. More would climb into the middle of the view. */
 const MAX_WARNINGS = 3;
+/** Conquest: where the clock and the count stand on the pane (its baseline), and how many warnings fit under them. */
+const CONQUEST_SCORE_Y = 100;
+const MAX_CONQUEST_WARNINGS = 2;
 /** The colours of a match's event lines (battleRoyaleState.js eventAlerts), as ui/hud.css has them. */
-const EVENT_COLORS = Object.freeze({ [EVENT_TONE.FLARE]: '#ffb347', [EVENT_TONE.SUPPLY]: '#d6ff7d' });
+const EVENT_COLORS = Object.freeze({ [EVENT_TONE.FLARE]: '#ffb347', [EVENT_TONE.SUPPLY]: '#d6ff7d', [EVENT_TONE.PROTECTION]: '#8ff0d0' });
 const MAX_SCORE_POPUPS = 3;
 const SCORE_FEED_OFFSET = 54;
 const SCORE_ROW_HEIGHT = 22;
@@ -312,11 +315,11 @@ const SIDE_TEXT_COLORS = Object.freeze({ dawn: '#59d0ff', umbra: '#c88bff', pira
 /**
  * Conquest: the clock with the planets each side holds round it, under the objective (where a
  * story mission has its boss and escort bars; a match has none) - the page's ConquestScore.
- * The side that would win now is brighter, the pilot's own underlined; from `CONQUEST.closing`
+ * The side that would win now is brighter, the pilot's own underlined, the protected one marked; from `CONQUEST.closing`
  * seconds left the clock is amber and blinks.
  */
 function drawConquestScore(ctx, match, t, now, centre, y) {
-    const { left } = match.conquest;
+    const { left, protection } = match.conquest;
     const closing = left <= CONQUEST.closing;
     ctx.textAlign = 'center';
     ctx.font = `700 20px ${FONT}`;
@@ -328,7 +331,8 @@ function drawConquestScore(ctx, match, t, now, centre, y) {
     const slots = [-96, 84, 168];
     sides.forEach(({ faction, planets, leading }, index) => {
         const x = centre + slots[index];
-        const label = `${t(`mp.faction.${faction}`)} ${planets}`;
+        // (The side that is behind and protected has the mark of it after its count: what it takes now pays double.)
+        const label = `${t(`mp.faction.${faction}`)} ${planets}${protection?.faction === faction ? ` ${t('mp.protection.mark')}` : ''}`;
         ctx.font = `${leading ? 700 : 600} 12px ${FONT}`;
         ctx.globalAlpha = leading ? 1 : 0.8;
         drawShadowedText(ctx, label, x, y - 3, SIDE_TEXT_COLORS[faction]);
@@ -404,7 +408,7 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         ctx.fillRect(centre - 110, barY + 7, 220 * ship.hull, 2);
         barY += 26;
     }
-    if (state.match?.you && isConquest(state.match) && state.match.intro == null) drawConquestScore(ctx, state.match, t, now, centre, 116);
+    if (state.match?.you && isConquest(state.match) && state.match.intro == null) drawConquestScore(ctx, state.match, t, now, centre, CONQUEST_SCORE_Y);
 
     // Alerts, just above the reticle.
     const hud = state.hud;
@@ -483,7 +487,10 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         // colours they have on a screen. (No glare is laid over the view in a headset: the line and the radar say it.)
         for (const { text, tone } of eventAlerts(t, state.match, you.alive || watched ? pilot.planet : null)) warn(text, EVENT_COLORS[tone]);
         ctx.font = `700 12px ${FONT}`;
-        warnings.slice(0, MAX_WARNINGS).forEach(({ text, color }, index) => drawShadowedText(ctx, text, centre, height / 2 - 104 - index * 17, color));
+        // (A conquest match has its count over them: one line fewer fits. The line that goes is the last - that a side is
+        // protected, which the count marks too.)
+        const room = isConquest(state.match) ? MAX_CONQUEST_WARNINGS : MAX_WARNINGS;
+        warnings.slice(0, room).forEach(({ text, color }, index) => drawShadowedText(ctx, text, centre, height / 2 - 104 - index * 17, color));
 
         // The comrades, always (top left, clear of the objective and the alerts).
         drawTeam(ctx, state.match, t);

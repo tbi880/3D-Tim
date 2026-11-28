@@ -35,8 +35,11 @@ export const NET = Object.freeze({
      * 13: a second mode, conquest (modes/conquest/; a room's `mode`). An older device takes a mode
      *    it does not know for the evacuation: it would run, or be handed, a conquest match and
      *    play it by the wrong rules, and would not understand a conquest match's state.
+     * 14: conquest protects the side that is behind, twice a match (modes/conquest/protection.js;
+     *    `conquest.protection` of the match state, BR_EVENT.PROTECTION_*): an older host would
+     *    never do it and pay nobody double, and an older device would not show that it is on.
      */
-    protocolVersion: 13,
+    protocolVersion: 14,
 
     /** World snapshots the host sends each client per second. */
     snapshotHz: 30,

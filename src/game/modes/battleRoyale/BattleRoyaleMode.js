@@ -1085,12 +1085,13 @@ export class BattleRoyaleMode {
         if (former) this.tellSide(former, BR_EVENT.STATION_LOST, { planet: place.planet.id, faction });
 
         const members = this.membersAt(place, faction);
+        const share = this.captureShare(faction);
         for (const member of members) {
-            member.score += BATTLE_ROYALE.capture.score;
-            member.inventory.grant(BATTLE_ROYALE.capture.picks);
+            member.score += BATTLE_ROYALE.capture.score * share;
+            member.inventory.grant(BATTLE_ROYALE.capture.picks * share);
             this.tellMode(member.pilot, BR_EVENT.PICKS, { picks: member.inventory.picks });
         }
-        this.reward(members);
+        this.reward(members, share);
         // Only those who were there are paid; the fallen are brought back after it (unless the side is out:
         // a pilot who turned pirate after the pirates were wiped out flies for nobody who can come back) -
         // but not to a planet that will be gone before a new ship could jump away: they wait for a better one.
@@ -1103,15 +1104,26 @@ export class BattleRoyaleMode {
         this.server.publishState();
     }
 
-    /** Refit points and calls for reinforcements for the pilots who took a planet (pirates: more points, no calls). */
-    reward(members) {
+    /**
+     * How many times the usual pay taking a station is worth to a side's pilots right now: once,
+     * here. (Conquest pays a side that is behind double for a while: modes/conquest/protection.js.)
+     */
+    captureShare() {
+        return 1;
+    }
+
+    /**
+     * Refit points and calls for reinforcements for the pilots who took a planet (pirates: more
+     * points, no calls) - `share` times the usual (`captureShare`).
+     */
+    reward(members, share = 1) {
         for (const member of members) {
             const pirate = isPirate(member.faction);
-            const points = pirate ? BATTLE_ROYALE.capture.piratePoints : BATTLE_ROYALE.capture.points;
-            const summons = pirate ? 0 : BATTLE_ROYALE.capture.summons;
+            const points = (pirate ? BATTLE_ROYALE.capture.piratePoints : BATTLE_ROYALE.capture.points) * share;
+            const summons = (pirate ? 0 : BATTLE_ROYALE.capture.summons) * share;
             member.points += points;
             member.summons += summons;
-            this.tellMode(member.pilot, BR_EVENT.REWARD, { points, summons });
+            this.tellMode(member.pilot, BR_EVENT.REWARD, { points, summons, share });
         }
     }
 

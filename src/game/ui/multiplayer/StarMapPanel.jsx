@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { BATTLE_ROYALE, PLAYER_FACTIONS, STAR_SYSTEM } from '../../config/battleRoyale.js';
-import { clockText, dropMapText, isBattle, isConquest, jumpChoice } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { clockText, dropMapText, isBattle, isConquest, jumpChoice, protectionText } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -237,6 +237,7 @@ export default function StarMapPanel({ session }) {
         <div className="eod-screen eod-screen--overlay eod-map">
             <h2 className="eod-screen-heading eod-refit-title">{t('mp.map.title')}</h2>
             {conquest && <p className="eod-screen-text eod-map-score">{t('mp.conquest.map.score', { time: clockText(match.conquest.left), ...match.conquest.tally })}</p>}
+            {conquest && match.conquest.protection && <p className="eod-screen-text eod-map-protection">{protectionText(t, match.conquest.protection, match.you.faction)}</p>}
             <p className={`eod-screen-text ${flare && match.finalStand === null ? 'eod-map-flare' : ''}`}>{headline}</p>
             <ol className="eod-map-orbits" aria-label={t(conquest ? 'mp.conquest.map.order' : 'mp.map.order')}>
                 <li className="eod-map-sun" aria-hidden="true"><SystemBackdrop planets={match.planets} clock={presenter.fallClock} conquest={conquest} /></li>

@@ -4,11 +4,14 @@ import { GAME_MODE } from '../../config/gameModes.js';
 import { BattleRoyaleMode } from '../battleRoyale/BattleRoyaleMode.js';
 import { BR_EVENT } from '../battleRoyale/battleRoyaleProtocol.js';
 import { ConquestClock } from './ConquestClock.js';
+import { PROTECTED_SIDES, ProtectionDirector, sideBehind } from './protection.js';
 
 /** The id of this mode (modes/index.js GAME_MODES): what its rooms and its match states carry. */
 export const CONQUEST_MODE = GAME_MODE.CONQUEST;
 
 const noPlanets = () => Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, 0]));
+/** The protection's random numbers are a run of their own (the match's seed, turned): drawing them changes nothing else. */
+const PROTECTION_SEED = 0x9a07ec7d;
 
 /**
  * How a conquest match is settled: the side that holds the most planets; between sides that
@@ -48,6 +51,8 @@ export function conquestWinner(tally, held) {
  *     pilot whose side holds no station jumps back into the system where it entered it.
  *   - How it stands is no secret: every pilot is told who holds which planet, and of every
  *     planet that changes hands. (What ships are where is still for a side's own eyes.)
+ *   - Twice in a match the side that is behind is protected for a minute: taking a station pays
+ *     its pilots double (CONQUEST.protection, protection.js). Never the pirates.
  */
 export class ConquestMode extends BattleRoyaleMode {
     constructor(info) {
@@ -56,6 +61,10 @@ export class ConquestMode extends BattleRoyaleMode {
         this.held = noPlanets();
         /** The warnings of how long is left that are still to come (CONQUEST.warnings, as seconds of this match), soonest first. */
         this.warnings = CONQUEST.warnings.map((seconds) => seconds * this.pace.timeScale).sort((a, b) => b - a);
+        /** When the side that is behind is protected, and which side that is (protection.js) - with random numbers of its own. */
+        this.protection = new ProtectionDirector({
+            timing: CONQUEST.protection, timeScale: this.pace.timeScale, seed: (info.seed ^ PROTECTION_SEED) >>> 0, enabled: info.settings.events !== 'none',
+        });
     }
 
     get modeId() {
@@ -92,6 +101,7 @@ export class ConquestMode extends BattleRoyaleMode {
             if (place.owner) this.held[place.owner] += dt;
         }
         this.warnOfTime();
+        this.updateProtection();
     }
 
     /** Tells everybody how long is left, at each of the moments worth it (a match that starts with less left than one of them skips it). */
@@ -101,6 +111,35 @@ export class ConquestMode extends BattleRoyaleMode {
         while (this.warnings.length > 0 && left <= this.warnings[0]) due = this.warnings.shift();
         // (Taken over from another device late in a match: only the warning that is due now, not all it missed.)
         if (due !== null && left > 0) this.tellAll(BR_EVENT.TIME_LEFT, { seconds: Math.round(left) });
+    }
+
+    // ---- Protection for the side that is behind (protection.js) --------------------------------
+
+    /**
+     * The side to protect right now, or null when nobody is behind: of the Federation and the
+     * Umbra - those of them with a pilot in the match - the one that holds fewer planets. Level,
+     * it is nobody; but a training match is there to show it, so there it is the trainee's side
+     * (or, for a trainee who flies with the pirates, the side that has held planets for less).
+     */
+    sideToProtect() {
+        const flown = new Set([...this.contestants.values()].filter((contestant) => !contestant.pilot.gone).map((contestant) => contestant.faction));
+        const sides = PROTECTED_SIDES.filter((faction) => flown.has(faction));
+        const behind = sideBehind(this.tally(), sides);
+        if (behind || !this.training || sides.length < 2) return behind;
+        if (sides.includes(this.training)) return this.training;
+        return sides.reduce((least, faction) => (this.held[faction] < this.held[least] ? faction : least));
+    }
+
+    /** Moves the protection's timetable on, and tells everybody of each turn of it. */
+    updateProtection() {
+        const news = this.protection.update(this.clock.time, () => this.sideToProtect());
+        for (const { name, data } of news) this.tellAll(name, data);
+        if (news.length > 0) this.server.publishState();
+    }
+
+    /** Taking a station pays the pilots of the side that is protected `CONQUEST.protection.reward` times the usual. */
+    captureShare(faction) {
+        return this.protection.shareOf(faction);
     }
 
     // ---- Who holds what ----------------------------------------------------------------------
@@ -177,7 +216,7 @@ export class ConquestMode extends BattleRoyaleMode {
     // ---- Handing the match on ----------------------------------------------------------------
 
     saveState() {
-        return { ...super.saveState(), held: { ...this.held } };
+        return { ...super.saveState(), held: { ...this.held }, protection: this.protection.save() };
     }
 
     restoreState(server, checkpoint) {
@@ -186,6 +225,7 @@ export class ConquestMode extends BattleRoyaleMode {
         super.restoreState(server, checkpoint);
         // The warnings this match has had are not given again.
         this.warnings = this.warnings.filter((seconds) => seconds < this.clock.left);
+        this.protection.restore(checkpoint.mode?.protection, this.clock.time);
     }
 
     // ---- What each player is told ------------------------------------------------------------
@@ -199,6 +239,7 @@ export class ConquestMode extends BattleRoyaleMode {
                 left: playing ? Math.ceil(this.clock.left) : Math.round(this.clock.endsAt),
                 tally: this.tally(),
                 held: Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, Math.floor(this.held[faction])])),
+                protection: playing ? this.protection.describe(this.clock.time) : null,
             },
         };
     }

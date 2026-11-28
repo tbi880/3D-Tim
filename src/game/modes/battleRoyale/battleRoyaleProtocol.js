@@ -38,7 +38,7 @@ export const BR_EVENT = Object.freeze({
     COLLAPSE: 'collapse',
     /** { planet, faction } - a side took the planet the player is at */
     CAPTURED: 'captured',
-    /** { points, summons } */
+    /** { points, summons, share } - `share`: how many times the usual pay this was (2 while the player's side is protected in conquest, else 1) */
     REWARD: 'reward',
     /** { planet } - the player's side took a planet and brought them back there */
     REVIVED: 'revived',
@@ -92,6 +92,10 @@ export const BR_EVENT = Object.freeze({
     TIME_LEFT: 'timeLeft',
     /** { planet } - shot down with no station to come back to: the player has jumped back into the system at that planet */
     REENTERED: 'reentered',
+    /** { faction, seconds } - the side that is behind is protected for so many seconds: taking a station pays its pilots double (modes/conquest/protection.js) */
+    PROTECTION_START: 'protectionStart',
+    /** { faction } - and no longer is */
+    PROTECTION_END: 'protectionEnd',
 });
 
 /** Why a supply pod is gone with nobody having taken it. */

@@ -26,6 +26,9 @@ const REENTRY = 'reentry';
 /** The variants of the card about the last minutes: for a side that would win if the clock ran out now, and for one that would not. */
 const AHEAD = 'ahead';
 const BEHIND = 'behind';
+/** The variants of the card about the protection of the side that is behind: for a pilot of that side, and for one of another (a pirate is told what it is to a pirate). */
+const YOURS = 'yours';
+const OTHER = 'other';
 
 /**
  * The lessons of a training match, the most pressing first. Each is a card (config/tutorial.js
@@ -140,8 +143,9 @@ const lessonOf = (id) => LESSONS.find((lesson) => lesson.id === id);
  * a station is taken, what it pays and how a ship is kept alive are the evacuation's lessons,
  * as they are; what the match is about is not - no planet falls in, nobody is ever out, and
  * the clock decides - so the brief, the comeback and the jump are worded for it, the cards
- * about the collapse and the last stand are not here, and two of its own are: what the count
- * at the top of the screen says, and what to do in the last minutes.
+ * about the collapse and the last stand are not here, and three of its own are: what the count
+ * at the top of the screen says, what to do in the last minutes, and what it means that a side
+ * is protected for being behind.
  */
 const CONQUEST_LESSONS = Object.freeze([
     {
@@ -171,6 +175,19 @@ const CONQUEST_LESSONS = Object.freeze([
         }),
     },
     lessonOf('mpDanger'),
+    {
+        // A side is protected for being behind: a minute in which what it takes pays double - worth a word while it lasts.
+        id: 'cqProtection',
+        gap: TUNING.urgentGap,
+        when: (view) => view.flying && Boolean(view.state.conquest.protection),
+        card: (view) => {
+            const { faction, left } = view.state.conquest.protection;
+            return {
+                variant: faction === view.side ? YOURS : view.pirate ? PIRATE : OTHER,
+                params: { faction: { key: `mp.faction.${faction}` }, seconds: left, times: CONQUEST.protection.reward },
+            };
+        },
+    },
     lessonOf('mpDock'),
     lessonOf('mpReward'),
     lessonOf('mpSummon'),

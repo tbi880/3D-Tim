@@ -5,12 +5,13 @@ import { CONQUEST } from '../../src/game/config/conquest.js';
 import { FACTION } from '../../src/game/config/gameConfig.js';
 import { destroyShip } from '../../src/game/core/systems/damage.js';
 import { BR_EVENT, BR_REQUEST } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
-import { clockText, conquestStandings, isConquest, sanitizeBattleRoyaleState } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
+import { EVENT_TONE, clockText, conquestStandings, eventAlerts, isConquest, protectionText, sanitizeBattleRoyaleState } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../src/game/modes/battleRoyale/collapse.js';
 import { INTRO_ACT, introMoment } from '../../src/game/modes/battleRoyale/introShow.js';
 import { planSide } from '../../src/game/modes/battleRoyale/strategy.js';
 import { ConquestClock } from '../../src/game/modes/conquest/ConquestClock.js';
 import { CONQUEST_MODE, ConquestMode, conquestWinner } from '../../src/game/modes/conquest/ConquestMode.js';
+import { PROTECTED_SIDES, ProtectionDirector, sideBehind } from '../../src/game/modes/conquest/protection.js';
 import { DEFAULT_GAME_MODE, GAME_MODES, GAME_MODE_ORDER, gameModeOf, knownGameMode } from '../../src/game/modes/index.js';
 import { MATCH_PHASE } from '../../src/game/net/match/matchState.js';
 import { WORLD_EVENT } from '../../src/game/net/protocol.js';
@@ -322,4 +323,199 @@ test('clocks read as minutes and seconds', () => {
     assert.equal(clockText(59.2), '1:00');
     assert.equal(clockText(5), '0:05');
     assert.equal(clockText(-3), '0:00');
+});
+
+// ---- Protection for the side that is behind (modes/conquest/protection.js) ----------------------
+
+const { protection: PROTECTION } = CONQUEST;
+/** A conquest match with its protection on (the tests' matches have no events unless they ask), and a way to its moments. */
+function arrangeProtected(seats, settings = {}) {
+    const game = arrange(seats, { events: 'all', ...settings });
+    const { server, mode } = game;
+    /** Jumps the match's clock to just before the next moment a side may be protected, and plays over it. */
+    game.toProtection = () => {
+        server.time = mode.startedAt + mode.protection.pending[0] - 0.05;
+        game.run(0.2);
+    };
+    return game;
+}
+
+test('the side that is behind is the one of the Federation and the Umbra that holds fewer planets; level, nobody', () => {
+    assert.deepEqual(PROTECTED_SIDES, [DAWN, UMBRA]);
+    assert.equal(sideBehind({ dawn: 2, umbra: 1, pirate: 0 }), UMBRA);
+    assert.equal(sideBehind({ dawn: 0, umbra: 3, pirate: 1 }), DAWN);
+    assert.equal(sideBehind({ dawn: 1, umbra: 1, pirate: 0 }), null, 'level: nobody is behind');
+    assert.equal(sideBehind({ dawn: 0, umbra: 0, pirate: 4 }), null, 'what the pirates hold is not looked at');
+    assert.equal(sideBehind({ dawn: 3, umbra: 2, pirate: 0 }), UMBRA, 'nor that they hold least of all');
+    assert.equal(sideBehind({ dawn: 0, umbra: 2 }, [DAWN]), null, 'nobody to be behind');
+});
+
+test('protection comes twice a match, at a moment of chance between minutes 5 and 7 and between 12 and 14', () => {
+    assert.deepEqual(PROTECTION.windows, [[300, 420], [720, 840]]);
+    assert.equal(PROTECTION.seconds, 60);
+    assert.equal(PROTECTION.reward, 2);
+    assert.ok(PROTECTION.windows.at(-1)[1] + PROTECTION.seconds <= CONQUEST.seconds, 'the last one is over before the match is');
+    const firsts = new Set();
+    for (let seed = 1; seed <= 200; seed++) {
+        const { pending } = new ProtectionDirector({ timing: PROTECTION, seed });
+        assert.equal(pending.length, 2);
+        pending.forEach((at, index) => assert.ok(at >= PROTECTION.windows[index][0] && at <= PROTECTION.windows[index][1], `seed ${seed}: ${at}`));
+        firsts.add(Math.floor(pending[0] / 10));
+    }
+    assert.ok(firsts.size >= 10, 'not the same moment every match');
+    // A room's pace scales when it comes; a room with no events has none.
+    const quick = new ProtectionDirector({ timing: PROTECTION, seed: 3, timeScale: 0.3 });
+    assert.ok(quick.pending[0] >= 90 && quick.pending[0] <= 126 && quick.pending[1] >= 216 && quick.pending[1] <= 252);
+    assert.deepEqual(new ProtectionDirector({ timing: PROTECTION, seed: 3, enabled: false }).pending, []);
+    assert.deepEqual(arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] }, { events: 'none' }).mode.protection.pending, []);
+});
+
+test('while a side is protected, taking a station pays its pilots double - and nobody else', () => {
+    const game = arrangeProtected({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND], cy: [PIRATE, THIRD], di: [DAWN, PLANETS[3]] });
+    const { mode } = game;
+    const { capture } = BATTLE_ROYALE;
+    // The Federation takes a planet before any of it: paid as always.
+    const before = game.who('ann').inventory.picks;
+    game.take('ann');
+    assert.deepEqual([game.who('ann').points, game.who('ann').summons, game.who('ann').inventory.picks - before], [capture.points, capture.summons, capture.picks]);
+    assert.deepEqual(game.told('ann', BR_EVENT.REWARD), [{ points: capture.points, summons: capture.summons, share: 1 }]);
+    assert.equal(game.state('bo').conquest.protection, null);
+
+    // The moment comes: the Umbra hold fewer planets, and everybody is told they are protected.
+    const score = game.who('bo').score;
+    const picks = game.who('bo').inventory.picks;
+    game.toProtection();
+    assert.equal(mode.protection.faction, UMBRA);
+    for (const name of ['ann', 'bo', 'cy', 'di']) {
+        assert.deepEqual(game.told(name, BR_EVENT.PROTECTION_START), [{ faction: UMBRA, seconds: PROTECTION.seconds }], name);
+        const told = game.state(name).conquest.protection;
+        assert.equal(told.faction, UMBRA);
+        assert.ok(told.left <= PROTECTION.seconds && told.left >= PROTECTION.seconds - 1);
+    }
+
+    // What the Umbra take now pays double: points, calls, choices of equipment and score.
+    game.take('bo');
+    const bo = game.who('bo');
+    assert.deepEqual([bo.points, bo.summons, bo.inventory.picks - picks, bo.score - score], [capture.points * 2, capture.summons * 2, capture.picks * 2, capture.score * 2]);
+    assert.deepEqual(game.told('bo', BR_EVENT.REWARD), [{ points: capture.points * 2, summons: capture.summons * 2, share: 2 }]);
+    // (The count that settles the match is not doubled: a planet is one planet.)
+    assert.equal(game.state('bo').conquest.tally[UMBRA], 1);
+    // It stays the Umbra's although the count is level now - and it is nobody else's: not the pirates', not the Federation's.
+    assert.equal(mode.protection.faction, UMBRA);
+    game.take('cy');
+    assert.deepEqual(game.told('cy', BR_EVENT.REWARD), [{ points: capture.piratePoints, summons: 0, share: 1 }]);
+    game.take('di');
+    assert.deepEqual(game.told('di', BR_EVENT.REWARD), [{ points: capture.points, summons: capture.summons, share: 1 }]);
+
+    // A minute after it started it is over, and everybody is told so.
+    game.run(PROTECTION.seconds);
+    assert.equal(mode.protection.faction, null);
+    assert.equal(game.state('ann').conquest.protection, null);
+    for (const name of ['ann', 'bo', 'cy', 'di']) assert.deepEqual(game.told(name, BR_EVENT.PROTECTION_END), [{ faction: UMBRA }], name);
+    game.moveTo('bo', PLANETS[4]);
+    game.take('bo');
+    assert.deepEqual(game.told('bo', BR_EVENT.REWARD).at(-1), { points: capture.points, summons: capture.summons, share: 1 });
+});
+
+test('level, nobody is protected that time; the second time looks again', () => {
+    const game = arrangeProtected({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND], cy: [PIRATE, THIRD] });
+    const { mode } = game;
+    // The pirates alone hold a planet: the other two are level, and that the pirates lead them both changes nothing.
+    game.take('cy');
+    game.toProtection();
+    assert.equal(mode.protection.faction, null);
+    assert.equal(mode.protection.pending.length, 1, 'that time is gone');
+    assert.deepEqual(game.told('ann', BR_EVENT.PROTECTION_START), []);
+    assert.equal(game.state('ann').conquest.protection, null);
+    // By the second time the Umbra hold one: now the Federation is behind.
+    game.take('bo');
+    game.toProtection();
+    assert.equal(mode.protection.faction, DAWN);
+    assert.deepEqual(game.told('cy', BR_EVENT.PROTECTION_START), [{ faction: DAWN, seconds: PROTECTION.seconds }]);
+    assert.ok(mode.clock.left >= PROTECTION.seconds, 'with its whole minute before the clock runs out');
+    // A pilot who has turned pirate flies for the pirates: no double pay for what they take.
+    game.who('ann').faction = PIRATE;
+    game.moveTo('ann', PLANETS[3]);
+    game.take('ann');
+    assert.deepEqual(game.told('ann', BR_EVENT.REWARD), [{ points: BATTLE_ROYALE.capture.piratePoints, summons: 0, share: 1 }]);
+});
+
+test('a side with nobody flying for it is not weighed, and a clock that leaps over a protection has missed it', () => {
+    // Only the Federation and pirates are in this match: nobody for the Federation to be behind.
+    const lonely = arrangeProtected({ ann: [DAWN, INNERMOST], cy: [PIRATE, THIRD] });
+    lonely.take('cy');
+    lonely.toProtection();
+    assert.equal(lonely.mode.protection.faction, null);
+
+    const game = arrangeProtected({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    game.take('ann');
+    game.skipToLeft(5);
+    assert.equal(game.mode.protection.faction, null);
+    assert.deepEqual(game.mode.protection.pending, []);
+    assert.deepEqual(game.told('bo', BR_EVENT.PROTECTION_START), []);
+});
+
+test('a protection that is on is handed on to another device, as it stands', () => {
+    const game = arrangeProtected({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    game.take('ann');
+    game.toProtection();
+    game.run(20);
+    const checkpoint = JSON.parse(JSON.stringify(game.server.capture()));
+    const before = game.state('bo').conquest.protection;
+    let time = game.server.time;
+    const mode = gameModeOf(game.info).createRules(game.info);
+    const server = new MatchServer({ info: game.info, mode, now: () => time, checkpoint });
+    server.start();
+    time += 1 / 30;
+    server.update(1 / 30);
+    const after = mode.describeState(server.pilots.get('bo')).conquest.protection;
+    assert.equal(after.faction, UMBRA);
+    assert.ok(Math.abs(after.left - before.left) <= 1 && after.left < PROTECTION.seconds - 15);
+    assert.equal(mode.captureShare(UMBRA), 2);
+    assert.equal(mode.captureShare(DAWN), 1);
+    assert.deepEqual(mode.protection.pending, game.mode.protection.pending, 'and the one still to come');
+
+    // What a checkpoint says is checked as it is read: nothing is invented from it.
+    const director = new ProtectionDirector({ timing: PROTECTION, seed: 1 });
+    director.restore({ pending: [800, 'soon', 760, 770, 780], active: { faction: PIRATE, endsAt: 500 } }, 450);
+    assert.deepEqual(director.pending, [760, 770]);
+    assert.equal(director.active, null, 'never the pirates');
+    director.restore({ pending: [], active: { faction: DAWN, endsAt: 5000 } }, 450);
+    assert.equal(director.active, null, 'nor for longer than it lasts');
+    director.restore(null, 450);
+    assert.deepEqual([director.pending, director.active], [[], null]);
+});
+
+test('every device shows who is protected and for how long, and reads nothing into a state that says it badly', () => {
+    const match = createTestMatch(['host', 'ann'], { start: { mode: CONQUEST_MODE, settings: { events: 'all' } } });
+    match.run(1);
+    const { mode } = match.server;
+    const [ann] = match.clients;
+    assert.equal(ann.ui.match.conquest.protection, null);
+    // The host's side holds a planet, the other does not.
+    const hostSide = mode.contestants.get('host').faction;
+    const annSide = mode.contestants.get('ann').faction;
+    assert.notEqual(hostSide, annSide);
+    mode.places.get(INNERMOST).owner = hostSide;
+    const at = mode.protection.pending[0];
+    match.server.time = mode.startedAt + at - 0.05;
+    match.advanceClock(at - 0.05);
+    match.run(1);
+    for (const device of [match.host, ann]) {
+        const shown = device.ui.match.conquest.protection;
+        assert.equal(shown.faction, annSide);
+        assert.ok(shown.left > PROTECTION.seconds - 3 && shown.left <= PROTECTION.seconds);
+    }
+    // The lines a HUD's alerts get: for the side it helps, and for the other.
+    const t = (key, params) => `${key}:${JSON.stringify(params ?? {})}`;
+    const yours = eventAlerts(t, ann.ui.match, null).find((line) => line.tone === EVENT_TONE.PROTECTION);
+    const theirs = eventAlerts(t, match.host.ui.match, null).find((line) => line.tone === EVENT_TONE.PROTECTION);
+    assert.ok(yours.text.startsWith('mp.protection.alert.yours:') && yours.text.includes(`"seconds":${ann.ui.match.conquest.protection.left}`));
+    assert.ok(theirs.text.startsWith('mp.protection.alert.other:') && theirs.text.includes(`mp.faction.${annSide}`));
+    assert.equal(protectionText(t, { faction: DAWN, left: 9 }, PIRATE), 'mp.protection.alert.other:{"faction":"mp.faction.dawn:{}","seconds":9}');
+
+    const raw = mode.describeState(match.server.pilots.get('ann'));
+    const clean = (protection) => sanitizeBattleRoyaleState({ ...raw, conquest: { ...raw.conquest, protection } }).conquest.protection;
+    assert.deepEqual(clean({ faction: UMBRA, left: 12.9 }), { faction: UMBRA, left: 12 });
+    for (const bad of [null, 'dawn', { faction: 'nobody', left: 10 }, { faction: DAWN, left: -1 }, { faction: DAWN }]) assert.equal(clean(bad), null);
 });

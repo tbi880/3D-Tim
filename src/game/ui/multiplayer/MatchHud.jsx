@@ -1,7 +1,7 @@
 import { CONQUEST } from '../../config/conquest.js';
 import { LOYALTY } from '../../modes/battleRoyale/allegiance.js';
 import { MATCH_ACTION } from '../../modes/battleRoyale/BattleRoyalePresenter.js';
-import { GEAR_STATE, clockText, conquestStandings, describeLoadout, dockBusyText, eventAlerts, gearStateText, isConquest, jumpStatusText, reentryText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { GEAR_STATE, clockText, conquestStandings, describeLoadout, dockBusyText, eventAlerts, gearStateText, isConquest, jumpStatusText, protectionText, reentryText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT_ORDER } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -100,14 +100,15 @@ export function WatchTag({ pilotId }) {
 
 /**
  * Conquest: the clock, and the planets each side holds - the pilot's own side marked, the side
- * that would win if the clock ran out now lit. Nothing in any other match. From
+ * that would win if the clock ran out now lit, the side that is protected for being behind
+ * (modes/conquest/protection.js) with a mark by its count. Nothing in any other match. From
  * `CONQUEST.closing` seconds left the clock reads as urgent.
  */
 export function ConquestScore() {
     const match = useGameStore((state) => state.match);
     const t = useT();
     if (!match?.you || !isConquest(match)) return null;
-    const { left } = match.conquest;
+    const { left, protection } = match.conquest;
     const sides = conquestStandings(match);
     const side = ({ faction, planets, leading }) => (
         <span
@@ -117,6 +118,8 @@ export function ConquestScore() {
         >
             <small>{t(`mp.faction.${faction}`)}</small>
             <b>{planets}</b>
+            {/* (The side that is behind and protected: what it takes now pays double. The alert stack says for how long.) */}
+            {protection?.faction === faction && <i className="eod-conquest-protected" title={protectionText(t, protection, match.you.faction)}>{t('mp.protection.mark')}</i>}
         </span>
     );
     // (The clock between the first side and the others: a scoreboard, read at a glance.)

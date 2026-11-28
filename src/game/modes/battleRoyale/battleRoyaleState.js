@@ -34,6 +34,8 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *     tally,              { dawn, umbra, pirate }: planets each side holds now - the most when time is up wins
  *     held,               { dawn, umbra, pirate }: seconds each side has held planets so far, over all its
  *                         planets: what settles it between sides that hold as many
+ *     protection,         { faction, left }: the side that is behind and is protected for `left` more seconds -
+ *                         taking a station pays its pilots double (modes/conquest/protection.js); null while none is
  *   },
  *   events: {             what is happening to the whole system (events.js), the same for every player:
  *     flare,              a solar flare: { in, left } - seconds until it is here (0: it is on) and seconds it
@@ -152,7 +154,16 @@ function cleanEvents(raw) {
 function cleanConquest(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const bySide = (value) => Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, count(value?.[faction])]));
-    return { seconds: Math.max(1, count(raw.seconds)), left: count(raw.left), tally: bySide(raw.tally), held: bySide(raw.held) };
+    const { protection } = raw;
+    return {
+        seconds: Math.max(1, count(raw.seconds)),
+        left: count(raw.left),
+        tally: bySide(raw.tally),
+        held: bySide(raw.held),
+        protection: protection && typeof protection === 'object' && sideOrNull(protection.faction) && count(protection.left) > 0
+            ? { faction: protection.faction, left: count(protection.left) }
+            : null,
+    };
 }
 
 /** The pilot whose ship is clamped on to a station (`you.dock.busy`): { faction, name }, or null. */
@@ -417,14 +428,16 @@ export function gearStateText(t, { state, seconds }) {
 export const HEAD_UP_EFFECTS = TIMED_GEAR;
 
 /** How a line of `eventAlerts` is to be read: a danger, or something worth going for. */
-export const EVENT_TONE = Object.freeze({ FLARE: 'flare', SUPPLY: 'supply' });
+export const EVENT_TONE = Object.freeze({ FLARE: 'flare', SUPPLY: 'supply', PROTECTION: 'protection' });
 
 /**
  * The system's events as lines for a HUD's warnings, in the words of `t`: `[{ text, tone }]`.
  * A flare is everybody's, from its alarm until it has passed. A supply pod is everybody's
  * while it is on its way (which planet); once it has dropped only a pilot at that planet
  * (`planetId`: where the player flies, or the pilot they watch) is told it is there - the
- * others find it on the map.
+ * others find it on the map. Conquest's protection of the side that is behind (`protection`
+ * of the match's `conquest`) is everybody's too, as long as it lasts: for the side it helps
+ * something to use, for the others something to know.
  */
 export function eventAlerts(t, match, planetId) {
     const { flare, drop } = match.events ?? {};
@@ -434,7 +447,20 @@ export function eventAlerts(t, match, planetId) {
     }
     if (drop && drop.in > 0) lines.push({ tone: EVENT_TONE.SUPPLY, text: t('mp.drop.alert.coming', { planet: t(`mp.planet.${drop.planet}`), seconds: drop.in }) });
     else if (drop && drop.planet === planetId) lines.push({ tone: EVENT_TONE.SUPPLY, text: t('mp.drop.alert.here', { seconds: drop.left }) });
+    // (Last: where there is not room for every line, this is the one a pilot can also read off the count - the side marked there.)
+    const protection = match.conquest?.protection;
+    if (protection) lines.push({ tone: EVENT_TONE.PROTECTION, text: protectionText(t, protection, match.you?.faction) });
     return lines;
+}
+
+/**
+ * Conquest's protection (`conquest.protection`) in a line, in the words of `t`, for a pilot of
+ * side `faction`: that their own side is paid double for taking a station, or which side is -
+ * and for how many seconds more.
+ */
+export function protectionText(t, protection, faction) {
+    if (protection.faction === faction) return t('mp.protection.alert.yours', { seconds: protection.left });
+    return t('mp.protection.alert.other', { faction: t(`mp.faction.${protection.faction}`), seconds: protection.left });
 }
 
 /**
