@@ -1,4 +1,6 @@
+import { BATTLE_ROYALE } from '../../../src/game/config/battleRoyale.js';
 import { SECTORS } from '../../../src/game/config/sectors.js';
+import { Inventory } from '../../../src/game/modes/battleRoyale/equipment.js';
 import { gameModeOf } from '../../../src/game/modes/index.js';
 import { ClientMatch } from '../../../src/game/net/match/ClientMatch.js';
 import { HostSeat } from '../../../src/game/net/match/HostSeat.js';
@@ -146,6 +148,20 @@ export function createTestServer(names, { start = {}, rules = null } = {}) {
         }
     };
     return { info, server, mode, run };
+}
+
+/**
+ * Takes back what the deal gave the pirates (BattleRoyaleMode `issueKit`: a piece of everything,
+ * and no choice before the match), so every pilot has the hold everybody else starts with -
+ * for scenes that put pilots on sides of their own choosing, or that are about one piece and
+ * what it does. What the pirates are dealt is tests/game/pirates.test.js.
+ */
+export function plainHolds(mode) {
+    for (const contestant of mode.contestants.values()) {
+        if (!contestant.kitted) continue;
+        contestant.inventory = new Inventory({ picks: BATTLE_ROYALE.equipment.startingPicks, stack: BATTLE_ROYALE.equipment.stack });
+        contestant.kitted = false;
+    }
 }
 
 /** The ship a player flies, looked up in any world (a server zone's or a device's). */

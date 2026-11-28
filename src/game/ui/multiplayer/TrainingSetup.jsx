@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { BATTLE_ROYALE, MAX_PLAYERS, PLAYER_FACTIONS, SIDE_SEATS } from '../../config/battleRoyale.js';
 import { GAME_MODE, gameModeText } from '../../config/gameModes.js';
+import { isPirate } from '../../modes/battleRoyale/allegiance.js';
 import { useLanStore } from '../../net/lobby/lanStore.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
 import Hangar from '../Hangar.jsx';
@@ -90,35 +91,49 @@ function ShipRow({ onOpen }) {
     );
 }
 
-/** The ship and the piece of equipment for the match, and the button that starts it. */
+/**
+ * The ship and the piece of equipment for the match, and the button that starts it. A pilot who
+ * tries the pirates has nothing to choose from the stores: they start with a piece of
+ * everything (BATTLE_ROYALE.pirates), and the list shows that instead.
+ */
 function Loadout({ lan, side, onShipPage, onStart, onChangeSide, onBack }) {
     const chosen = useLanStore((state) => state.loadout.equipment);
     const mode = useChosenMode();
     const t = useT();
+    const kitted = isPirate(side);
     return (
         <div className="eod-lan eod-training">
             <h2 className="eod-hangar-title">{t('mp.training.setup.title', { faction: t(`mp.faction.${side}`) })} · {t(gameModeText(mode).name)}</h2>
-            <p className="eod-training-text">{t('mp.training.setup.text', { bots: MAX_PLAYERS - 1 })}</p>
+            <p className="eod-training-text">{t(kitted ? 'mp.training.setup.textKit' : 'mp.training.setup.text', { bots: MAX_PLAYERS - 1 })}</p>
             <ShipRow onOpen={onShipPage} />
             <div className="eod-lan-loadout">
-                <h3 className="eod-lan-heading">{t('mp.lan.loadout')}</h3>
+                <h3 className="eod-lan-heading">{t(kitted ? 'mp.lan.loadoutKit' : 'mp.lan.loadout')}</h3>
                 <GearAdvice side={side} />
-                <EquipmentList
-                    mode={mode}
-                    selected={chosen}
-                    recommended={BATTLE_ROYALE.training.gear[side]}
-                    action={(item) => (
-                        <button
-                            type="button"
-                            className={`eod-button ${chosen === item ? 'eod-button--primary' : ''}`}
-                            aria-pressed={chosen === item}
-                            onClick={() => lan.setLoadout({ equipment: chosen === item ? null : item })}
-                        >
-                            {chosen === item ? t('mp.equipment.chosen') : t('mp.equipment.take')}
-                        </button>
-                    )}
-                />
-                {!chosen && <p className="eod-lan-empty">{t('mp.lan.loadoutLater')}</p>}
+                {kitted ? (
+                    <>
+                        <EquipmentList mode={mode} action={() => <small className="eod-gear-issued">{t('mp.equipment.issued', { count: BATTLE_ROYALE.pirates.kit })}</small>} />
+                        <p className="eod-gear-pirate">{t('mp.lan.loadoutKitNote')}</p>
+                    </>
+                ) : (
+                    <>
+                        <EquipmentList
+                            mode={mode}
+                            selected={chosen}
+                            recommended={BATTLE_ROYALE.training.gear[side]}
+                            action={(item) => (
+                                <button
+                                    type="button"
+                                    className={`eod-button ${chosen === item ? 'eod-button--primary' : ''}`}
+                                    aria-pressed={chosen === item}
+                                    onClick={() => lan.setLoadout({ equipment: chosen === item ? null : item })}
+                                >
+                                    {chosen === item ? t('mp.equipment.chosen') : t('mp.equipment.take')}
+                                </button>
+                            )}
+                        />
+                        {!chosen && <p className="eod-lan-empty">{t('mp.lan.loadoutLater')}</p>}
+                    </>
+                )}
             </div>
             <div className="eod-lan-actions">
                 <button type="button" className="eod-button eod-button--primary" onClick={onStart}>{t('mp.training.setup.start')}</button>

@@ -1,3 +1,4 @@
+import { BATTLE_ROYALE } from '../../config/battleRoyale.js';
 import { FACTION } from '../../config/gameConfig.js';
 
 /** A copy of a list in an order the seed alone decides. */
@@ -140,3 +141,15 @@ export class LoyaltyRecord {
 
 /** Pirates fly for nobody: no computer-flown ships, no reinforcements, and no truce among themselves. */
 export const isPirate = (faction) => faction === FACTION.PIRATE;
+
+/**
+ * Seconds the jump drive of a ship of `faction` needs after an ordinary jump, before a room's
+ * pace scales them: the pirates' charges sooner (BATTLE_ROYALE.pirates).
+ */
+export const jumpCooldownOf = (faction) => (isPirate(faction) ? BATTLE_ROYALE.pirates.jumpCooldown : BATTLE_ROYALE.jump.cooldown);
+
+/**
+ * How long a ship of `faction` must stay docked to take a station: `{ seconds, heldSeconds }` -
+ * one nobody holds, and one another side holds. The pirates' are shorter (BATTLE_ROYALE.pirates).
+ */
+export const dockTimesOf = (faction) => (isPirate(faction) ? BATTLE_ROYALE.pirates.station : BATTLE_ROYALE.station);

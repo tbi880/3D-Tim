@@ -12,7 +12,7 @@ import { FEED_TYPE, KILL_CAUSE, describeKill } from '../../net/match/feed.js';
 import { cleanUpgrades } from '../../net/match/matchInfo.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { WORLD_EVENT } from '../../net/protocol.js';
-import { LOYALTY, LoyaltyRecord, dealSides, grantSide, isPirate } from './allegiance.js';
+import { LOYALTY, LoyaltyRecord, dealSides, dockTimesOf, grantSide, isPirate, jumpCooldownOf } from './allegiance.js';
 import { chooseArrival, scatterAround, threatAt } from './arrival.js';
 import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, DROP_END, JUMP_REFUSAL, RESPAWN_REFUSAL } from './battleRoyaleProtocol.js';
 import { cleanMatchRecord } from './battleRoyaleState.js';
@@ -71,6 +71,8 @@ class Contestant {
         this.dock = null;
         /** The equipment they carry and may still choose. */
         this.inventory = new Inventory({ picks: BATTLE_ROYALE.equipment.startingPicks, stack: BATTLE_ROYALE.equipment.stack });
+        /** True for a pilot who was dealt into the pirates, and so given their kit (`issueKit`): the whole of the stores, and no choice before the match. */
+        this.kitted = false;
         /** Match times until which their gravity shield and their emergency shield are on (0: off). */
         this.gravityShieldUntil = 0;
         this.emergencyShieldUntil = 0;
@@ -240,8 +242,14 @@ export class BattleRoyaleMode {
         return CollapseClock.resume(data, this.map.count, BATTLE_ROYALE.collapse);
     }
 
+    /** The charge of a jump drive after an ordinary jump: the fleets' (their squads are no pirates), and every side's but the pirates'. */
     get jumpCooldown() {
-        return BATTLE_ROYALE.jump.cooldown * this.pace.timeScale;
+        return this.jumpCooldownOf(null);
+    }
+
+    /** The same for a ship of `faction`: a pirate's drive charges sooner (BATTLE_ROYALE.pirates). */
+    jumpCooldownOf(faction) {
+        return jumpCooldownOf(faction) * this.pace.timeScale;
     }
 
     /** The charge of a ship that has just come back from being shot down: shorter than after a jump. */
@@ -312,6 +320,7 @@ export class BattleRoyaleMode {
             const faction = sides.get(pilot.id);
             const contestant = new Contestant(pilot, faction);
             this.contestants.set(pilot.id, contestant);
+            this.issueKit(contestant);
             if (pilot.bot) this.bots.push(new BotPilot(this, contestant, rng, this.botTuning));
             this.sidesAtStart.add(faction);
             // A side starts together, the pirates like the rest.
@@ -319,6 +328,30 @@ export class BattleRoyaleMode {
             contestant.start = startOf.get(faction);
         }
         if (this.introLeft <= 0) this.enterSystem({ warpIn: false });
+    }
+
+    /**
+     * A pilot dealt into the pirates starts with the whole of the stores aboard -
+     * `BATTLE_ROYALE.pirates.kit` of every piece this mode offers - and without the choice
+     * everybody else has before the match: what they chose in the lobby is never asked for
+     * (BattleRoyalePresenter), and would buy nothing if it were. Pieces chosen later, for
+     * stations taken, are theirs as anybody's.
+     */
+    issueKit(contestant) {
+        if (!isPirate(contestant.faction)) return;
+        for (const item of this.equipmentOffered) {
+            for (let piece = 0; piece < BATTLE_ROYALE.pirates.kit; piece++) contestant.inventory.give(item);
+        }
+        contestant.inventory.picks = 0;
+        contestant.kitted = true;
+    }
+
+    /** Tells a pilot who was dealt into the pirates what that brings them, in the numbers of this match. */
+    tellKit(contestant) {
+        const { seconds, heldSeconds } = dockTimesOf(contestant.faction);
+        this.tellMode(contestant.pilot, BR_EVENT.KIT, {
+            pieces: BATTLE_ROYALE.pirates.kit, cooldown: Math.round(this.jumpCooldownOf(contestant.faction)), seconds, heldSeconds,
+        });
     }
 
     /** Brings a side's mothership to a planet's station, with a full hangar. */
@@ -335,8 +368,9 @@ export class BattleRoyaleMode {
         this.startedAt = this.server.time;
         for (const contestant of this.contestants.values()) {
             if (contestant.pilot.gone) continue;
-            contestant.jumpReadyAt = this.server.time + this.jumpCooldown;
+            contestant.jumpReadyAt = this.server.time + this.jumpCooldownOf(contestant.faction);
             this.launch(contestant, contestant.start, { warpIn });
+            if (contestant.kitted) this.tellKit(contestant);
         }
         this.server.publishState();
     }
@@ -397,6 +431,7 @@ export class BattleRoyaleMode {
                 picks: contestant.inventory.picks,
                 equipment: contestant.inventory.describe(),
                 spent: contestant.inventory.describeSpent(),
+                kitted: contestant.kitted,
                 gravityShieldLeft: contestant.gravityShieldUntil - time,
                 emergencyShieldLeft: contestant.emergencyShieldUntil - time,
                 unhurtFor: this.unhurtFor(contestant),
@@ -483,6 +518,7 @@ export class BattleRoyaleMode {
             contestant.inventory.picks = count(saved.picks);
             for (const item of Object.keys(contestant.inventory.counts)) contestant.inventory.counts[item] = Math.min(contestant.inventory.stack, count(saved.equipment?.[item]));
             for (const item of Object.keys(contestant.inventory.spent)) contestant.inventory.spent[item] = count(saved.spent?.[item]);
+            contestant.kitted = saved.kitted === true;
             contestant.gravityShieldUntil = time + seconds(saved.gravityShieldLeft, -1);
             contestant.emergencyShieldUntil = time + seconds(saved.emergencyShieldLeft, -1);
             contestant.respawns = count(saved.respawns);
@@ -957,7 +993,7 @@ export class BattleRoyaleMode {
         if (jump.overdrive && contestant.inventory.use(EQUIPMENT.OVERDRIVE)) {
             this.tellMode(pilot, BR_EVENT.EQUIPMENT_USED, { item: EQUIPMENT.OVERDRIVE });
         } else {
-            contestant.jumpReadyAt = this.server.time + this.jumpCooldown;
+            contestant.jumpReadyAt = this.server.time + this.jumpCooldownOf(contestant.faction);
         }
 
         const arrived = this.launch(contestant, this.places.get(jump.to), { hullFraction: carried.hullFraction });
@@ -1014,9 +1050,13 @@ export class BattleRoyaleMode {
         return null;
     }
 
-    /** Seconds a ship must stay docked to take a planet's station: longer if another side holds it. */
-    dockSeconds(place) {
-        return place.owner ? BATTLE_ROYALE.station.heldSeconds : BATTLE_ROYALE.station.seconds;
+    /**
+     * Seconds a ship of `faction` must stay docked to take a planet's station: longer if another
+     * side holds it - and for a pirate's ship shorter either way (BATTLE_ROYALE.pirates).
+     */
+    dockSeconds(place, faction) {
+        const times = dockTimesOf(faction);
+        return place.owner ? times.heldSeconds : times.seconds;
     }
 
     /**
@@ -1031,7 +1071,7 @@ export class BattleRoyaleMode {
             return;
         }
         const place = this.placeOf(contestant);
-        const seconds = this.dockSeconds(place);
+        const seconds = this.dockSeconds(place, contestant.faction);
         contestant.dock = { place, left: seconds, seconds };
         contestant.pilot.helmHeld = true;
         // The locks closing on a hull show it, whatever coating it wears.
@@ -1823,6 +1863,7 @@ export class BattleRoyaleMode {
                 picks: you.inventory.picks,
                 equipment: you.inventory.describe(),
                 spent: you.inventory.describeSpent(),
+                kitted: you.kitted,
                 effects: this.describeEffects(you),
                 shielded: this.shieldedAt(here),
                 respawn: this.describeRespawn(you),
@@ -1946,7 +1987,7 @@ export class BattleRoyaleMode {
         return {
             ready: !you.dock && refusal === null,
             left: you.dock ? Math.max(0, you.dock.left) : null,
-            seconds: you.dock ? you.dock.seconds : this.dockSeconds(here),
+            seconds: you.dock ? you.dock.seconds : this.dockSeconds(here, you.faction),
             // In the mouth of the dock, and only kept out by the ship that is clamped on already.
             busy: refusal === DOCK_REFUSAL.OCCUPIED ? this.describeOccupant(here) : null,
         };

@@ -123,6 +123,9 @@ export class BattleRoyalePresenter {
         if (!state) return null;
         this.fallClock.hear(state);
         this.followIntro(state);
+        // A pilot dealt into the pirates has a piece of everything, and no choice to make before the
+        // match: what they chose in the lobby is dropped - not kept for the first station they take.
+        if (state.you?.kitted) this.startingEquipment = null;
         // The host is listening now: ask for what was chosen in the lobby, once.
         if (this.startingEquipment && state.you?.picks > 0) {
             this.pickEquipment(this.startingEquipment);
@@ -479,6 +482,9 @@ export class BattleRoyalePresenter {
                 break;
             case BR_EVENT.PICKS:
                 session.showToast('mp.equipment.earned');
+                break;
+            case BR_EVENT.KIT:
+                session.showToast('mp.pirates.kit', { cooldown: Number(data?.cooldown) || 0, seconds: Number(data?.seconds) || 0, heldSeconds: Number(data?.heldSeconds) || 0 });
                 break;
             case BR_EVENT.EQUIPMENT_USED:
                 session.showToast(`mp.equipment.${String(data?.item)}.used`);

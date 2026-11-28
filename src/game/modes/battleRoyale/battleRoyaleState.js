@@ -60,6 +60,8 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *                         one ship at a time), else null; null while they have no ship
  *     picks,              pieces of equipment they may still choose
  *     equipment,          { item: count } they carry (equipment.js)
+ *     kitted,             true for a pilot dealt into the pirates: they started with a piece of everything, and
+ *                         what they chose before the match counted for nothing (BATTLE_ROYALE.pirates)
  *     effects,            { gravityShield, emergencyShield, nanoCoating }: seconds each is still on (0: off);
  *                         { memoryMetal }: seconds until memory metal starts on a hurt hull (0: nothing to
  *                         wait for), { memoryMetalMending }: 1 while it is mending the hull
@@ -219,6 +221,7 @@ function cleanYou(raw) {
         picks: count(raw.picks),
         equipment: cleanEquipment(raw.equipment),
         spent: cleanEquipment(raw.spent),
+        kitted: raw.kitted === true,
         effects: cleanEffects(raw.effects),
         shielded: Array.isArray(raw.shielded) ? raw.shielded.slice(0, 16).filter((id) => typeof id === 'string').map((id) => id.slice(0, 64)) : [],
         respawn,

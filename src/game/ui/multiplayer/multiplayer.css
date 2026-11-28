@@ -83,6 +83,10 @@
 .eod-gear-card .eod-button:disabled { opacity: 0.4; cursor: default; transform: none; }
 .eod-gear-picks { margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(225, 240, 255, 0.55); }
 .eod-gear-picks--some { color: var(--eod-amber); }
+/* What the stores say to, or of, a pirate: they start with a piece of everything (the pirates' own colour). */
+.eod-gear-pirate { margin: 0; font-size: 12px; line-height: 1.5; color: #ffae42; }
+.eod-screen-text.eod-gear-hint--pirate { color: #ffae42; }
+.eod-gear-card small.eod-gear-issued { font-weight: 700; letter-spacing: 0.06em; color: #ffae42; }
 
 /* ---- The choice of a mode (ModeChoice.jsx): on the multiplayer menu, in the lobby, in a room, before a training match. */
 .eod-mode-choice { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }

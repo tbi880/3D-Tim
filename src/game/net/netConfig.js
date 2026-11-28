@@ -38,8 +38,12 @@ export const NET = Object.freeze({
      * 14: conquest protects the side that is behind, twice a match (modes/conquest/protection.js;
      *    `conquest.protection` of the match state, BR_EVENT.PROTECTION_*): an older host would
      *    never do it and pay nobody double, and an older device would not show that it is on.
+     * 16: what the pirates have for being few (BATTLE_ROYALE.pirates): a piece of everything from
+     *    the start, a drive that charges sooner, stations taken faster. An older host would deal
+     *    none of it - and a match handed from a newer host to an older device would change its
+     *    rules half way through.
      */
-    protocolVersion: 14,
+    protocolVersion: 16,
 
     /** World snapshots the host sends each client per second. */
     snapshotHz: 30,

@@ -196,6 +196,8 @@ function lobbyRoom(game, state, lanState, t, view, exitItem) {
     }
     if (lanState.error) lines.push(t(lanState.error));
     if (!inLobby) lines.push(t('mp.lan.matchRunning'));
+    // (Sides are dealt when the match starts: whoever is dealt into the pirates has a piece of everything, whatever is chosen below.)
+    if (inLobby) lines.push(t('mp.lan.loadoutPirate'));
 
     const items = [shipRow(game, state, t, view, inLobby)];
     // The quartermaster: one piece to take along, or none yet (it can be chosen in the match).
@@ -499,7 +501,11 @@ function equipment(presenter, match, t) {
         key: 'match:equipment',
         title: t('mp.equipment.title'),
         // (What is on right now goes on one line: six pieces and two more rows need the room.)
-        lines: [you.picks > 0 ? t('mp.equipment.picks', { count: you.picks }) : t('mp.equipment.noPicks'), ...(effects.length > 0 ? [effects.join(' · ')] : [])],
+        // A pilot dealt into the pirates, with nothing to choose just now: why they carry a piece of everything.
+        lines: [
+            you.picks > 0 ? t('mp.equipment.picks', { count: you.picks }) : t(you.kitted ? 'mp.equipment.noPicksPirate' : 'mp.equipment.noPicks'),
+            ...(effects.length > 0 ? [effects.join(' · ')] : []),
+        ],
         items,
     };
 }

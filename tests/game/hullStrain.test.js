@@ -8,7 +8,7 @@ import { GAME_EVENTS } from '../../src/game/core/EventBus.js';
 import { World } from '../../src/game/core/World.js';
 import { applyDamage, drainShip } from '../../src/game/core/systems/damage.js';
 import { EQUIPMENT } from '../../src/game/modes/battleRoyale/equipment.js';
-import { createTestMatch } from './support/matchHarness.js';
+import { createTestMatch, plainHolds } from './support/matchHarness.js';
 
 /**
  * A black hole's pull on a pilot's ship is not a hit (core/systems/damage.js `drainShip`):
@@ -29,6 +29,8 @@ function bringFallForward(match, lead) {
 /** Puts every player of a test match at a planet, engines stopped. */
 function gather(match, planet) {
     const { mode } = match.server;
+    // (Nobody with the shield against the pull that a pilot dealt into the pirates starts with.)
+    plainHolds(mode);
     for (const contestant of mode.contestants.values()) {
         contestant.pilot.zone.world.removeShip(contestant.pilot.ship);
         mode.launch(contestant, mode.places.get(planet), { warpIn: false }).throttle = 0;

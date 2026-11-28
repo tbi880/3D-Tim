@@ -268,7 +268,10 @@ function RoomOptions({ lan, room }) {
 
 /**
  * The piece of equipment this player takes into the match. Nobody else in the room is told;
- * leaving it open is a choice too - it can be made at any time in the match.
+ * leaving it open is a choice too - it can be made at any time in the match. Sides are dealt
+ * when the match starts, so nobody knows here whether they will be a pirate - who starts with a
+ * piece of everything, and for whom this choice counts for nothing (BATTLE_ROYALE.pirates): the
+ * list says so.
  */
 function Loadout({ lan, editable, mode }) {
     const chosen = useLanStore((state) => state.loadout.equipment);
@@ -292,6 +295,7 @@ function Loadout({ lan, editable, mode }) {
                 )}
             />
             {!chosen && <p className="eod-lan-empty">{t('mp.lan.loadoutLater')}</p>}
+            <p className="eod-gear-pirate">{t('mp.lan.loadoutPirate')}</p>
         </div>
     );
 }

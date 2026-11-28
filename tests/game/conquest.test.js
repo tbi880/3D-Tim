@@ -16,7 +16,7 @@ import { DEFAULT_GAME_MODE, GAME_MODES, GAME_MODE_ORDER, gameModeOf, knownGameMo
 import { MATCH_PHASE } from '../../src/game/net/match/matchState.js';
 import { WORLD_EVENT } from '../../src/game/net/protocol.js';
 import { MatchServer } from '../../src/game/net/server/MatchServer.js';
-import { createTestMatch, createTestServer } from './support/matchHarness.js';
+import { createTestMatch, createTestServer, plainHolds } from './support/matchHarness.js';
 
 /**
  * Conquest: the evacuation's rules with no collapse, settled on a clock by who holds the most
@@ -32,6 +32,8 @@ function arrange(seats, settings = {}) {
     const names = Object.keys(seats);
     const game = createTestServer(names, { start: { mode: CONQUEST_MODE, settings } });
     const { server, mode } = game;
+    // (The sides are the scene's, not the deal's: nobody keeps a kit the deal gave them as a pirate.)
+    plainHolds(mode);
     const told = new Map();
     for (const place of mode.places.values()) {
         for (const ship of [...place.zone.world.ships]) {

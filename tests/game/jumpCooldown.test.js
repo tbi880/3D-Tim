@@ -243,7 +243,9 @@ test('in whole matches of bots nothing jumps sooner than the charge allows - but
         // drive: its charge runs on from the arrival before.
         const seen = new Map();
         // `charge` is what the drive needs from then: a minute after a jump, less for a ship that has come back.
-        for (const contestant of mode.contestants.values()) seen.set(contestant, { at: contestant.pilot.ship, arrived: server.time, charge: cooldown, spooling: false, jump: null });
+        // (A pirate's drive charges sooner than the others': each pilot is held to their own side's charge.)
+        const chargeOf = (key) => (key.pilot ? mode.jumpCooldownOf(key.faction) : cooldown);
+        for (const contestant of mode.contestants.values()) seen.set(contestant, { at: contestant.pilot.ship, arrived: server.time, charge: chargeOf(contestant), spooling: false, jump: null });
         const early = [];
         const strays = [];
         let jumps = 0;
@@ -263,12 +265,12 @@ test('in whole matches of bots nothing jumps sooner than the charge allows - but
         }
         /** `jump` is what is spooling up ({ overdrive } for a pilot), `chips` the overdrive chips aboard (a squad has none). */
         const note = (key, at, jump, label, chips = 0) => {
-            const entry = seen.get(key) ?? { at, arrived: server.time, charge: cooldown, spooling: false, jump: null };
+            const entry = seen.get(key) ?? { at, arrived: server.time, charge: chargeOf(key), spooling: false, jump: null };
             if (entry.at !== at) {
                 // Arrived: at a new planet after a jump (only an overdrive jump leaves the drive's
                 // charge as it was), or in a new ship after being shot down (the short charge).
                 if (!entry.jump) Object.assign(entry, { arrived: server.time, charge: respawnCharge });
-                else if (!entry.jump.overdrive) Object.assign(entry, { arrived: server.time, charge: cooldown });
+                else if (!entry.jump.overdrive) Object.assign(entry, { arrived: server.time, charge: chargeOf(key) });
                 Object.assign(entry, { at, jump: null });
             }
             const spooling = Boolean(jump);

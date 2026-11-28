@@ -23,7 +23,7 @@ import { EQUIPMENT } from '../../src/game/modes/battleRoyale/equipment.js';
 import { GATE_TAG, STATION_TAG } from '../../src/game/modes/battleRoyale/station.js';
 import { MATCH_PHASE } from '../../src/game/net/match/matchState.js';
 import { WORLD_EVENT } from '../../src/game/net/protocol.js';
-import { createTestMatch, createTestServer, shipOf } from './support/matchHarness.js';
+import { createTestMatch, createTestServer, plainHolds, shipOf } from './support/matchHarness.js';
 
 /**
  * The battle royale's rules, played on a bare server: tests put pilots where a scene needs
@@ -48,6 +48,8 @@ function arrange(seats, settings = {}) {
     const names = Object.keys(seats);
     const game = createTestServer(names, { start: { settings } });
     const { server, mode } = game;
+    // (The sides are the scene's, not the deal's: nobody keeps a kit the deal gave them as a pirate.)
+    plainHolds(mode);
     /** Everything the rules told each pilot, in order: [kind, ...]. */
     const told = new Map();
     for (const [name, [faction, planet]] of Object.entries(seats)) {
@@ -1638,6 +1640,8 @@ test('a side with eyes on a planet sees a docking in progress there', () => {
 
 test('every pilot has one piece of equipment to choose, and can choose it before the ships are even in the system', () => {
     const game = createTestServer(['ann', 'bo'], { start: { settings: { intro: 'play' } } });
+    // (Every pilot but one dealt into the pirates, who has a piece of everything instead: pirates.test.js.)
+    plainHolds(game.mode);
     const ask = (name, item) => game.mode.onRequest(game.server.pilots.get(name), BR_REQUEST.PICK, { item });
     const hold = (name) => game.mode.contestants.get(name).inventory;
     assert.equal(game.mode.describeState(game.server.pilots.get('ann')).you.picks, 1);
@@ -2300,6 +2304,8 @@ const BOTS = BATTLE_ROYALE.bots;
 function withBots(names = ['ann'], settings = {}) {
     const game = createTestServer(names, { start: { settings: { bots: 'fill', ...settings } } });
     const { mode, server } = game;
+    // (How a bot flies with what everybody carries: the kit a pirate is dealt - a chip to jump on at once, for one - is pirates.test.js.)
+    plainHolds(mode);
     game.bots = [...mode.contestants.values()].filter((contestant) => contestant.pilot.bot);
     game.people = [...mode.contestants.values()].filter((contestant) => !contestant.pilot.bot);
     const moveTo = (contestant, planet) => {
@@ -3077,6 +3083,7 @@ function comradesMatch(names) {
         for (const ship of [...place.zone.world.ships]) if (!ship.isPlayer && ship.faction !== FACTION.NEUTRAL) place.zone.world.removeShip(ship);
     }
     const side = mode.contestants.get('ann').faction;
+    plainHolds(mode);
     for (const contestant of mode.contestants.values()) {
         contestant.faction = side;
         match.server.setShipFaction(contestant.pilot.zone, contestant.pilot.ship, side);

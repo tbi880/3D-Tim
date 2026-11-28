@@ -109,6 +109,20 @@ cabin does). All of that is picture only while the planet is falling in. Once it
 the host really drags the station and the computer-flown ships towards the hole, and the
 station breaks up (`BattleRoyaleMode.dragStation` / `dragFleets`); pilots' ships are never moved.
 
+The pirates are few, with no fleet and nobody to call, and have three things for it
+(`BATTLE_ROYALE.pirates`, in both modes). A pilot **dealt** into them starts with one of every
+piece the stores offer in that mode (`BattleRoyaleMode.issueKit`; the contestant's `kitted`,
+`you.kitted` in the match state) and without the choice everybody else makes before the match:
+what they chose in the lobby is never asked for (`BattleRoyalePresenter.sanitizeState`) - the
+lobby, the training page, the stores and the headset's menus say so, and the host tells them as
+the ships enter the system (`BR_EVENT.KIT`). And whoever flies as a pirate - a traitor too,
+from the moment they are branded - has a jump drive that charges in 45 seconds, not 60, and
+takes a station nobody holds in 5 seconds and one another side holds in 10, not 10 and 15
+(`jumpCooldownOf` / `dockTimesOf` in `modes/battleRoyale/allegiance.js`; the host's
+`jumpCooldownOf(faction)` and `dockSeconds(place, faction)`). The other sides' times are
+unchanged, the computer-flown pirates have all of it too, and a training match's cards quote
+the pilot's own side's numbers. Tests: `tests/game/pirates.test.js`.
+
 Once in a match something happens to the whole system (`modes/battleRoyale/events.js`,
 `BATTLE_ROYALE.events`): the host draws one event - a flare or a pod, by chance - for a moment
 of chance between the third and the ninth minute on the collapse clock (`count`, `at`; a

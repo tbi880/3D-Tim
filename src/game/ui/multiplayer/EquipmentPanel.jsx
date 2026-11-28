@@ -73,7 +73,8 @@ export default function EquipmentPanel({ session }) {
     return (
         <div className="eod-screen eod-screen--overlay eod-gear">
             <h2 className="eod-screen-heading eod-refit-title">{t('mp.equipment.title')}</h2>
-            <p className="eod-screen-text">{t('mp.equipment.hint')}</p>
+            {/* A pilot dealt into the pirates started with a piece of everything - and what they chose before the match was never bought. */}
+            <p className={`eod-screen-text ${you.kitted ? 'eod-gear-hint--pirate' : ''}`}>{t(you.kitted ? 'mp.equipment.hintPirate' : 'mp.equipment.hint')}</p>
             <p className={`eod-gear-picks ${you.picks > 0 ? 'eod-gear-picks--some' : ''}`}>
                 {you.picks > 0 ? t('mp.equipment.picks', { count: you.picks }) : t('mp.equipment.noPicks')}
             </p>

@@ -1,6 +1,7 @@
 import { BATTLE_ROYALE, MAX_PLAYERS, PLAYER_FACTIONS, SIDE_SEATS } from '../config/battleRoyale.js';
 import { GAME_MODE, GAME_MODE_ORDER, gameModeText } from '../config/gameModes.js';
 import { PLAYER_SHIPS } from '../config/playerShips.js';
+import { isPirate } from '../modes/battleRoyale/allegiance.js';
 import { EQUIPMENT_TEXT_PARAMS, equipmentOffered } from '../modes/battleRoyale/equipment.js';
 
 /**
@@ -100,6 +101,16 @@ function setupMenu(game, state, t, view, exitItem) {
     const changePiece = (step) => () => lan.setLoadout({ equipment: cycle(pieces, piece, step) });
     const pieceName = piece ? t(`mp.equipment.${piece}.name`) : '—';
     const recommended = Boolean(piece) && BATTLE_ROYALE.training.gear[side].includes(piece);
+    // A pilot who tries the pirates has nothing to choose: they start with a piece of everything (BATTLE_ROYALE.pirates).
+    const kitted = isPirate(side);
+    const storesRow = kitted
+        ? { label: t('mp.equipment.title'), sub: t('mp.lan.loadoutKitNote'), value: t('mp.equipment.allIssued', { count: BATTLE_ROYALE.pirates.kit }) }
+        : {
+            label: t('mp.equipment.title'),
+            sub: piece ? t(`mp.equipment.${piece}.text`, EQUIPMENT_TEXT_PARAMS[piece]) : t('mp.lan.loadoutLater'),
+            value: recommended ? t('mp.training.setup.gearValue', { name: pieceName }) : pieceName,
+            left: changePiece(-1), right: changePiece(1), select: changePiece(1),
+        };
     const changeSide = (step) => () => view.setSide(cycle(PLAYER_FACTIONS, side, step));
     const start = () => {
         sound.unlock();
@@ -111,19 +122,14 @@ function setupMenu(game, state, t, view, exitItem) {
     return {
         key: 'training:setup',
         title: `${t('mp.training.setup.title', { faction: t(`mp.faction.${side}`) })} · ${t(gameModeText(view.mode).name)}`,
-        lines: [t('mp.training.setup.text', { bots: MAX_PLAYERS - 1 }), `${t('mp.training.gear.title')}: ${t(`mp.training.gear.${side}`)}`],
+        lines: [t(kitted ? 'mp.training.setup.textKit' : 'mp.training.setup.text', { bots: MAX_PLAYERS - 1 }), `${t('mp.training.gear.title')}: ${t(`mp.training.gear.${side}`)}`],
         items: [
             { label: t('mp.training.setup.start'), select: start },
             {
                 id: 'ship', label: t('mp.lan.ship'), sub: `${t(`playerShip.${ship}.role`)} · ${t('ui.vr.shipDetails')}`, value: t(`ship.${ship}`),
                 left: changeShip(-1), right: changeShip(1), select: view.openShipPage,
             },
-            {
-                label: t('mp.equipment.title'),
-                sub: piece ? t(`mp.equipment.${piece}.text`, EQUIPMENT_TEXT_PARAMS[piece]) : t('mp.lan.loadoutLater'),
-                value: recommended ? t('mp.training.setup.gearValue', { name: pieceName }) : pieceName,
-                left: changePiece(-1), right: changePiece(1), select: changePiece(1),
-            },
+            storesRow,
             { label: t('mp.training.setup.side'), value: t(`mp.faction.${side}`), left: changeSide(-1), right: changeSide(1), select: changeSide(1) },
             { label: t('ui.back'), select: () => view.setSide(null) },
             exitItem,

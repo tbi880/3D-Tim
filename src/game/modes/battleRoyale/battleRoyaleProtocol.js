@@ -64,6 +64,12 @@ export const BR_EVENT = Object.freeze({
     STATION_LOST: 'stationLost',
     /** { picks } - the player may choose equipment */
     PICKS: 'picks',
+    /**
+     * { pieces, cooldown, seconds, heldSeconds } - the player was dealt into the pirates, told as the ships enter the system: they have
+     * `pieces` of everything the stores offer aboard, a drive that charges in `cooldown` seconds, and take a station nobody
+     * holds in `seconds` and one another side holds in `heldSeconds` (BATTLE_ROYALE.pirates)
+     */
+    KIT: 'kit',
     /** { item } - a piece of the player's equipment has come on by itself */
     EQUIPMENT_USED: 'equipmentUsed',
     /** { item } - a piece that lasts only as long as the ship it is on (memory metal) went with the player's ship */

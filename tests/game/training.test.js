@@ -412,16 +412,41 @@ test('cards do not come hard on each other\'s heels', () => {
 
 test('a pirate is told what a pirate needs to know', () => {
     const game = train(PIRATE);
+    const { pirates } = BATTLE_ROYALE;
+    // The trainee who asked for the pirates was dealt their kit, as a pilot dealt into them online is.
+    assert.deepEqual([game.me.kitted, game.me.inventory.picks], [true, 0]);
+    assert.deepEqual(game.me.inventory.describe(), Object.fromEntries(EQUIPMENT_ORDER.map((item) => [item, pirates.kit])));
     assert.equal(game.untilCard(5), 'mpBrief');
     assert.equal(game.ui.tutorial.variant, PIRATE);
     assert.equal(game.ui.tutorial.params.piratePoints, BATTLE_ROYALE.capture.piratePoints);
+    // What the pirates have for being few, in their own numbers - and said in the card.
+    const { cooldown, seconds, heldSeconds } = game.ui.tutorial.params;
+    assert.deepEqual([cooldown, seconds, heldSeconds], [pirates.jumpCooldown, pirates.station.seconds, pirates.station.heldSeconds]);
+    for (const locale of ['en', 'zh']) {
+        const say = (key, params) => translate(locale, key, params);
+        const text = cardText(say, game.ui.tutorial, 'text', tutorialParams(say, game.ui.tutorial));
+        for (const number of [45, 5, 10]) assert.ok(text.includes(String(number)), `${locale}: ${number} in "${text}"`);
+    }
+    assert.equal(game.seat.presenter.coach.nextStep().key.startsWith('mp.training.step.pick'), false, 'nothing to choose in the stores');
     game.answer();
     game.emptyPlace();
     assert.equal(game.untilCard(10, game.parkAtDock), 'mpDock');
+    assert.deepEqual(game.ui.tutorial.params, { seconds: pirates.station.seconds }, 'a pirate\'s five seconds');
     game.answer(MATCH_ACTION.DOCK);
-    assert.equal(game.untilCard(BATTLE_ROYALE.station.seconds + 5, game.emptyPlace), 'mpReward');
+    assert.equal(game.untilCard(pirates.station.seconds + 5, game.emptyPlace), 'mpReward');
     assert.equal(game.ui.tutorial.variant, PIRATE, 'no reinforcements to speak of');
     assert.equal(game.ui.tutorial.params.points, BATTLE_ROYALE.capture.piratePoints);
+    assert.ok(game.server.time < BATTLE_ROYALE.station.seconds + 5, 'taken in less than anybody else\'s ten');
+    assert.equal(game.me.inventory.picks, BATTLE_ROYALE.capture.picks, 'and the station brings a choice, as anybody\'s does');
+});
+
+test('a trainee who tries the pirates in conquest has the pieces that mode offers, and the jump card quotes a pirate\'s charge', () => {
+    const game = trainConquest(PIRATE);
+    assert.deepEqual(game.me.inventory.describe(), { ...Object.fromEntries(EQUIPMENT_ORDER.map((item) => [item, 1])), [EQUIPMENT.GRAVITY_SHIELD]: 0 });
+    assert.equal(game.untilCard(5), 'mpBrief');
+    assert.equal(game.ui.tutorial.params.cooldown, BATTLE_ROYALE.pirates.jumpCooldown);
+    assert.equal(game.seat.state.you.jump.cooldown <= BATTLE_ROYALE.pirates.jumpCooldown, true);
+    assert.equal(game.seat.state.you.kitted, true);
 });
 
 test('in a headset the reward\'s card is done once the menu is open, and A reads a card', () => {
@@ -723,18 +748,25 @@ test('the headset\'s menus ask the same things: first time, which side, ship and
     assert.equal(setup.key, 'training:setup');
     assert.ok(setup.lines.some((line) => line.includes(en['mp.training.gear.pirate'])), 'which pieces suit the side');
     const row = (label) => build().items.find((item) => item.label === en[label]);
-    // The equipment row steps through "none yet" and every piece, and says which ones suit the side.
+    // A pirate has nothing to choose from the stores: the row says they start with a piece of everything, and steps through nothing.
+    assert.ok(setup.lines[0].includes('a pirate starts with every piece'), setup.lines[0]);
+    const kit = row('mp.equipment.title');
+    assert.deepEqual([kit.value, kit.sub], [t('mp.equipment.allIssued', { count: BATTLE_ROYALE.pirates.kit }), en['mp.lan.loadoutKitNote']]);
+    assert.deepEqual([kit.left, kit.right, kit.select, kit.disabled], [undefined, undefined, undefined, undefined], 'read like any row, and nothing to press');
+    row('mp.lan.ship').right();
+    assert.notEqual(settings.playerShip, 'kestrel');
+    row('mp.training.setup.side').right();
+    assert.equal(view.side, DAWN);
+
+    // For the other sides the equipment row steps through "none yet" and every piece, and says which ones suit the side.
     const seen = [];
     for (let step = 0; step <= EQUIPMENT_ORDER.length; step++) {
         seen.push([loadout.equipment, row('mp.equipment.title').value.includes('recommended')]);
         row('mp.equipment.title').right();
     }
     assert.deepEqual(seen.map(([item]) => item), [null, ...EQUIPMENT_ORDER]);
-    assert.deepEqual(seen.filter(([, recommended]) => recommended).map(([item]) => item), EQUIPMENT_ORDER.filter((item) => BATTLE_ROYALE.training.gear[PIRATE].includes(item)));
-    row('mp.lan.ship').right();
-    assert.notEqual(settings.playerShip, 'kestrel');
-    row('mp.training.setup.side').right();
-    assert.equal(view.side, DAWN);
+    assert.deepEqual(seen.filter(([, recommended]) => recommended).map(([item]) => item), EQUIPMENT_ORDER.filter((item) => BATTLE_ROYALE.training.gear[DAWN].includes(item)));
+    assert.equal(loadout.equipment, null, 'all the way round');
 
     setup = build();
     setup.items[0].select();
@@ -823,7 +855,9 @@ test('the last stand: how the match is won from here, for the side the pilot fli
         game.answer();
         assert.equal(game.untilCard(COACH.urgentGap + 5, calm), 'mpFinal', side);
         assert.equal(ui.tutorial.variant, variant);
-        assert.deepEqual(ui.tutorial.params, { gate: { key: 'mp.planet.threshold' }, minutes: 4, seconds: BATTLE_ROYALE.station.heldSeconds });
+        // (The seconds are the pilot's own side's at a station somebody holds: a pirate's ship needs fewer.)
+        const { heldSeconds } = side === PIRATE ? BATTLE_ROYALE.pirates.station : BATTLE_ROYALE.station;
+        assert.deepEqual(ui.tutorial.params, { gate: { key: 'mp.planet.threshold' }, minutes: 4, seconds: heldSeconds });
         assertWorded(ui);
     }
 });

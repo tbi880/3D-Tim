@@ -557,6 +557,24 @@ export const BATTLE_ROYALE = Object.freeze({
     }),
 
     /**
+     * What the pirates have for being few, with no fleet and nobody to call (modes/battleRoyale/allegiance.js
+     * `jumpCooldownOf`, `dockTimesOf`; BattleRoyaleMode `issueKit`). The other sides fly by the tables above.
+     *   kit           pieces of every kind the quartermaster offers in the match's mode that a
+     *                 pilot dealt into the pirates has aboard from the first moment. In exchange
+     *                 the choice everybody else makes before the match (`equipment.startingPicks`)
+     *                 is not theirs: whatever they chose in the lobby counts for nothing. (A pilot
+     *                 who turns pirate during a match was dealt no such thing.)
+     *   jumpCooldown  in place of `jump.cooldown`, for whoever flies as a pirate at that moment
+     *   station       in place of `station.seconds` and `station.heldSeconds`, likewise: a
+     *                 pirate's ship takes a station in half the time, or less
+     */
+    pirates: Object.freeze({
+        kit: 1,
+        jumpCooldown: 45,
+        station: Object.freeze({ seconds: 5, heldSeconds: 10 }),
+    }),
+
+    /**
      * Things that happen to the whole system while a match is fought (modes/battleRoyale/events.js):
      * rare - `count` of them in a whole match, and that is one. The host draws which kind (a
      * flare or a pod, by chance) and when, warns every device of it, and plays it - the same

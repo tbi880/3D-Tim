@@ -3,7 +3,7 @@ import { CONQUEST } from '../../config/conquest.js';
 import { areHostile } from '../../core/systems/damage.js';
 import { hasTranslation } from '../../i18n/index.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
-import { isPirate } from './allegiance.js';
+import { dockTimesOf, isPirate, jumpCooldownOf } from './allegiance.js';
 import { BR_EVENT } from './battleRoyaleProtocol.js';
 import { conquestStandings, isConquest } from './battleRoyaleState.js';
 import { PLANET_STATUS } from './collapse.js';
@@ -17,7 +17,7 @@ const GATE_PLANET = STAR_SYSTEM.planets.find((planet) => planet.gate).id;
 const PIRATE = 'pirate';
 /** The variant of the card about getting away for a ship with no ability to press. */
 const NO_ABILITY = 'plain';
-const { capture, equipment, jump, station, summon } = BATTLE_ROYALE;
+const { capture, equipment, station, summon } = BATTLE_ROYALE;
 /** The variants of the cards a conquest match words differently (modes/conquest/): the brief by side, and the rest. */
 const CONQUEST_BRIEF = Object.freeze({ dawn: 'conquestDawn', umbra: 'conquestUmbra', pirate: 'conquestPirate' });
 const IN_CONQUEST = 'conquest';
@@ -47,10 +47,20 @@ const BRIEF = {
     when: (view) => view.flying && view.settled,
 };
 
+/**
+ * The numbers a brief quotes whatever the mode: the side's seats, what a station pays - and, for
+ * the pirates' brief, what they have for being few (`BATTLE_ROYALE.pirates`): how soon their
+ * drive charges and how long their ship must stay docked.
+ */
+const briefParams = (view) => ({
+    pilots: SIDE_SEATS[view.side], points: capture.points, piratePoints: capture.piratePoints,
+    cooldown: jumpCooldownOf(view.side), seconds: dockTimesOf(view.side).seconds, heldSeconds: dockTimesOf(view.side).heldSeconds,
+});
+
 const LESSONS = Object.freeze([
     {
         ...BRIEF,
-        card: (view) => ({ variant: view.side, params: { pilots: SIDE_SEATS[view.side], points: capture.points, piratePoints: capture.piratePoints } }),
+        card: (view) => ({ variant: view.side, params: briefParams(view) }),
     },
     {
         id: 'mpRespawn',
@@ -123,7 +133,7 @@ const LESSONS = Object.freeze([
         gap: TUNING.gap,
         when: (view) => view.flying && view.settled && !view.docked && view.mine && view.here.id !== GATE_PLANET
             && view.here.status === PLANET_STATUS.SAFE && view.you.jump.cooldown === 0 && !view.you.jump.trapped,
-        card: () => ({ params: { cooldown: jump.cooldown } }),
+        card: (view) => ({ params: { cooldown: jumpCooldownOf(view.side) } }),
     },
     {
         id: 'mpFinal',
@@ -131,7 +141,7 @@ const LESSONS = Object.freeze([
         when: (view) => view.flying && view.state.finalStand !== null,
         card: (view) => ({
             variant: view.pirate ? PIRATE : null,
-            params: { gate: { key: `mp.planet.${GATE_PLANET}` }, minutes: Math.max(1, Math.round(view.state.finalStand / 60)), seconds: station.heldSeconds },
+            params: { gate: { key: `mp.planet.${GATE_PLANET}` }, minutes: Math.max(1, Math.round(view.state.finalStand / 60)), seconds: dockTimesOf(view.side).heldSeconds },
         }),
     },
 ]);
@@ -152,7 +162,7 @@ const CONQUEST_LESSONS = Object.freeze([
         ...BRIEF,
         card: (view) => ({
             variant: CONQUEST_BRIEF[view.side],
-            params: { pilots: SIDE_SEATS[view.side], minutes: Math.round(view.state.conquest.seconds / 60), points: capture.points, piratePoints: capture.piratePoints },
+            params: { ...briefParams(view), minutes: Math.round(view.state.conquest.seconds / 60) },
         }),
     },
     {
@@ -171,7 +181,9 @@ const CONQUEST_LESSONS = Object.freeze([
         when: (view) => view.flying && view.state.conquest.left <= CONQUEST.closing,
         card: (view) => ({
             variant: view.leading ? AHEAD : BEHIND,
-            params: { minutes: Math.max(1, Math.round(view.state.conquest.left / 60)), seconds: station.heldSeconds },
+            // Ahead, the seconds are what another side's ship needs at the pilot's station (the fleets' sides: a
+            // pirate's needs less); behind, what the pilot's own ship needs at somebody else's.
+            params: { minutes: Math.max(1, Math.round(view.state.conquest.left / 60)), seconds: view.leading ? station.heldSeconds : dockTimesOf(view.side).heldSeconds },
         }),
     },
     lessonOf('mpDanger'),
@@ -197,7 +209,7 @@ const CONQUEST_LESSONS = Object.freeze([
         id: 'cqScore',
         gap: TUNING.gap,
         when: (view) => view.flying && view.settled && !view.docked && view.held > 0,
-        card: (view) => ({ params: { minutes: Math.max(1, Math.round(view.state.conquest.left / 60)), seconds: station.heldSeconds } }),
+        card: (view) => ({ params: { minutes: Math.max(1, Math.round(view.state.conquest.left / 60)), seconds: dockTimesOf(view.side).heldSeconds } }),
     },
     lessonOf('mpContest'),
     {
@@ -205,7 +217,7 @@ const CONQUEST_LESSONS = Object.freeze([
         gap: TUNING.gap,
         // (Any planet next door will do: there is no way out to make for, and nothing to keep ahead of.)
         when: (view) => view.flying && view.settled && !view.docked && view.mine && view.you.jump.cooldown === 0 && !view.you.jump.trapped,
-        card: () => ({ variant: IN_CONQUEST, params: { cooldown: jump.cooldown } }),
+        card: (view) => ({ variant: IN_CONQUEST, params: { cooldown: jumpCooldownOf(view.side) } }),
     },
 ]);
 

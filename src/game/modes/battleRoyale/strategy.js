@@ -411,7 +411,7 @@ export class WarCouncil {
             flying: [...mode.contestants.values()].filter((contestant) => contestant.faction === faction && contestant.alive && !contestant.pilot.gone).length,
             fallen,
             holdsStation: mode.holdsStation(faction),
-            timing: { cooldown: mode.jumpCooldown, spool: BATTLE_ROYALE.jump.spool },
+            timing: { cooldown: mode.jumpCooldownOf(faction), spool: BATTLE_ROYALE.jump.spool },
             units: units.map((unit) => this.describeUnit(unit, time)),
         };
     }
