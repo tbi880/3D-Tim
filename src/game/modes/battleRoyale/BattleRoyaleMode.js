@@ -7,6 +7,7 @@ import { createRng } from '../../core/math.js';
 import { mergeUpgrades } from '../../core/refit.js';
 import { GAME_EVENTS } from '../../core/EventBus.js';
 import { destroyShip, drainShip, repairShip } from '../../core/systems/damage.js';
+import { MAX_METEORS } from '../../core/systems/meteors.js';
 import { endStealth, startStealth } from '../../core/systems/stealth.js';
 import { FEED_TYPE, KILL_CAUSE, describeKill } from '../../net/match/feed.js';
 import { cleanUpgrades } from '../../net/match/matchInfo.js';
@@ -95,6 +96,8 @@ class Contestant {
 
 /** What the points for a supply pod are shown as on the pilot's HUD (`ship.supplyPod` in the i18n files). */
 const DROP_SCORE_CLASS = 'supplyPod';
+/** A place's meteor shower may be this far off the timetable's time (seconds) before it is set by it: a place nobody was at stood still meanwhile. */
+const METEOR_CLOCK_SLACK = 0.05;
 
 /** True for ships nothing in the match touches - the stations, the stargate: the black hole drains and sweeps everything else. */
 const isScenery = (ship) => ship.invulnerable || ship.faction === FACTION.NEUTRAL;
@@ -198,10 +201,12 @@ export class BattleRoyaleMode {
         this.carrierSerial = 0;
         /** @type {Map<string, WarCouncil>} by side: where its bots and reinforcements go (strategy.js) */
         this.councils = new Map();
-        /** When the system's events come - a solar flare, a supply pod (events.js) - with random numbers of their own. */
+        /** When the system's events come - a solar flare, a supply pod, a meteor shower (events.js) - with random numbers of their own. */
         this.events = new EventDirector({
             timing: this.eventTiming, timeScale: this.pace.timeScale, seed: (info.seed ^ 0x5eed1e57) >>> 0, enabled: info.settings.events !== 'none',
         });
+        /** The rocks of a meteor shower that had broken up when this device took the match over, until the shower is in its sky again (`updateMeteors`). */
+        this.meteorsGone = null;
     }
 
     /** The id this mode's match states carry (modes/index.js GAME_MODES). */
@@ -441,6 +446,8 @@ export class BattleRoyaleMode {
             })),
             squads: this.squads.filter((squad) => squad.alive).map((squad) => squad.save(time)),
             events: this.events.save(),
+            // (The shower itself is made again from the timetable's seed; which of its rocks are gone is only known where they broke.)
+            meteorsGone: this.places.get(this.events.meteors?.planet)?.zone.world.meteors?.describe().gone ?? [],
         };
     }
 
@@ -470,6 +477,7 @@ export class BattleRoyaleMode {
         this.clock.advanceTo(Math.max(0, time - this.startedAt));
         // (A flare that was on is on again from this device's first frame: `updateEvents` puts it on every place.)
         this.events.restore(data.events, this.clock.time, (id) => map.has(id));
+        this.meteorsGone = Array.isArray(data.meteorsGone) ? data.meteorsGone.filter(Number.isInteger).slice(0, MAX_METEORS) : null;
 
         const savedPlaces = new Map((Array.isArray(data.places) ? data.places : []).map((place) => [place?.id, place]));
         map.planets.forEach((planet, orbit) => {
@@ -789,7 +797,7 @@ export class BattleRoyaleMode {
         return left !== null && left <= this.respawnJumpCooldown + BATTLE_ROYALE.jump.spool;
     }
 
-    // ---- The system's events: solar flares and supply pods (events.js) -------------------------
+    // ---- The system's events: solar flares, supply pods and meteor showers (events.js) ----------
 
     /** Tells every pilot still in the match, wherever they are. */
     tellAll(name, data) {
@@ -801,12 +809,14 @@ export class BattleRoyaleMode {
     /**
      * Moves the events' timetable on, tells everybody of each turn of it, and does what the
      * event that is on does: a flare is on every place at once (World `flare`: slow shields,
-     * short sight - for every ship there, whoever flies it), a pod is taken by the first pilot to reach it.
+     * short sight - for every ship there, whoever flies it), a pod is taken by the first pilot to
+     * reach it, a meteor shower is in the sky of its planet (World `meteors`: what its rocks break
+     * on is the world's to work out, core/systems/meteors.js).
      */
     updateEvents() {
         const { events } = this;
         const time = this.clock.time;
-        const news = events.update(time, (rng) => this.chooseDropSite(rng));
+        const news = events.update(time, (rng) => this.chooseDropSite(rng), (rng) => this.chooseMeteorSite(rng));
         for (const { name, data } of news) this.tellAll(name, data);
         const { shieldRegen, sensorRange } = BATTLE_ROYALE.events.flare;
         for (const place of this.places.values()) {
@@ -815,7 +825,70 @@ export class BattleRoyaleMode {
             flare.sensorRange = events.flareOn ? sensorRange : Infinity;
         }
         const turned = this.updateDrop(time);
-        if (news.length > 0 || turned) this.server.publishState();
+        const cutShort = this.updateMeteors(time);
+        if (news.length > 0 || turned || cutShort) this.server.publishState();
+    }
+
+    /**
+     * The stretch of sky a meteor shower would cross right now: `{ planet, at }` - the middle of
+     * it, by the planet's station - or null when no planet will stand long enough for one. Of the
+     * planets that are safe, and stay so until the last rock is through: one where a person is
+     * flying, if there is one - else one where a computer-flown player is, else any - by chance.
+     * The stream crosses the station's approach (`at` of the timing, the station's own axes, give
+     * or take `scatter`): the lane to the dock, where whoever wants the station has to be.
+     */
+    chooseMeteorSite(rng) {
+        const layout = this.eventTiming.meteors;
+        const open = [...this.places.values()].filter((place) => {
+            if (place.status !== PLANET_STATUS.SAFE || !place.station.ship.alive) return false;
+            const wait = this.clock.secondsToChange(place.orbit);
+            return wait === null || wait > layout.warning + layout.seconds + layout.safeFor;
+        });
+        if (open.length === 0) return null;
+        const flying = [...this.contestants.values()].filter((contestant) => contestant.alive && !contestant.pilot.gone);
+        const flownBy = (pilots) => open.filter((place) => pilots.some((contestant) => this.placeOf(contestant) === place));
+        const people = flownBy(flying.filter((contestant) => !contestant.pilot.bot));
+        const anybody = flownBy(flying);
+        const choice = people.length > 0 ? people : anybody.length > 0 ? anybody : open;
+        const place = choice[Math.floor(rng() * choice.length)];
+        const local = layout.at.map((value, axis) => value + (rng() * 2 - 1) * layout.scatter[axis]);
+        // (Whole metres: every device builds the shower from these very numbers.)
+        return { planet: place.planet.id, at: place.station.toWorld(local, new Vector3()).toArray().map(Math.round) };
+    }
+
+    /**
+     * Keeps every place's sky as the timetable has it: the shower is over its planet from the
+     * alarm until its last rock is through (World `beginMeteors` - every device there is told,
+     * and builds the same rocks), and nowhere else. A place nobody is at stands still while the
+     * timetable runs on, so its shower is set to the timetable's time when somebody comes. A
+     * planet that starts to fall in has worse coming than rocks: the shower ends there and then.
+     * @returns {boolean} whether the shower was cut short
+     */
+    updateMeteors(time) {
+        const { events } = this;
+        let cutShort = false;
+        if (events.meteors && this.places.get(events.meteors.planet).status !== PLANET_STATUS.SAFE) {
+            const over = events.endMeteors(time);
+            this.tellAll(over.name, over.data);
+            cutShort = true;
+        }
+        const { meteors } = events;
+        for (const place of this.places.values()) {
+            const { world } = place.zone;
+            if (!meteors || meteors.planet !== place.planet.id) {
+                world.showMeteors(null);
+                continue;
+            }
+            const age = time - meteors.alarmAt;
+            if (!world.meteors) {
+                world.beginMeteors(meteors.seed, meteors.at, age, this.meteorsGone ?? []);
+                this.meteorsGone = null;
+            } else if (place.zone.active && Math.abs(world.time - age - world.meteors.startTime) > METEOR_CLOCK_SLACK) {
+                world.meteors.startTime = world.time - age;
+                world.showMeteors(world.meteors);
+            }
+        }
+        return cutShort;
     }
 
     /**
@@ -1663,10 +1736,11 @@ export class BattleRoyaleMode {
      * Every device's message feed hears of a ship shot down, whoever shot it and wherever in
      * the system (net/match/feed.js) - but not where: that is still for a side's own eyes to
      * find out. A pilot nobody shot down was taken by the black hole if the planet was falling
-     * in, and flew into something otherwise.
+     * in, broken by a rock of a meteor shower if one hit them that moment, and flew into something otherwise.
      */
     reportKill(place, ship, killer, weapon) {
-        const cause = place && place.status !== PLANET_STATUS.SAFE ? KILL_CAUSE.COLLAPSE : KILL_CAUSE.CRASH;
+        const byRock = place && ship.meteorStruckAt === place.zone.world.time;
+        const cause = byRock ? KILL_CAUSE.METEOR : place && place.status !== PLANET_STATUS.SAFE ? KILL_CAUSE.COLLAPSE : KILL_CAUSE.CRASH;
         const kill = describeKill(ship, killer, { weapon, cause });
         if (kill) this.server.announce(FEED_TYPE.KILL, kill);
     }

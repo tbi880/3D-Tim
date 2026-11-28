@@ -38,6 +38,10 @@ export const NET = Object.freeze({
      * 14: conquest protects the side that is behind, twice a match (modes/conquest/protection.js;
      *    `conquest.protection` of the match state, BR_EVENT.PROTECTION_*): an older host would
      *    never do it and pay nobody double, and an older device would not show that it is on.
+     * 15: a meteor shower (core/systems/meteors.js): a third thing that can happen during a match
+     *    (`events.meteors` of the match state, BR_EVENT.METEOR_*), drawn by every device from what
+     *    the host says of it (a welcome's `meteors`, WORLD_EVENT.METEORS and METEOR). An older
+     *    device would be hit by rocks it never draws; an older host's checkpoint has no shower.
      * 16: what the pirates have for being few (BATTLE_ROYALE.pirates): a piece of everything from
      *    the start, a drive that charges sooner, stations taken faster. An older host would deal
      *    none of it - and a match handed from a newer host to an older device would change its

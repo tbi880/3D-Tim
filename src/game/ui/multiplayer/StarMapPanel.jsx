@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { BATTLE_ROYALE, PLAYER_FACTIONS, STAR_SYSTEM } from '../../config/battleRoyale.js';
-import { clockText, dropMapText, isBattle, isConquest, jumpChoice, protectionText } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { clockText, dropMapText, isBattle, isConquest, jumpChoice, meteorMapText, protectionText } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -53,7 +53,7 @@ function Holder({ planet }) {
     );
 }
 
-function PlanetCard({ planet, you, presenter, drop, conquest }) {
+function PlanetCard({ planet, you, presenter, drop, meteors, conquest }) {
     const t = useT();
     const here = planet.id === you.planet;
     const orbits = Math.abs(orbitOf(planet.id) - orbitOf(you.planet));
@@ -79,6 +79,8 @@ function PlanetCard({ planet, you, presenter, drop, conquest }) {
             )}
             {/* A supply pod is everybody's news (events.js): it is on the card whether the planet is watched or not. */}
             {drop && <span className="eod-map-pod">{dropMapText(t, drop)}</span>}
+            {/* So is a meteor shower: a pilot looks at the map before jumping into one. */}
+            {meteors && <span className="eod-map-meteors">{meteorMapText(t, meteors)}</span>}
             {planet.beacon && <span className="eod-map-watched">{EQUIPMENT_ICONS[EQUIPMENT.BEACON]} {t('mp.map.watched')}</span>}
             {planet.comrades.length > 0 && <span className="eod-map-comrades">{t('mp.map.comrades', { names: planet.comrades.join(', ') })}</span>}
             {here && <span className="eod-map-here">{t('mp.map.here')}</span>}
@@ -227,7 +229,7 @@ export default function StarMapPanel({ session }) {
     const t = useT();
     const presenter = session.match?.presenter;
     if (!match?.you || !presenter) return null;
-    const { flare = null, drop = null } = match.events ?? {};
+    const { flare = null, drop = null, meteors = null } = match.events ?? {};
     const conquest = isConquest(match);
     const headline = match.finalStand !== null ? t('mp.map.finalStand', { seconds: match.finalStand })
         : flare ? t(flare.in > 0 ? 'mp.flare.mapComing' : 'mp.flare.map', { seconds: flare.in > 0 ? flare.in : flare.left })
@@ -242,7 +244,7 @@ export default function StarMapPanel({ session }) {
             <ol className="eod-map-orbits" aria-label={t(conquest ? 'mp.conquest.map.order' : 'mp.map.order')}>
                 <li className="eod-map-sun" aria-hidden="true"><SystemBackdrop planets={match.planets} clock={presenter.fallClock} conquest={conquest} /></li>
                 {match.planets.map((planet) => (
-                    <PlanetCard key={planet.id} planet={planet} you={match.you} presenter={presenter} drop={drop?.planet === planet.id ? drop : null} conquest={conquest} />
+                    <PlanetCard key={planet.id} planet={planet} you={match.you} presenter={presenter} drop={drop?.planet === planet.id ? drop : null} meteors={meteors?.planet === planet.id ? meteors : null} conquest={conquest} />
                 ))}
             </ol>
             <div className="eod-menu">

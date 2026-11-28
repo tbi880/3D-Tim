@@ -43,6 +43,10 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *     drop,               a supply pod: { planet, item, at, in, left } - where it drops (and the point there,
  *                         [x, y, z] in that place's axes), the piece of equipment in it, seconds until it drops
  *                         (0: it is there) and seconds it waits from then; null when there is none
+ *     meteors,            a meteor shower: { planet, in, left } - the planet whose sky it crosses, seconds until
+ *                         its first rocks are at the station there (0: they are) and seconds until the last is
+ *                         through from then; null when there is none. (The rocks themselves are told to the
+ *                         devices at that planet with the place: net/server/Zone.js `describe`.)
  *   },
  *   you: {
  *     faction,            the side this player is on now (it changes if they turn pirate)
@@ -139,15 +143,19 @@ const cleanEquipment = (raw) => Object.fromEntries(EQUIPMENT_ORDER.map((item) =>
 export const EQUIPMENT_EFFECTS = Object.freeze(['gravityShield', 'emergencyShield', 'nanoCoating', 'memoryMetal', 'memoryMetalMending']);
 const cleanEffects = (raw) => Object.fromEntries(EQUIPMENT_EFFECTS.map((effect) => [effect, count(raw?.[effect])]));
 
-/** What is happening to the whole system (`events`): a flare and a supply pod, each null when there is none. */
+/** What is happening to the whole system (`events`): a flare, a supply pod and a meteor shower, each null when there is none. */
 function cleanEvents(raw) {
     const flare = raw?.flare;
     const drop = raw?.drop;
+    const meteors = raw?.meteors;
     const point = Array.isArray(drop?.at) && drop.at.length === 3 && drop.at.every(Number.isFinite);
     return {
         flare: flare && typeof flare === 'object' && seconds(flare.in) !== null ? { in: count(flare.in), left: count(flare.left) } : null,
         drop: drop && typeof drop === 'object' && planetId(drop.planet) && EQUIPMENT_ORDER.includes(drop.item) && point && seconds(drop.in) !== null
             ? { planet: drop.planet, item: drop.item, at: [...drop.at], in: count(drop.in), left: count(drop.left) }
+            : null,
+        meteors: meteors && typeof meteors === 'object' && planetId(meteors.planet) && seconds(meteors.in) !== null
+            ? { planet: meteors.planet, in: count(meteors.in), left: count(meteors.left) }
             : null,
     };
 }
@@ -431,29 +439,44 @@ export function gearStateText(t, { state, seconds }) {
 export const HEAD_UP_EFFECTS = TIMED_GEAR;
 
 /** How a line of `eventAlerts` is to be read: a danger, or something worth going for. */
-export const EVENT_TONE = Object.freeze({ FLARE: 'flare', SUPPLY: 'supply', PROTECTION: 'protection' });
+export const EVENT_TONE = Object.freeze({ FLARE: 'flare', SUPPLY: 'supply', PROTECTION: 'protection', METEORS: 'meteors' });
 
 /**
  * The system's events as lines for a HUD's warnings, in the words of `t`: `[{ text, tone }]`.
  * A flare is everybody's, from its alarm until it has passed. A supply pod is everybody's
  * while it is on its way (which planet); once it has dropped only a pilot at that planet
  * (`planetId`: where the player flies, or the pilot they watch) is told it is there - the
- * others find it on the map. Conquest's protection of the side that is behind (`protection`
+ * others find it on the map. A meteor shower is everybody's from its alarm until its last rock
+ * is through - a pilot at its planet is told to get out of its way, the others where it is,
+ * before they jump there. Conquest's protection of the side that is behind (`protection`
  * of the match's `conquest`) is everybody's too, as long as it lasts: for the side it helps
  * something to use, for the others something to know.
  */
 export function eventAlerts(t, match, planetId) {
-    const { flare, drop } = match.events ?? {};
+    const { flare, drop, meteors } = match.events ?? {};
     const lines = [];
     if (flare) {
         lines.push({ tone: EVENT_TONE.FLARE, text: flare.in > 0 ? t('mp.flare.alert.coming', { seconds: flare.in }) : t('mp.flare.alert.on', { seconds: flare.left }) });
     }
     if (drop && drop.in > 0) lines.push({ tone: EVENT_TONE.SUPPLY, text: t('mp.drop.alert.coming', { planet: t(`mp.planet.${drop.planet}`), seconds: drop.in }) });
     else if (drop && drop.planet === planetId) lines.push({ tone: EVENT_TONE.SUPPLY, text: t('mp.drop.alert.here', { seconds: drop.left }) });
+    if (meteors) {
+        const here = meteors.planet === planetId ? 'here' : 'there';
+        const params = { planet: t(`mp.planet.${meteors.planet}`), seconds: meteors.in > 0 ? meteors.in : meteors.left };
+        lines.push({ tone: EVENT_TONE.METEORS, text: t(`mp.meteors.alert.${meteors.in > 0 ? 'coming' : 'on'}.${here}`, params) });
+    }
     // (Last: where there is not room for every line, this is the one a pilot can also read off the count - the side marked there.)
     const protection = match.conquest?.protection;
     if (protection) lines.push({ tone: EVENT_TONE.PROTECTION, text: protectionText(t, protection, match.you?.faction) });
     return lines;
+}
+
+/**
+ * A meteor shower as its planet's card on the map says it (`meteors` of the match's `events`), in
+ * the words of `t`: on its way, or there and for how long.
+ */
+export function meteorMapText(t, meteors) {
+    return meteors.in > 0 ? t('mp.meteors.map.coming', { seconds: meteors.in }) : t('mp.meteors.map.on', { seconds: meteors.left });
 }
 
 /**

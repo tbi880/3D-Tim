@@ -112,7 +112,7 @@ const MAX_WARNINGS = 3;
 const CONQUEST_SCORE_Y = 100;
 const MAX_CONQUEST_WARNINGS = 2;
 /** The colours of a match's event lines (battleRoyaleState.js eventAlerts), as ui/hud.css has them. */
-const EVENT_COLORS = Object.freeze({ [EVENT_TONE.FLARE]: '#ffb347', [EVENT_TONE.SUPPLY]: '#d6ff7d', [EVENT_TONE.PROTECTION]: '#8ff0d0' });
+const EVENT_COLORS = Object.freeze({ [EVENT_TONE.FLARE]: '#ffb347', [EVENT_TONE.SUPPLY]: '#d6ff7d', [EVENT_TONE.PROTECTION]: '#8ff0d0', [EVENT_TONE.METEORS]: '#ff8a5c' });
 const MAX_SCORE_POPUPS = 3;
 const SCORE_FEED_OFFSET = 54;
 const SCORE_ROW_HEIGHT = 22;

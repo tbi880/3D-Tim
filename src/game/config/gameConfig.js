@@ -129,6 +129,46 @@ export const WORLD = Object.freeze({
     beamHitEffectInterval: 0.14,
 });
 
+/**
+ * A meteor shower (core/systems/meteors.js): a stream of rocks that crosses one stretch of a
+ * place, all of them the same way, each on a straight line at a speed of its own. Every rock
+ * is worked out from the shower's seed, so every device of a match draws the same rocks in
+ * the same places; what they hit is for whoever runs the simulation to say.
+ *
+ *   warning    seconds from the alarm until the first rock crosses the middle of that stretch.
+ *              The shower is in the sky from the alarm on: the rocks are seen coming.
+ *   seconds    how long rocks go on crossing the middle after that
+ *   count      how many rocks there are in all
+ *   radius     how big they are, in metres ([least, most]): most of them small, a few great
+ *   speed      metres a second ([least, most]): two or three times what a fighter flies at -
+ *              fast, but a rock is seen for many seconds before it is there
+ *   corridor   how far from the stream's axis a rock may cross the middle (metres). The stream
+ *              is thickest down its middle and thins out towards its edge: half its rocks pass
+ *              within half this of the axis, on a quarter of the room
+ *   approach   how far before the middle a rock comes into being, and `runOut` how far
+ *              beyond it it is gone
+ *   spread     how far off the stream's heading a rock's own may lie (radians): little, so
+ *              where each one is going is plain to see
+ *   elevation  the stream comes in no further off the level than this (radians)
+ *   damage     what a rock does to a ship it hits: `base` plus `perMetre` for every metre of
+ *              its radius, `most` at the most. A fighter loses shield, then hull, like to any
+ *              hit; a great hull (core/systems/collisions.js SOLID_KINDS) loses shield only.
+ * The first rock must have come into being by the alarm: warning >= approach / speed[0].
+ */
+export const METEORS = Object.freeze({
+    warning: 20,
+    seconds: 30,
+    count: 900,
+    radius: Object.freeze([4, 44]),
+    speed: Object.freeze([380, 520]),
+    corridor: 950,
+    approach: 7000,
+    runOut: 5200,
+    spread: 0.03,
+    elevation: 0.45,
+    damage: Object.freeze({ base: 22, perMetre: 3.4, most: 160 }),
+});
+
 /** Timing shared by the pieces of a big ship's death (explosions and the hull that stays visible). */
 export const EFFECTS = Object.freeze({
     /** Seconds a destroyed capital ship's hull stays on screen, breaking up, before the main blast. */

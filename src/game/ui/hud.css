@@ -303,6 +303,8 @@ html.eod-in-game .site-settings-toggle { display: none; }
 /* What is happening to the whole system in a match (MatchHud.jsx MatchAlerts): a solar flare is a danger of its own colour, a supply pod something to go for. */
 .eod-alert--flare { color: #ffb347; border-color: #ffb347; background: rgba(44, 22, 0, 0.6); }
 .eod-alert--supply { color: #d6ff7d; border-color: #d6ff7d; background: rgba(20, 34, 0, 0.55); animation: none; }
+/* A meteor shower: a danger like the flare, in the colour of hot rock. */
+.eod-alert--meteors { color: #ff8a5c; border-color: #ff8a5c; background: rgba(44, 12, 0, 0.6); }
 .eod-alert--protection { color: #8ff0d0; border-color: #8ff0d0; background: rgba(0, 34, 28, 0.55); animation: none; }
 
 /*

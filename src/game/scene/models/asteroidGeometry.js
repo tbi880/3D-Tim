@@ -27,9 +27,11 @@ const FRACTURE_PLANES = [
  * One asteroid of radius ~1: a sphere pushed in and out by a few octaves of noise and cut
  * by a few flat fracture faces, with smooth normals and UVs for the rock textures. Every asteroid in the game is an instance
  * of this one shape, scaled unevenly and rotated so no two look alike.
+ * @param {number} [aroundSegments] how finely it is cut round its equator, and
+ * @param {number} [upSegments] from pole to pole: fewer for rocks that are many, small in the view, or gone in a moment
  */
-export function createAsteroidGeometry() {
-    const geometry = new THREE.SphereGeometry(1, 24, 16);
+export function createAsteroidGeometry(aroundSegments = 24, upSegments = 16) {
+    const geometry = new THREE.SphereGeometry(1, aroundSegments, upSegments);
     const positions = geometry.attributes.position;
     const point = new THREE.Vector3();
     for (let i = 0; i < positions.count; i++) {

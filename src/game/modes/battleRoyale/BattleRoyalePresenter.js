@@ -33,8 +33,9 @@ export const OUTRO_ACT = Object.freeze({ GATE: 'gate', FALL: 'fall' });
 /**
  * Sounds of the match's ceremonies (audio/SoundEngine.js playCue). `SWALLOWED`: the planet the player is at goes into
  * the black hole. `FLARE`: a solar flare breaks over the system. `SUPPLY`: word of a supply pod - coming, there, or the player's.
+ * `METEORS`: the first rocks of a meteor shower go by, where the player is.
  */
-export const CUE = Object.freeze({ INTRO: 'matchIntro', VICTORY: 'victory', DEFEAT: 'defeat', SWALLOWED: 'swallowed', FLARE: 'flare', SUPPLY: 'supply' });
+export const CUE = Object.freeze({ INTRO: 'matchIntro', VICTORY: 'victory', DEFEAT: 'defeat', SWALLOWED: 'swallowed', FLARE: 'flare', SUPPLY: 'supply', METEORS: 'meteors' });
 
 /** The sector each planet is fought over in, by planet id; and the planet fought over in each sector. */
 const SECTOR_OF = Object.freeze(Object.fromEntries(STAR_SYSTEM.planets.map((planet) => [planet.id, planet.sectorId])));
@@ -62,6 +63,8 @@ const WARP_EXIT_SECONDS = 1.4;
 const DOCK_MOUTH = BATTLE_ROYALE.station.mouth;
 /** What marks a waypoint as the supply pod's (the dock's is known by its anchor). */
 const POD_WAYPOINT = 'supplyPod';
+/** The kind of the HUD's waypoint while it marks where a meteor shower's rocks come from. */
+const METEOR_WAYPOINT = 'meteors';
 /** How strongly a solar flare shows (World `flare.glare`) while only its alarm is up, and how fast the glare comes and goes (1/s). */
 const FLARE_WARNING_GLARE = 0.3;
 const GLARE_RATE = 2.5;
@@ -528,6 +531,19 @@ export class BattleRoyalePresenter {
             case BR_EVENT.DROP_LOST:
                 session.showToast(`mp.drop.lost.${String(data?.reason)}`, { planet: planetName(data?.planet) });
                 break;
+            // A meteor shower: an alarm for those at its planet, word of it for everybody else.
+            case BR_EVENT.METEOR_WARNING:
+                session.showToast(data?.planet === here ? 'mp.meteors.warning.here' : 'mp.meteors.warning.there', { planet: planetName(data?.planet), seconds: Number(data?.seconds) || 0 });
+                if (data?.planet === here) session.playCue('alarm');
+                break;
+            case BR_EVENT.METEOR_START:
+                session.showToast(data?.planet === here ? 'mp.meteors.start.here' : 'mp.meteors.start.there', { planet: planetName(data?.planet), seconds: Number(data?.seconds) || 0 });
+                if (data?.planet === here) session.playCue(CUE.METEORS);
+                break;
+            case BR_EVENT.METEOR_END:
+                session.showToast(data?.planet === here ? 'mp.meteors.end.here' : 'mp.meteors.end.there', { planet: planetName(data?.planet) });
+                if (data?.planet === here) session.playCue('power');
+                break;
             case BR_EVENT.PLANET_TAKEN:
                 session.showToast('mp.conquest.taken', { planet: planetName(data?.planet), faction: factionName(data?.faction) });
                 break;
@@ -802,7 +818,7 @@ export class BattleRoyalePresenter {
         this.session.onWarp('arrive');
     }
 
-    // ---- The system's events: a solar flare, a supply pod (events.js) --------------------------
+    // ---- The system's events: a solar flare, a supply pod, a meteor shower (events.js) ---------
 
     /**
      * What the host says is happening to the whole system, as it shows where the player is.
@@ -810,7 +826,9 @@ export class BattleRoyalePresenter {
      * is on, the short sight every device's markers and radar keep to (World `flare`; the host
      * has its own, for the locks). A supply pod at this planet: its mark, then the pod itself
      * (World `supplyPod`, scene/SupplyPodLayer.jsx), and the waypoint to it, which comes before
-     * the dock's for as long as the pod is there.
+     * the dock's for as long as the pod is there. A meteor shower here: the waypoint marks where
+     * its rocks come from, so a pilot knows which way to look (the rocks themselves are the
+     * world's: World `meteors`, scene/MeteorShowerLayer.jsx).
      */
     followEvents(dt) {
         const { session } = this;
@@ -822,6 +840,7 @@ export class BattleRoyalePresenter {
         const glare = on ? 1 : flare ? FLARE_WARNING_GLARE : 0;
         world.flare.glare += (glare - world.flare.glare) * Math.min(1, GLARE_RATE * dt);
         if (world.flare.glare < 0.002 && glare === 0) world.flare.glare = 0;
+        this.markMeteors();
 
         // (Shot down and watching a comrade: the pod at the planet they fly at - it is their sky on the screen.
         // None in the replay of a flight: what is there now was not there then.)
@@ -840,6 +859,24 @@ export class BattleRoyalePresenter {
         const labelKey = pod.landed ? 'mp.waypoint.pod' : 'mp.waypoint.podComing';
         if (session.waypoint?.kind !== POD_WAYPOINT || session.waypoint.labelKey !== labelKey || !session.waypoint.position.equals(pod.position)) {
             session.setWaypoint({ placement: [...here.at], labelKey, kind: POD_WAYPOINT });
+        }
+    }
+
+    /**
+     * While a meteor shower is in this place's sky the HUD's waypoint stands up its stream
+     * (BATTLE_ROYALE.events.meteors `radiant` metres from the middle of the stretch it crosses):
+     * the rocks come from there, straight at the pilot's part of the sky. Before the dock's, like
+     * a pod's - and not in the replay of a flight, where the marker belongs to the flight.
+     */
+    markMeteors() {
+        const { session } = this;
+        const shower = this.client.replay ? null : session.world.meteors;
+        const marked = session.waypoint?.kind === METEOR_WAYPOINT ? session.waypoint.shower : null;
+        if (shower === marked) return;
+        if (!shower) session.setWaypoint(null);
+        else {
+            const placement = shower.radiant(BATTLE_ROYALE.events.meteors.radiant, new Vector3()).toArray();
+            session.setWaypoint({ placement, labelKey: 'mp.waypoint.meteors', kind: METEOR_WAYPOINT, shower });
         }
     }
 

@@ -27,20 +27,28 @@ const TIMING = BATTLE_ROYALE.events;
 const { flare: FLARE, drop: DROP } = TIMING;
 
 /** A timetable run in steps of a tenth of a second up to `until`: every turn of it, as [time, name, data]. */
-function play(director, until, site = () => ({ planet: SECOND, at: [1, 2, 3] }), from = 0) {
+function play(director, until, site = () => ({ planet: SECOND, at: [1, 2, 3] }), from = 0, stretch = () => ({ planet: THIRD, at: [4, 5, 6] })) {
     const turns = [];
     for (let tick = Math.round(from * 10); tick <= Math.round(until * 10); tick++) {
-        for (const { name, data } of director.update(tick / 10, site)) turns.push([tick / 10, name, data]);
+        for (const { name, data } of director.update(tick / 10, site, stretch)) turns.push([tick / 10, name, data]);
     }
     return turns;
 }
 
+/** The kind of event a turn of the timetable belongs to, by the name of its first word. */
+const KIND_OF = Object.freeze({
+    [BR_EVENT.FLARE_WARNING]: MATCH_EVENT.FLARE, [BR_EVENT.DROP_WARNING]: MATCH_EVENT.DROP, [BR_EVENT.METEOR_WARNING]: MATCH_EVENT.METEORS,
+});
+/** Nothing is happening to the system (the match state's `events`). */
+const QUIET = Object.freeze({ flare: null, drop: null, meteors: null });
+
 // ---- The timetable ---------------------------------------------------------------------------
 
-test('a match has one event: a flare or a pod, by chance, at a moment of chance in the middle of it', () => {
+test('a match has one event: a flare, a pod or a meteor shower, by chance, at a moment of chance in the middle of it', () => {
     assert.equal(TIMING.count, 1);
     const flareCourse = [BR_EVENT.FLARE_WARNING, BR_EVENT.FLARE_START, BR_EVENT.FLARE_END];
     const dropCourse = [BR_EVENT.DROP_WARNING, BR_EVENT.DROP_LANDED, BR_EVENT.DROP_LOST];
+    const meteorCourse = [BR_EVENT.METEOR_WARNING, BR_EVENT.METEOR_START, BR_EVENT.METEOR_END];
     const kinds = new Set();
     const moments = new Set();
     for (let seed = 1; seed <= 40; seed++) {
@@ -48,35 +56,36 @@ test('a match has one event: a flare or a pod, by chance, at a moment of chance 
         // Far longer than any match: there is still only the one.
         const turns = play(director, 3000);
         const names = turns.map(([, name]) => name);
-        assert.ok([flareCourse, dropCourse].some((course) => course.join() === names.join()), `seed ${seed}: ${names}`);
+        assert.ok([flareCourse, dropCourse, meteorCourse].some((course) => course.join() === names.join()), `seed ${seed}: ${names}`);
         const [[warnedAt]] = turns;
         assert.ok(warnedAt >= TIMING.at[0] && warnedAt <= TIMING.at[1] + 0.1, `seed ${seed}: the warning at ${warnedAt} s`);
-        assert.deepEqual([director.left, director.nextAt, director.flare, director.drop], [0, Infinity, null, null]);
+        assert.deepEqual([director.left, director.nextAt, director.flare, director.drop, director.meteors], [0, Infinity, null, null, null]);
         kinds.add(names[0]);
         moments.add(Math.round(warnedAt / 60));
     }
-    assert.deepEqual([...kinds].sort(), [BR_EVENT.DROP_WARNING, BR_EVENT.FLARE_WARNING], 'either kind, from match to match');
+    assert.deepEqual([...kinds].sort(), [BR_EVENT.DROP_WARNING, BR_EVENT.FLARE_WARNING, BR_EVENT.METEOR_WARNING], 'any of the kinds, from match to match');
     assert.ok(moments.size >= 4, 'early in one match, late in another');
     assert.ok(TIMING.at[0] >= 120, 'never while new pilots are finding their feet');
 });
 
 test('were a match to have more, they would come one at a time, with a rest between and the kinds in turns', () => {
-    const timing = { ...TIMING, count: 4 };
+    const timing = { ...TIMING, count: 6 };
     for (const seed of [1, 2, 3, 4, 5, 6]) {
         const director = new EventDirector({ timing, seed });
-        const turns = play(director, 4000);
-        assert.equal(turns.length, 12, `seed ${seed}: four events, three turns each`);
+        const turns = play(director, 6000);
+        assert.equal(turns.length, 18, `seed ${seed}: six events, three turns each`);
         const kinds = [];
         for (let at = 0; at < turns.length; at += 3) {
-            kinds.push(turns[at][1] === BR_EVENT.FLARE_WARNING ? MATCH_EVENT.FLARE : MATCH_EVENT.DROP);
-            assert.ok([BR_EVENT.FLARE_END, BR_EVENT.DROP_LOST].includes(turns[at + 2][1]), 'each runs its whole course before the next is announced');
+            kinds.push(KIND_OF[turns[at][1]]);
+            assert.ok([BR_EVENT.FLARE_END, BR_EVENT.DROP_LOST, BR_EVENT.METEOR_END].includes(turns[at + 2][1]), 'each runs its whole course before the next is announced');
             if (at + 3 < turns.length) {
                 const rest = turns[at + 3][0] - turns[at + 2][0];
                 assert.ok(rest >= timing.interval[0] - 0.2 && rest <= timing.interval[1] + 0.2, `seed ${seed}: ${rest} s between events`);
             }
         }
-        // Both kinds have their turn before either comes again.
-        for (let at = 0; at + 1 < kinds.length; at += 2) assert.notEqual(kinds[at], kinds[at + 1], `seed ${seed}: ${kinds}`);
+        // Every kind has its turn before any comes again.
+        const all = Object.values(MATCH_EVENT).sort();
+        for (let at = 0; at < kinds.length; at += all.length) assert.deepEqual(kinds.slice(at, at + all.length).sort(), all, `seed ${seed}: ${kinds}`);
         assert.equal(director.nextAt, Infinity);
     }
 });
@@ -104,15 +113,15 @@ test('a flare is warned of, lasts as long as it says, and a pod waits as long as
 
 test('the timetable says how things stand in whole seconds, flare on or pod landed at zero', () => {
     const director = new EventDirector({ timing: TIMING, seed: 3 });
-    assert.deepEqual(director.describe(0), { flare: null, drop: null });
+    assert.deepEqual(director.describe(0), QUIET);
     director.bag = [MATCH_EVENT.FLARE];
     director.nextAt = 10;
     play(director, 12);
-    assert.deepEqual(director.describe(12), { flare: { in: FLARE.warning - 2, left: FLARE.seconds }, drop: null });
+    assert.deepEqual(director.describe(12), { ...QUIET, flare: { in: FLARE.warning - 2, left: FLARE.seconds } });
     assert.equal(director.flareOn, false, 'the alarm is not the flare');
     play(director, 10 + FLARE.warning + 5, undefined, 12);
     assert.equal(director.flareOn, true);
-    assert.deepEqual(director.describe(10 + FLARE.warning + 5), { flare: { in: 0, left: FLARE.seconds - 5 }, drop: null });
+    assert.deepEqual(director.describe(10 + FLARE.warning + 5), { ...QUIET, flare: { in: 0, left: FLARE.seconds - 5 } });
 });
 
 test('a pod with nowhere to drop becomes a flare; a slower match waits longer; a room without events has none', () => {
@@ -264,16 +273,16 @@ test('a room with events has its one event in the middle of the match, the same 
     assert.ok(due >= TIMING.at[0] * game.mode.pace.timeScale && due <= TIMING.at[1] * game.mode.pace.timeScale, `due at ${due} s`);
     game.server.time = due - 2;
     game.run(1);
-    assert.deepEqual(game.state('ann').events, { flare: null, drop: null }, 'nothing until then');
+    assert.deepEqual(game.state('ann').events, QUIET, 'nothing until then');
     game.run(2);
-    const { flare, drop } = game.state('ann').events;
-    assert.ok(flare || drop, 'the event is on its way');
+    const { flare, drop, meteors } = game.state('ann').events;
+    assert.ok(flare || drop || meteors, 'the event is on its way');
     assert.deepEqual(game.state('bo').events, game.state('ann').events, 'the same for both sides');
-    const warnings = () => ['ann', 'bo'].map((name) => game.told(name, BR_EVENT.FLARE_WARNING).length + game.told(name, BR_EVENT.DROP_WARNING).length);
+    const warnings = () => ['ann', 'bo'].map((name) => Object.keys(KIND_OF).reduce((heard, warning) => heard + game.told(name, warning).length, 0));
     assert.deepEqual(warnings(), [1, 1]);
     // And that was it: the rest of the match has none.
     game.run(TIMING.interval[1] + DROP.warning + DROP.seconds + 60);
-    assert.deepEqual(game.state('ann').events, { flare: null, drop: null });
+    assert.deepEqual(game.state('ann').events, QUIET);
     assert.deepEqual(warnings(), [1, 1]);
     assert.deepEqual([events.left, events.nextAt], [0, Infinity]);
 
@@ -281,7 +290,7 @@ test('a room with events has its one event in the middle of the match, the same 
     assert.equal(quiet.mode.events.enabled, false);
     quiet.run(60);
     assert.deepEqual([quiet.mode.events.left, quiet.mode.events.nextAt], [0, Infinity]);
-    assert.deepEqual(quiet.mode.describeState(quiet.server.pilots.get('ann')).events, { flare: null, drop: null });
+    assert.deepEqual(quiet.mode.describeState(quiet.server.pilots.get('ann')).events, QUIET);
 });
 
 test('a solar flare: every device is warned, then every shield recharges slowly and nothing far off is locked', () => {
@@ -464,8 +473,8 @@ test('the match state carries the events, and a device takes no rubbish for them
     assert.deepEqual(clean.events, raw.events);
 
     const bent = (events) => sanitizeBattleRoyaleState({ ...raw, events })?.events;
-    assert.deepEqual(bent(undefined), { flare: null, drop: null }, 'an older host says nothing of them');
-    assert.deepEqual(bent({ flare: { in: 'now', left: 3 }, drop: { ...raw.events.drop, planet: 'nowhere' } }), { flare: null, drop: null });
+    assert.deepEqual(bent(undefined), QUIET, 'an older host says nothing of them');
+    assert.deepEqual(bent({ flare: { in: 'now', left: 3 }, drop: { ...raw.events.drop, planet: 'nowhere' } }), QUIET);
     assert.equal(bent({ drop: { ...raw.events.drop, item: 'a bomb' } }).drop, null);
     assert.equal(bent({ drop: { ...raw.events.drop, at: [0, 1] } }).drop, null);
     assert.deepEqual(bent({ flare: { in: 3, left: 15 } }).flare, { in: 3, left: 15 });

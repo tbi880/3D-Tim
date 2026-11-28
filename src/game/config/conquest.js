@@ -39,7 +39,8 @@ export const CONQUEST = Object.freeze({
     }),
     /**
      * What happens to the whole system during a match (`BATTLE_ROYALE.events`): in a quarter of
-     * an hour there is time for both a solar flare and a supply pod, a few minutes apart - and
+     * an hour there is time for two of them, a few minutes apart - whichever two chance draws of
+     * a solar flare, a supply pod and a meteor shower - and
      * a pod never brings the shield against a black hole's pull, which nobody here has a use for
      * (nor does the quartermaster offer it: modes/battleRoyale/equipment.js `equipmentOffered`).
      */

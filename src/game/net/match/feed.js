@@ -40,6 +40,8 @@ export const KILL_CAUSE = Object.freeze({
     COLLAPSE: 'collapse',
     /** They flew into something. */
     CRASH: 'crash',
+    /** A rock of a meteor shower broke on them. */
+    METEOR: 'meteor',
 });
 
 /** The kinds of weapon a kill is credited to (the `type` of config/weapons.js). */

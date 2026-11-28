@@ -5,6 +5,7 @@ import { SECTORS } from '../../config/sectors.js';
 import { GAME_EVENTS } from '../../core/EventBus.js';
 import { PILOT_ACTIONS } from '../../core/systems/pilotActions.js';
 import { destroyProjectile, destroyShip } from '../../core/systems/damage.js';
+import { MeteorShower } from '../../core/systems/meteors.js';
 import { damageObstacle, updateObstacles } from '../../core/systems/obstacles.js';
 import { IDLE_CONTROLS } from '../../core/systems/playerFlight.js';
 import { flyProjectile } from '../../core/systems/projectiles.js';
@@ -34,7 +35,16 @@ const PLACELESS_EVENTS = new Set([WORLD_EVENT.MATCH, WORLD_EVENT.MODE, WORLD_EVE
 const TAPED_EVENTS = new Set([
     WORLD_EVENT.SPAWN, WORLD_EVENT.REMOVE, WORLD_EVENT.DESTROY, WORLD_EVENT.HIT, WORLD_EVENT.FIRE, WORLD_EVENT.PROJECTILE_GONE,
     WORLD_EVENT.ROCK, WORLD_EVENT.LANCE, WORLD_EVENT.FACTION, WORLD_EVENT.REFIT, WORLD_EVENT.ABILITY, WORLD_EVENT.MEND,
+    WORLD_EVENT.METEORS, WORLD_EVENT.METEOR,
 ]);
+/**
+ * A meteor shower's rocks are drawn where the host will have them when the pilot's own ship -
+ * flown ahead of the host's word - is where this device shows it: the delay other ships are
+ * drawn behind by, and a round trip, ahead of them. No more than this far (seconds), however
+ * slow the link; and the lead is eased to at this rate (1/s), so the rocks never jump.
+ */
+const MAX_METEOR_LEAD = 0.4;
+const METEOR_LEAD_RATE = 2;
 /** Calls the host may make on this device's stage. */
 const STAGE_CALLS = new Set(['showTitleCard', 'setHint', 'playMusic', 'playCue']);
 const FACTIONS = new Set(Object.values(FACTION));
@@ -158,6 +168,8 @@ export class ClientMatch {
         this.lastPingAt = -Infinity;
         /** Round trip to the host in milliseconds, or null until measured. */
         this.rtt = null;
+        /** How far ahead of the other ships a meteor shower's rocks are drawn, in seconds (`flyMeteors`). */
+        this.meteorLead = 0;
         this.session = null;
         this.world = null;
         /** The last seconds of the pilot's flight, for the death replay. */
@@ -337,6 +349,7 @@ export class ClientMatch {
         }
         world.lastStep = dt;
         this.stepScenery(dt);
+        this.flyMeteors(dt, own);
         this.rebuildBeams();
         world.prune();
         this.rollTape(dt, own);
@@ -594,6 +607,8 @@ export class ClientMatch {
                 if (gone.has(rock.serial)) rock.alive = false;
             }
         }
+        // A meteor shower crossing the place: the same rocks the host flies, built from what it says of them.
+        world.showMeteors(MeteorShower.fromDescription(message.meteors));
         // Parents before the turrets and generators that ride on them.
         const ships = Array.isArray(message.ships) ? [...message.ships] : [];
         ships.sort((a, b) => Number(a?.parentId != null) - Number(b?.parentId != null));
@@ -747,6 +762,18 @@ export class ClientMatch {
             case WORLD_EVENT.ROCK:
                 this.destroyRock(a);
                 break;
+            case WORLD_EVENT.METEORS:
+                world.showMeteors(a ? MeteorShower.fromDescription(a) : null);
+                break;
+            case WORLD_EVENT.METEOR: {
+                const shower = world.meteors;
+                if (![c, d, e].every(Number.isFinite) || !shower?.strike(a)) break;
+                world.events.emit(GAME_EVENTS.METEOR_IMPACT, {
+                    index: a, position: new Vector3(c, d, e), radius: shower.radius[a], velocity: shower.velocityOf(a, new Vector3()),
+                    target: index.ships.get(b) ?? null, shield: Boolean(f),
+                });
+                break;
+            }
             case WORLD_EVENT.LANCE: {
                 const ship = index.ships.get(a);
                 const weapon = ship?.weapons[b];
@@ -886,7 +913,7 @@ export class ClientMatch {
         for (const rock of world.obstacles) {
             if (rock.alive && rock.serial >= 0) rocks.push(rock.serial);
         }
-        return { sectorId: world.sectorId, ships, shots, rocks };
+        return { sectorId: world.sectorId, ships, shots, rocks, meteors: world.meteors?.describe() ?? null };
     }
 
     /** True if the pilot's ship is lost and the end of its flight is there to be shown (`beginReplay`). */
@@ -920,6 +947,7 @@ export class ClientMatch {
         for (const rock of world.obstacles) {
             if (!standing.has(rock.serial)) rock.alive = false;
         }
+        world.showMeteors(MeteorShower.fromDescription(clip.start.meteors));
         this.replay = { clip, time: clip.from, next: 0 };
         for (const description of clip.start.ships) spawnReplicaShip(world, description, index, null);
         for (const description of clip.start.shots) spawnReplicaProjectile(world, description, index, { inFlight: true });
@@ -955,6 +983,7 @@ export class ClientMatch {
         }
         world.lastStep = dt;
         this.stepScenery(dt);
+        this.flyMeteors(dt, null);
         this.rebuildBeams();
         world.prune();
         this.watchReplay();
@@ -1038,6 +1067,20 @@ export class ClientMatch {
             }
         }
         updateObstacles(world, dt);
+    }
+
+    /**
+     * Moves the place's meteor shower on to the moment it is to be shown at (MeteorShower `advance`).
+     * Where the rocks are is worked out here from what the host said of the shower; which of them
+     * have broken up, and on what, is the host's to say (WORLD_EVENT.METEOR).
+     * @param {object | null} own the pilot's own ship, if they are flying one: the rocks are then
+     *        shown where they will be for it (MAX_METEOR_LEAD), else with the other ships
+     */
+    flyMeteors(dt, own) {
+        const lead = own ? Math.min(MAX_METEOR_LEAD, this.timeline.delay + (this.rtt ?? 0) / 1000) : 0;
+        this.meteorLead += (lead - this.meteorLead) * Math.min(1, METEOR_LEAD_RATE * dt);
+        const shower = this.world.meteors;
+        if (shower && this.timeline.clock !== null) shower.advance(this.world.time + this.meteorLead - shower.startTime);
     }
 
     /** Draws the host's beams between the hulls as this device shows them. */

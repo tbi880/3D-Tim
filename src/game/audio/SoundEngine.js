@@ -142,6 +142,7 @@ export class SoundEngine {
             world.on(GAME_EVENTS.WEAPON_FIRED, (event) => this.onWeaponFired(event)),
             world.on(GAME_EVENTS.EXPLOSION, (event) => this.onExplosion(event)),
             world.on(GAME_EVENTS.HIT, (event) => this.onHit(event)),
+            world.on(GAME_EVENTS.METEOR_IMPACT, (event) => this.onMeteorImpact(event)),
             world.on(GAME_EVENTS.PLAYER_COLLISION, ({ ship }) => this.isOwnShip(ship) && this.thud(0.5)),
             world.on(GAME_EVENTS.TARGET_CHANGED, ({ target }) => target && this.tone({ from: 1250, to: 1250, duration: 0.05, gain: 0.12, type: 'square' })),
             world.on(GAME_EVENTS.WEAPON_EMPTY, ({ ship }) => this.isOwnShip(ship) && this.tone({ from: 160, to: 120, duration: 0.12, gain: 0.15, type: 'square' })),
@@ -469,6 +470,22 @@ export class SoundEngine {
         this.tone({ from: 110, to: 30, duration: 0.5 + scale, gain: 0.3 * loudness });
     }
 
+    /**
+     * A rock of a meteor shower breaks up on something: a crack and a low knock, bigger for a
+     * bigger rock, by how far off it is - and hard, on the pilot's own ship. A shower breaks many
+     * rocks a second on a station: those far apart in time are heard, the rest are one roar.
+     */
+    onMeteorImpact({ position, radius, target }) {
+        const own = this.isOwnShip(target);
+        const now = this.context?.currentTime ?? 0;
+        if (!own && now - (this.lastMeteorAt ?? -1) < 0.09) return;
+        this.lastMeteorAt = now;
+        const loudness = own ? 1.4 : this.attenuation(position);
+        const scale = Math.min(1, radius / 40);
+        this.noise({ duration: 0.25 + scale * 0.7, frequency: 1500 - scale * 950, gain: (0.18 + scale * 0.4) * loudness });
+        this.tone({ from: 150 - scale * 60, to: 36, duration: 0.2 + scale * 0.45, gain: 0.24 * loudness });
+    }
+
     onHit({ target, shield, amount }) {
         if (!this.isOwnShip(target) || amount <= 0) return;
         if (shield) this.tone({ from: 1500, to: 500, duration: 0.14, gain: 0.14, type: 'triangle' });
@@ -677,6 +694,12 @@ export class SoundEngine {
                 this.noise({ duration: 1.6, frequency: 5200, gain: 0.3 });
                 this.noise({ duration: 2.4, frequency: 700, gain: 0.22, delay: 0.1 });
                 this.tone({ from: 880, to: 140, duration: 1.3, gain: 0.14, type: 'sawtooth', delay: 0.05 });
+                break;
+            case 'meteors':
+                // The first rocks of a meteor shower go by: a low roll of thunder, and grit across the hull.
+                this.noise({ duration: 2.6, frequency: 110, gain: 0.5 });
+                this.tone({ from: 70, to: 38, duration: 2.2, gain: 0.3, type: 'sawtooth', delay: 0.05 });
+                this.noise({ duration: 0.9, frequency: 3200, gain: 0.12, pass: 'highpass', delay: 0.3 });
                 break;
             case 'supply':
                 // Word of a supply pod: three bright rising notes.

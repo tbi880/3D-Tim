@@ -10,6 +10,7 @@ import ExplosionsLayer from './ExplosionsLayer.jsx';
 import GameLoop from './GameLoop.jsx';
 import HudCanvasBridge from './HudCanvasBridge.jsx';
 import { CockpitPreloader } from './Cockpit.jsx';
+import MeteorShowerLayer from './MeteorShowerLayer.jsx';
 import PlayerCamera from './PlayerCamera.jsx';
 import PostEffects from './PostEffects.jsx';
 import ProjectilesLayer from './ProjectilesLayer.jsx';
@@ -80,6 +81,7 @@ export default function GameScene({ game, markerCanvasRef, radarCanvasRef }) {
                 <WarpArrivalsLayer session={session} />
                 <CaptureMarksLayer session={session} />
                 <SupplyPodLayer session={session} />
+                <MeteorShowerLayer session={session} />
                 <SpaceDust session={session} />
                 <HudCanvasBridge game={game} markerCanvasRef={markerCanvasRef} radarCanvasRef={radarCanvasRef} />
                 {!vrActive && <PostEffects session={session} />}

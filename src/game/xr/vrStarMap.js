@@ -48,6 +48,8 @@ export const MARK_STYLES = Object.freeze({
 
 /** A supply pod's mark on the map: the colour its line has on the HUD. */
 const POD_COLOR = '#d6ff7d';
+/** A meteor shower's mark on its planet: the colour its line has on the HUD (ui/hud.css). */
+const METEOR_COLOR = '#ff8a5c';
 
 /**
  * The marks for the menu of a pilot who is down, by planet id: the stations they may come back
@@ -207,6 +209,23 @@ export function drawStarMap(ctx, x, y, width, match, t, { marks = null, focus = 
             ctx.fillRect(cx - 38, centreY - 32, 6, 6);
             ctx.font = `700 13px ${MAP_FONT}`;
             ctx.fillText(`${pod.in > 0 ? pod.in : pod.left}s`, cx - 35, centreY - 8);
+        }
+        // A meteor shower over the planet, or on its way: three streaks off the same shoulder (there is never
+        // a pod as well: one event at a time; further out than the pod's crate, clear of the ring round the
+        // player's own planet), and the seconds until it is there, or through.
+        const shower = match.events?.meteors;
+        if (shower?.planet === planet.id) {
+            ctx.strokeStyle = METEOR_COLOR;
+            ctx.fillStyle = METEOR_COLOR;
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            for (let streak = 0; streak < 3; streak++) {
+                ctx.moveTo(cx - 62 + streak * 7, centreY - 38 + streak * 3);
+                ctx.lineTo(cx - 50 + streak * 7, centreY - 26 + streak * 3);
+            }
+            ctx.stroke();
+            ctx.font = `700 13px ${MAP_FONT}`;
+            ctx.fillText(`${shower.in > 0 ? shower.in : shower.left}s`, cx - 52, centreY - 8);
         }
         if (planet.comrades.length > 0) {
             ctx.fillStyle = SIDE_COLORS[you.faction];

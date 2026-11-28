@@ -2,7 +2,7 @@ import { BATTLE_ROYALE, MAX_PLAYERS, STAR_SYSTEM } from '../config/battleRoyale.
 import { GAME_MODE_ORDER, gameModeText, knownGameMode } from '../config/gameModes.js';
 import { PLAYER_SHIPS } from '../config/playerShips.js';
 import { MATCH_ACTION, MATCH_PANEL, OUTRO_ACT } from '../modes/battleRoyale/BattleRoyalePresenter.js';
-import { clockText, conquestScoreText, dropMapText, introWords, isConquest, jumpChoice, matchOutcome, planetStateText, rankPlayers, reentryText, respawnBlockedKey, rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
+import { clockText, conquestScoreText, dropMapText, introWords, isConquest, jumpChoice, matchOutcome, meteorMapText, planetStateText, rankPlayers, reentryText, respawnBlockedKey, rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../modes/battleRoyale/collapse.js';
 import { EQUIPMENT, EQUIPMENT_ORDER, EQUIPMENT_TEXT_PARAMS, equipmentOffered } from '../modes/battleRoyale/equipment.js';
 import { LAN_STATUS, LOBBY_SCOPE, ROOM_STATE, ROOM_VISIBILITY } from '../net/lobby/LanMultiplayer.js';
@@ -364,9 +364,10 @@ function starMap(session, presenter, match, t) {
     // Conquest: how long is left, and the planets each side holds.
     if (isConquest(match)) lines.push(t('mp.conquest.map.score', { time: clockText(match.conquest.left), ...match.conquest.tally }));
     if (match.finalStand !== null) lines.push(t('mp.map.finalStand', { seconds: match.finalStand }));
-    // What is happening to the whole system: a pod (where, and what is in it - the map marks the planet), else a flare.
-    const { flare = null, drop = null } = match.events ?? {};
+    // What is happening to the whole system: a pod (where, and what is in it - the map marks the planet), a meteor shower (where), else a flare.
+    const { flare = null, drop = null, meteors = null } = match.events ?? {};
     if (drop) lines.push(`${t(`mp.planet.${drop.planet}`)} · ${dropMapText(t, drop)}`);
+    else if (meteors) lines.push(`${t(`mp.planet.${meteors.planet}`)} · ${meteorMapText(t, meteors)}`);
     else if (flare) lines.push(t(flare.in > 0 ? 'mp.flare.mapComing' : 'mp.flare.map', { seconds: flare.in > 0 ? flare.in : flare.left }));
     return {
         key: 'match:map',

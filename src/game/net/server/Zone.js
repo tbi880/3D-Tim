@@ -92,6 +92,10 @@ export class Zone {
             else this.share(WORLD_EVENT.ABILITY, ship?.id ?? 0, ability, phase);
         });
         on(GAME_EVENTS.MENDING, ({ ship, first }) => this.share(WORLD_EVENT.MEND, ship.id, first ? 1 : 0));
+        on(GAME_EVENTS.METEORS, ({ shower }) => this.share(WORLD_EVENT.METEORS, shower ? shower.describe() : null));
+        on(GAME_EVENTS.METEOR_IMPACT, ({ index, position, target, shield }) => {
+            this.share(WORLD_EVENT.METEOR, index, target?.id ?? 0, round(position.x), round(position.y), round(position.z), shield ? 1 : 0);
+        });
         on(GAME_EVENTS.PLAYER_COLLISION, ({ ship, speed }) => onPlayerCollision(this, ship, round(speed)));
     }
 
@@ -103,6 +107,8 @@ export class Zone {
             time: this.world.time,
             ships: this.world.ships.filter((ship) => ship.alive).map(describeShip),
             rocks: this.destroyedRocks,
+            // The meteor shower crossing the place, if one is: the rocks themselves are worked out from this on every device.
+            meteors: this.world.meteors?.describe() ?? null,
         };
     }
 

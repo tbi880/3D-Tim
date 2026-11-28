@@ -80,6 +80,13 @@ const HULL_SPARK = new THREE.Color('#ffb061');
 const WARP_COLOR = new THREE.Color('#a8d8ff');
 const ROCK_SPARKS = [new THREE.Color('#b08a5a'), new THREE.Color('#ffd9a0')];
 const ROCK_COLORS = ['#6e645b', '#5a524b', '#7d7268'];
+/**
+ * A rock of a meteor shower breaking up (GAME_EVENTS.METEOR_IMPACT): nothing of it is drawn
+ * further from the eye than `range` metres, and only its flash, a puff and a few sparks beyond
+ * `near` - a shower breaks several rocks a second on a station, and the pools are everybody's.
+ * `carry` is how much of the rock's own speed its dust keeps.
+ */
+const METEOR_BURST = Object.freeze({ range: 9000, near: 3500, carry: 0.05 });
 /** The paints of each fleet (hull, secondary panels), so wreckage matches the ship it came from. */
 const WRECKAGE_COLORS = Object.freeze({
     [FACTION.DAWN]: ['#a3acb8', '#a3acb8', '#5d6c7e'],
@@ -540,6 +547,25 @@ function Effects({ session, textures }) {
                 for (const flare of flares) flare.stop();
                 fire.clear();
                 debris.clear();
+            }),
+            // A rock of a meteor shower breaks up on a hull, a shield or another rock: a flash, a burst of
+            // dust that goes on a little the way the rock was going, grit, and - near by - a few fragments.
+            // (What the shield does with it is ProjectilesLayer's; the shell lighting up, ShipsLayer's.)
+            world.events.on(GAME_EVENTS.METEOR_IMPACT, ({ position, radius, velocity, target, shield }) => {
+                const distance = position.distanceTo(viewPose.position);
+                if (distance > METEOR_BURST.range) return;
+                const near = distance < METEOR_BURST.near;
+                const at = shownImpact(session, target, position, shield, scratchVector).clone();
+                const drift = scratchVelocity.copy(velocity).multiplyScalar(METEOR_BURST.carry).clone();
+                startFlash(at, radius * 5, 0.3, ROCK_SPARKS[1]);
+                fire.spawn(at, drift, { radius: radius * 0.8, growth: 2.1, life: 0.6, heat: 0.8 });
+                fire.spawn(at, drift, { radius: radius * 0.9, growth: 2.6, life: 1.8 + Math.random(), heat: 0.14 });
+                sparks.emit(at, { count: near ? Math.round(Math.min(50, 14 + radius)) : 8, speed: 40 + radius * 3.5, life: 1.1, size: Math.max(0.9, radius * 0.07), colors: ROCK_SPARKS });
+                if (!near) return;
+                debris.emit(at, {
+                    count: Math.round(Math.min(7, 3 + radius * 0.1)), size: radius * 0.18, speed: 20 + radius * 1.1, life: 3.5, shapes: ROCK_WRECKAGE, colors: ROCK_COLORS,
+                    spread: radius * 0.5, drift,
+                });
             }),
             world.events.on(GAME_EVENTS.OBSTACLE_DESTROYED, ({ position, radius }) => {
                 // Rock does not burn, but it goes with a bang: a hard flash, a brief hot core,

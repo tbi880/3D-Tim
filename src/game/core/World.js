@@ -10,6 +10,7 @@ import { updateAbility } from './systems/abilities.js';
 import { updateAI } from './systems/aiPilot.js';
 import { resolvePlayerCollisions } from './systems/collisions.js';
 import { regenerateShield } from './systems/damage.js';
+import { MeteorShower, updateMeteors } from './systems/meteors.js';
 import { generateAsteroids, updateObstacles } from './systems/obstacles.js';
 import { IDLE_CONTROLS, updatePlayerFlight } from './systems/playerFlight.js';
 import { updateProjectiles } from './systems/projectiles.js';
@@ -135,6 +136,12 @@ export class World {
          * (before that only its mark is there), how big it is drawn and how tall its light - or null.
          */
         this.supplyPod = null;
+        /**
+         * The meteor shower crossing this place (core/systems/meteors.js MeteorShower; multiplayer,
+         * begun and ended by the game mode), or null. Where the simulation runs its rocks break on
+         * what they meet (`update`); a device that only shows the place is told which broke.
+         */
+        this.meteors = null;
     }
 
     // ---- Lifecycle ----------------------------------------------------------------------
@@ -164,6 +171,30 @@ export class World {
         this.captureMarks.length = 0;
         Object.assign(this.flare, { shieldRegen: 1, sensorRange: Infinity, glare: 0 });
         this.supplyPod = null;
+        this.meteors = null;
+    }
+
+    /**
+     * A meteor shower comes to this place: its alarm went `age` seconds ago (0: this moment).
+     * @param {number} seed every rock comes from it
+     * @param {Vector3 | number[]} centre the middle of the stretch its stream crosses
+     * @param {number} [age] seconds since its alarm
+     * @param {number[]} [gone] the rocks that have broken up already (a shower taken over from another device)
+     * @returns {MeteorShower}
+     */
+    beginMeteors(seed, centre, age = 0, gone = []) {
+        const shower = new MeteorShower({ seed, centre });
+        shower.startTime = this.time - age;
+        for (const index of gone) shower.strike(index);
+        this.showMeteors(shower);
+        return shower;
+    }
+
+    /** Puts a shower in this place's sky as it is (one another device described), or - null - takes the one there away. */
+    showMeteors(shower) {
+        if (!shower && !this.meteors) return;
+        this.meteors = shower;
+        this.events.emit(GAME_EVENTS.METEORS, { shower });
     }
 
     /**
@@ -427,6 +458,7 @@ export class World {
         }
         updateProjectiles(this, step);
         updateObstacles(this, step);
+        updateMeteors(this, step);
         this.updateScriptedBeams(step);
         resolvePlayerCollisions(this);
         this.removeDeparted(step);

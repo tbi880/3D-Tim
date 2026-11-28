@@ -73,6 +73,13 @@ export const GAME_EVENTS = Object.freeze({
      * reaches). `ship` may no longer be alive.
      */
     ABILITY: 'ability',
+    /** { shower } - a meteor shower has come to this place (World `meteors`), or - `shower` null - is over */
+    METEORS: 'meteors',
+    /**
+     * { index, position, radius, velocity, target, shield } - a rock of the shower broke up: on
+     * the hull or the shield (`shield`) of `target`, or - `target` null - on one of the place's own rocks
+     */
+    METEOR_IMPACT: 'meteorImpact',
     /** { ship, first } - a ship's hull is mending by itself (a pilot's memory metal): sent as it starts (`first`), and again every little while it goes on */
     MENDING: 'mending',
     /**

@@ -91,6 +91,12 @@ export const BR_EVENT = Object.freeze({
     DROP_TAKEN: 'dropTaken',
     /** { planet, reason: DROP_END } - nobody took it */
     DROP_LOST: 'dropLost',
+    /** { planet, seconds } - a meteor shower will cross the sky by that planet's station in so many seconds */
+    METEOR_WARNING: 'meteorWarning',
+    /** { planet, seconds } - its first rocks are there; the last will be through in so many seconds */
+    METEOR_START: 'meteorStart',
+    /** { planet } - and it has passed */
+    METEOR_END: 'meteorEnd',
     // Conquest only (modes/conquest/ConquestMode.js):
     /** { planet, faction, former } - a side took a planet somewhere else in the system (those at the planet hear `captured`, the side that lost it `stationLost`) */
     PLANET_TAKEN: 'planetTaken',

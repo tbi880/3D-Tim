@@ -1,4 +1,4 @@
-import { DIFFICULTY, FACTION } from './gameConfig.js';
+import { DIFFICULTY, FACTION, METEORS } from './gameConfig.js';
 
 /**
  * Tuning for the battle royale (multiplayer): three sides fight their way outwards through
@@ -577,7 +577,7 @@ export const BATTLE_ROYALE = Object.freeze({
     /**
      * Things that happen to the whole system while a match is fought (modes/battleRoyale/events.js):
      * rare - `count` of them in a whole match, and that is one. The host draws which kind (a
-     * flare or a pod, by chance) and when, warns every device of it, and plays it - the same
+     * flare, a pod or a meteor shower, by chance) and when, warns every device of it, and plays it - the same
      * moment for everybody, whichever side they are on. Its warning sounds `at` seconds
      * ([least, most]) after the ships enter the system: somewhere in the middle of a match, never
      * while new pilots are still finding their feet - and a match that is over sooner has none.
@@ -623,6 +623,28 @@ export const BATTLE_ROYALE = Object.freeze({
             /** How big the pod is drawn (metres across), and the light that stands over it so it is found from across the place (metres tall). */
             size: 46,
             beam: 1400,
+        }),
+        /**
+         * A meteor shower: what is left of a moon the black hole pulled apart comes through one
+         * planet's sky - hundreds of rocks of every size, all the same way, each on a straight
+         * line (config/gameConfig.js METEORS: how many, how big, how fast, what one does to a
+         * ship; core/systems/meteors.js). The alarm names the planet `warning` seconds before the
+         * first rocks cross the station's approach - they are seen coming from the moment it
+         * sounds - and `seconds` later the last is through. Any ship in the way is hit, whoever
+         * flies it: a fighter on its shield and then its hull, a great hull on its shield only.
+         * It comes to a planet that is not falling in and will not start to until `safeFor`
+         * seconds after the last rock - one where a person is flying, if there is such a one -
+         * and its stream crosses the lane to the station's dock: `at` is the middle of that
+         * stretch in the station's own axes, give or take `scatter`.
+         */
+        meteors: Object.freeze({
+            warning: METEORS.warning,
+            seconds: Math.ceil(METEORS.seconds + METEORS.runOut / METEORS.speed[0]),
+            safeFor: 20,
+            at: Object.freeze([0, -120, -300]),
+            scatter: Object.freeze([700, 300, 1000]),
+            /** How far up the stream from that middle a HUD marks where the rocks come from (metres). */
+            radiant: 5000,
         }),
     }),
 

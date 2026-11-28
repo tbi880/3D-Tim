@@ -126,6 +126,18 @@ export const WORLD_EVENT = Object.freeze({
      * the microphone to - or `{ why }` when the host has them stop.
      */
     VOICE: 'voice',
+    /**
+     * A meteor shower has come to the place (GAME_EVENTS.METEORS; core/systems/meteors.js):
+     * `[kind, description]` - what `MeteorShower.describe` says of it, enough to build the same
+     * rocks - or `[kind, null]`: it is over.
+     */
+    METEORS: 'meteors',
+    /**
+     * A rock of the shower broke up (GAME_EVENTS.METEOR_IMPACT): `[kind, index, shipId, x, y, z, shield]` -
+     * which rock, the ship it broke on (0: on one of the place's own rocks), where, and whether
+     * that ship's shield took it (1) or its hull (0).
+     */
+    METEOR: 'meteor',
 });
 
 const REQUEST_NAME = /^[a-z][A-Za-z]{0,23}$/;

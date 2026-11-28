@@ -124,7 +124,7 @@ unchanged, the computer-flown pirates have all of it too, and a training match's
 the pilot's own side's numbers. Tests: `tests/game/pirates.test.js`.
 
 Once in a match something happens to the whole system (`modes/battleRoyale/events.js`,
-`BATTLE_ROYALE.events`): the host draws one event - a flare or a pod, by chance - for a moment
+`BATTLE_ROYALE.events`): the host draws one event - a flare, a pod or a meteor shower, by chance - for a moment
 of chance between the third and the ninth minute on the collapse clock (`count`, `at`; a
 match that is over sooner has none), and every device is told what is coming (the match
 state's `events`) and of each turn of it. A **solar flare**:
@@ -139,8 +139,26 @@ over the far end of the station's approach lane, and waits 75 seconds; the first
 150 m of it has the piece of equipment in it and 300 points (`BattleRoyaleMode.updateDrop`).
 It is marked on every HUD at that planet (the waypoint goes to it before the dock), drawn by
 `scene/SupplyPodLayer.jsx` from `world.supplyPod`, and shown on the star map. Computer-flown
-players go for it too (`bots.js`). A room whose settings say `events: 'none'` has neither (the
-tests' matches do, unless a test asks for them).
+players go for it too (`bots.js`).
+A **meteor shower** (`core/systems/meteors.js`, `METEORS` in `config/gameConfig.js`): 900 rocks
+of 4 to 44 m radius cross the sky by one planet's station - a planet where a person is flying,
+if there is one - all the same way, each on a straight line at 380 to 520 m/s, thickest down
+the middle of a stream 950 m in radius that crosses the lane to the station's dock. The alarm
+names the planet twenty seconds before the first rocks are there, and they are in the sky from
+that moment, seven kilometres up the stream: seen coming, and marked (the HUD's waypoint stands
+where they come from). 44 seconds later the last is through. A rock breaks on whatever it
+meets: a fighter - a pilot's or a computer's - takes it on its shield and then its hull (22
+points and 3.4 for every metre of the rock's radius, 160 at most; a pilot shot down by one is
+"broken by a meteor" in the feed, nobody's kill), a great hull - a ship of the line, a
+mothership, a station - on its shield only, which lights where the rock struck; the station
+breaks every rock that reaches it, so there is shelter behind it. Nothing of a rock is sent
+but that it broke: every device builds the same rocks from the shower's seed
+(`MeteorShower`; a welcome's `meteors`, `WORLD_EVENT.METEORS` and `METEOR`), the host alone
+works out what they hit (`updateMeteors` - what never moves is worked out once, ahead), and
+`scene/MeteorShowerLayer.jsx` draws them in two draw calls. Shots pass through them, and the
+computer-flown players do not yet get out of their way.
+A room whose settings say `events: 'none'` has none of the three (the tests' matches do, unless
+a test asks for them). Conquest has two events in a match, of the three (`CONQUEST.events`).
 
 The stargate everybody is fighting towards is a real thing at the last planet: a ring
 2.4 km across (`build_stargate` in `tools/game-models/build_models.py`, ship class

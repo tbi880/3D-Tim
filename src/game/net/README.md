@@ -119,7 +119,7 @@ nothing new travels; its ships are tagged, so a checkpoint finds the squad again
 | snapshot | state | server, 30 / s | every ship's pose, hull, shield, flags (boosting, cloaked, shield held down ...); beams; the receiver's own ship in full, with where its ability stands - or, while the receiver has no ship and watches another pilot fly, that pilot's ship in its place, for the HUD (`codec/snapshotPacket.js`) |
 | hello / action / req / chat / voice / ping | events | client | "send me the world", a pilot action, a request to the game mode, something said to the other players, "I am speaking aloud" (`protocol.js`) |
 | sound | the link's line for sound | a speaking player's device, to each listener's | the microphone, as the browser encodes it - never through the host (`transport/PeerLink.js`, `voice/VoiceRadio.js`) |
-| welcome / batch | events | server | the whole zone; then what happened each frame: spawns, hits, kills, abilities starting, ending and going off, the match state, lines for the message feed |
+| welcome / batch | events | server | the whole zone; then what happened each frame: spawns, hits, kills, abilities starting, ending and going off, the match state, lines for the message feed. A meteor shower crossing the zone travels as its seed, its middle and when its alarm went - every device builds the same rocks from that (`core/systems/meteors.js`) - and after that only which rock broke on what |
 
 Remote ships are drawn a moment (45 ms) behind the newest snapshot, blended between two
 (`match/SnapshotTimeline.js`). The player's own ship does not wait: it is flown at once with

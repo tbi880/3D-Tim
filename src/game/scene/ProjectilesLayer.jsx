@@ -18,6 +18,8 @@ const BOLT_HEAD = 1.5;
 const BOLT_BRIGHTNESS = 1.9;
 /** Shots breaking on shields further away than this are not worth drawing. */
 const IMPACT_RANGE = 3000;
+/** A rock breaking on a great hull's shield is seen from further off: it is far bigger. */
+const METEOR_IMPACT_RANGE = 7000;
 /**
  * How a shot breaks on a shield, by weapon type: the size of the burst (m), how many shards
  * fly and how fast (m/s). Beams land several times a second, so each landing is small.
@@ -27,6 +29,12 @@ const IMPACTS = Object.freeze({
     beam: { size: 4, shards: 4, speed: 60 },
     lance: { size: 16, shards: 8, speed: 140 },
 });
+/**
+ * A rock of a meteor shower breaking on a shield: as a shot does, but it is rock, and big - the
+ * burst is this many times the rock's radius across (between `least` and `most` metres), in the
+ * colour of hot stone, with more shards, flying faster.
+ */
+const METEOR_IMPACT = Object.freeze({ scale: 1.5, least: 12, most: 60, shards: 16, speed: 190, color: new THREE.Color('#ffb072') });
 const DEFAULT_SHOT_COLOR = '#ff6a5a';
 const DEFAULT_SHIELD_COLOR = new THREE.Color('#7fd8ff');
 
@@ -69,6 +77,8 @@ export default function ProjectilesLayer({ session }) {
     const ribbons = useMemo(() => new EnergyRibbons(MAX_BOLTS * 2 + MAX_SPLASHES + MAX_SHARDS), []);
     const impacts = useMemo(() => new ShieldImpacts(), []);
     const torpedoFx = useMemo(() => new TorpedoEffects(), []);
+    /** The ship a rock of a meteor shower last broke on, and the world's time then. */
+    const rockStruck = useMemo(() => ({ target: null, time: -1 }), []);
 
     useEffect(() => {
         const { world } = session;
@@ -78,9 +88,23 @@ export default function ProjectilesLayer({ session }) {
                 torpedoFx.reset();
                 impacts.clear();
             }),
+            // A rock of a meteor shower breaks on a shield: the burst is where it struck the shell, its
+            // shards run on across the shield the way the rock was going. (The rock's own dust is
+            // ExplosionsLayer's.) The hit that follows it in the same moment is this rock, not a shot.
+            world.events.on(GAME_EVENTS.METEOR_IMPACT, ({ position, radius, velocity, target, shield }) => {
+                rockStruck.target = target;
+                rockStruck.time = world.time;
+                if (!shield || !target?.position || position.distanceToSquared(viewPose.position) > METEOR_IMPACT_RANGE * METEOR_IMPACT_RANGE) return;
+                shownImpact(session, target, position, true, scratchPoint);
+                direction.copy(velocity).normalize();
+                const shieldColor = shieldShells.get(target)?.uniforms.tint.value ?? DEFAULT_SHIELD_COLOR;
+                const size = Math.min(METEOR_IMPACT.most, Math.max(METEOR_IMPACT.least, radius * METEOR_IMPACT.scale));
+                impacts.strike(target, scratchPoint, direction, METEOR_IMPACT.color, shieldColor, { size, shards: METEOR_IMPACT.shards, speed: METEOR_IMPACT.speed }, seenFromInside(session, target) ? INSIDE_FLARE_SCALE : 1);
+            }),
             // A shot stopped by a shield melts into it and breaks up (hull hits spark instead: ExplosionsLayer).
             world.events.on(GAME_EVENTS.HIT, (hit) => {
                 const { target, position, shield } = hit;
+                if (rockStruck.target === target && rockStruck.time === world.time) return;
                 if (!shield || !target?.position || position.distanceToSquared(viewPose.position) > IMPACT_RANGE * IMPACT_RANGE) return;
                 const shot = describeShot(world, hit);
                 const power = IMPACTS[shot.type];
@@ -93,7 +117,7 @@ export default function ProjectilesLayer({ session }) {
             }),
         ];
         return () => unsubscribe.forEach((off) => off());
-    }, [session, torpedoFx, impacts]);
+    }, [session, torpedoFx, impacts, rockStruck]);
     useEffect(() => () => {
         torpedoFx.dispose();
         ribbons.dispose();
