@@ -6,7 +6,7 @@
 export const GAME_MODE = Object.freeze({
     /** The evacuation: the sun is falling into a black hole, and the last side through the gate has won (it is a battle royale). */
     EVACUATION: 'battleRoyale',
-    /** Conquest: the sun holds; after a quarter of an hour the side that holds the most planets has won. */
+    /** Conquest: the sun holds; a station that is held mines ore for its side, and after a quarter of an hour the side that has mined the most has won. */
     CONQUEST: 'conquest',
 });
 

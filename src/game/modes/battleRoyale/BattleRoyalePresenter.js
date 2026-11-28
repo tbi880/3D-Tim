@@ -1,6 +1,5 @@
 import { Quaternion, Vector3 } from 'three';
 import { BATTLE_ROYALE, NPC_FACTIONS, STAR_SYSTEM } from '../../config/battleRoyale.js';
-import { CONQUEST } from '../../config/conquest.js';
 import { FACTION, WORLD } from '../../config/gameConfig.js';
 import { SECTORS } from '../../config/sectors.js';
 import { SHIP_CLASSES } from '../../config/shipClasses.js';
@@ -12,6 +11,8 @@ import { MATCH_MODES, clockText, sanitizeBattleRoyaleState, watchedPilot } from 
 import { BR_EVENT, BR_REQUEST } from './battleRoyaleProtocol.js';
 import { PLANET_STATUS } from './collapse.js';
 import { isEquipment } from './equipment.js';
+import { ConquestEndingStage } from '../conquest/ConquestEndingStage.js';
+import { ConquestIntroStage } from '../conquest/ConquestIntroStage.js';
 import { GateCeremony } from './gateCeremony.js';
 import { IntroStage } from './introStage.js';
 import { FALL_PHASE, FallClock, blastHulls, dragOf, holeDirection } from './planetFall.js';
@@ -184,7 +185,9 @@ export class BattleRoyalePresenter {
             this.session.playMusic(showing ? 'calm' : 'battle');
             if (showing) {
                 this.session.playCue(CUE.INTRO);
-                this.intro = new IntroStage({ client: this.client, session: this.session, timing: this.conquest ? CONQUEST.intro : BATTLE_ROYALE.intro });
+                this.intro = this.conquest
+                    ? new ConquestIntroStage({ client: this.client, session: this.session })
+                    : new IntroStage({ client: this.client, session: this.session, timing: BATTLE_ROYALE.intro });
             } else {
                 this.endIntro();
             }
@@ -222,13 +225,13 @@ export class BattleRoyalePresenter {
         this.setPanel(null);
         this.refitOpen = false;
         this.decided = true;
-        // Conquest ends on the clock, where everybody is: nobody leaves and nothing falls in, so there is no
-        // show to cut to - the fanfare, and the result at once.
-        if (this.conquest) {
+        // Conquest ends on the clock, where everybody is. Level: there is no show to cut to - the fanfare, and
+        // the result at once. With a winner the reckoning comes first (modes/conquest/ConquestEndingStage.js).
+        if (this.conquest && !state.winner) {
             this.stopReplay();
             session.setWaypoint(null);
             session.ui.set({ refit: null });
-            session.playCue(won ? CUE.VICTORY : CUE.DEFEAT);
+            session.playCue(CUE.DEFEAT);
             return false;
         }
         session.world.spectating = null;
@@ -237,13 +240,21 @@ export class BattleRoyalePresenter {
         Object.assign(session.world.flare, { shieldRegen: 1, sensorRange: Infinity, glare: 0 });
         session.world.supplyPod = null;
         session.setWaypoint(null);
-        session.ui.set({ refit: null, matchOutro: { winner: state.winner, won, act: OUTRO_ACT.GATE } });
         session.showOnHud({ matchReplay: null });
         this.warp = null;
-        this.outro = {
-            act: OUTRO_ACT.GATE, elapsed: 0, seconds: BATTLE_ROYALE.outro.seconds, won, state, showResults,
-            stage: this.stageEnding(state, won),
-        };
+        if (this.conquest) {
+            this.stopReplay();
+            const show = new ConquestEndingStage({ client: this.client, session, state, won });
+            const act = show.play(0);
+            this.outro = { act, elapsed: 0, seconds: show.seconds, won, state, showResults, show };
+            session.ui.set({ refit: null, matchOutro: show.words(act) });
+        } else {
+            session.ui.set({ refit: null, matchOutro: { winner: state.winner, won, act: OUTRO_ACT.GATE } });
+            this.outro = {
+                act: OUTRO_ACT.GATE, elapsed: 0, seconds: BATTLE_ROYALE.outro.seconds, won, state, showResults,
+                stage: this.stageEnding(state, won),
+            };
+        }
         session.playCue(won ? CUE.VICTORY : CUE.DEFEAT);
         if (won) session.playMusic('finale');
         return true;
@@ -398,6 +409,19 @@ export class BattleRoyalePresenter {
         // A frame that took long (the stage being set) must not swallow a piece of the show.
         outro.elapsed += Math.min(dt, WORLD.maxStep);
         const elapsed = Math.min(outro.elapsed, outro.seconds);
+        if (outro.show) {
+            // Conquest's: one stage, and the words change with its acts.
+            const act = outro.show.play(elapsed);
+            if (act !== outro.act) {
+                outro.act = act;
+                session.ui.set({ matchOutro: outro.show.words(act) });
+            }
+            if (outro.elapsed < outro.seconds) return;
+            this.outro = null;
+            session.ui.set({ matchOutro: null });
+            outro.showResults();
+            return;
+        }
         if (outro.act === OUTRO_ACT.GATE) {
             this.playEnding(outro.stage, elapsed);
             if (outro.elapsed < outro.seconds) return;

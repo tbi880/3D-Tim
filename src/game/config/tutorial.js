@@ -218,7 +218,7 @@ export const TRAINING_CARDS = Object.freeze({
     mpDefend: { kind: 'info', topic: CARD_TOPIC.STRATEGY },
     /** The last stand has begun: how the match is won from here. */
     mpFinal: { kind: 'info', topic: CARD_TOPIC.STRATEGY },
-    /** Conquest (modes/conquest/): what the clock and the count at the top of the screen say, and how a match that ends level is settled. */
+    /** Conquest (modes/conquest/): what the clock and the ore at the top of the screen say - what a held station yields, and that the most ore wins. */
     cqScore: {
         kind: 'info', topic: CARD_TOPIC.STRATEGY,
         target: { [DESKTOP]: '.eod-conquest-score', [TOUCH]: '.eod-conquest-score' },

@@ -893,8 +893,8 @@ test('a conquest training match shows what the protection of the side behind is 
     // What the trainee takes now pays double.
     assert.equal(mine.mode.captureShare(DAWN), protection.reward);
 
-    // The trainee's side holds more: the other side is protected, and the card says what that means for the trainee.
-    const theirs = toProtection(DAWN, (game) => { game.place.owner = DAWN; });
+    // The trainee's side has mined more: the other side is protected, and the card says what that means for the trainee.
+    const theirs = toProtection(DAWN, (game) => { game.place.owner = DAWN; game.mode.held[DAWN] = 5 * CONQUEST.ore.seconds; });
     assert.equal(theirs.untilCard(COACH.urgentGap + 5, theirs.emptyPlace), 'cqProtection');
     assert.equal(theirs.mode.protection.faction, UMBRA);
     assert.equal(theirs.ui.tutorial.variant, 'other');

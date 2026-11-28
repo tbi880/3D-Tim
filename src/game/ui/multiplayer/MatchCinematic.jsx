@@ -130,14 +130,17 @@ function MatchOutro({ outro }) {
     const t = useT();
     const kind = !outro.winner ? 'none' : outro.won ? 'won' : 'lost';
     const faction = outro.winner ? t(`mp.faction.${outro.winner}`) : '';
-    // The second act has its own words: what the black hole does to what is left.
+    // The second act has its own words: what the black hole does to what is left. (An ending
+    // of another mode's brings its own words, seconds and look: conquest's.)
     const fall = outro.act === OUTRO_ACT.FALL;
-    const words = fall ? `mp.outro.fall.${kind}` : `mp.outro.${kind}`;
-    const seconds = fall ? BATTLE_ROYALE.outro.fall.seconds : BATTLE_ROYALE.outro.seconds;
+    const words = outro.words ?? (fall ? `mp.outro.fall.${kind}` : `mp.outro.${kind}`);
+    const seconds = outro.seconds ?? (fall ? BATTLE_ROYALE.outro.fall.seconds : BATTLE_ROYALE.outro.seconds);
+    const look = outro.look ?? (fall ? 'fall' : 'gate');
+    const first = look === 'gate' || look === 'spoils';
     return (
         // Keyed by the act, so the words of each come in afresh.
-        <div key={outro.act} className={`eod-cinematic eod-outro eod-outro--${kind} eod-outro--${fall ? 'fall' : 'gate'}`} style={{ '--eod-outro-seconds': `${seconds}s` }}>
-            <h2 className={`eod-cinematic-title ${outro.winner && !fall ? `eod-side--${outro.winner}` : ''}`}>{t(`${words}.title`)}</h2>
+        <div key={outro.act} className={`eod-cinematic eod-outro eod-outro--${kind} eod-outro--${look}`} style={{ '--eod-outro-seconds': `${seconds}s` }}>
+            <h2 className={`eod-cinematic-title ${outro.winner && first ? `eod-side--${outro.winner}` : ''}`}>{t(`${words}.title`)}</h2>
             <p className="eod-outro-text">{t(`${words}.text`, { faction })}</p>
         </div>
     );

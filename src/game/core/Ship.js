@@ -180,6 +180,8 @@ export class Ship {
         this.despawnTimer = null;
         /** Seconds this hull takes to break up once destroyed, where a staged ending needs other than its size gives (scene/effects/breakup.js); null otherwise. Only drawn. */
         this.breakupSeconds = null;
+        /** True for a ship with nothing left to burn: its engines are dark (a staged ending's dead fleets). Only drawn. */
+        this.powerless = false;
         /** True while the pull of a black hole bearing down on the place (World `tide`) does not show on this hull: a pilot's gravity shield is on. Only drawn. */
         this.tideProof = false;
         /**

@@ -7,10 +7,9 @@ import { destroyShip } from '../../src/game/core/systems/damage.js';
 import { BR_EVENT, BR_REQUEST } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
 import { EVENT_TONE, clockText, conquestStandings, eventAlerts, isConquest, protectionText, sanitizeBattleRoyaleState } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../src/game/modes/battleRoyale/collapse.js';
-import { INTRO_ACT, introMoment } from '../../src/game/modes/battleRoyale/introShow.js';
 import { planSide } from '../../src/game/modes/battleRoyale/strategy.js';
 import { ConquestClock } from '../../src/game/modes/conquest/ConquestClock.js';
-import { CONQUEST_MODE, ConquestMode, conquestWinner } from '../../src/game/modes/conquest/ConquestMode.js';
+import { CONQUEST_MODE, ConquestMode, conquestWinner, oreMined } from '../../src/game/modes/conquest/ConquestMode.js';
 import { PROTECTED_SIDES, ProtectionDirector, sideBehind } from '../../src/game/modes/conquest/protection.js';
 import { DEFAULT_GAME_MODE, GAME_MODES, GAME_MODE_ORDER, gameModeOf, knownGameMode } from '../../src/game/modes/index.js';
 import { MATCH_PHASE } from '../../src/game/net/match/matchState.js';
@@ -19,8 +18,8 @@ import { MatchServer } from '../../src/game/net/server/MatchServer.js';
 import { createTestMatch, createTestServer, plainHolds } from './support/matchHarness.js';
 
 /**
- * Conquest: the evacuation's rules with no collapse, settled on a clock by who holds the most
- * planets (modes/conquest/). Played on a bare server, as the evacuation's own tests are.
+ * Conquest: the evacuation's rules with no collapse, settled on a clock by the ore each side's
+ * stations have mined (modes/conquest/). Played on a bare server, as the evacuation's own tests are.
  */
 
 const { DAWN, UMBRA, PIRATE } = FACTION;
@@ -73,7 +72,9 @@ function arrange(seats, settings = {}) {
         mode.launch(contestant, mode.places.get(planet), { warpIn: false }).throttle = 0;
     };
     game.shootDown = (name) => destroyShip(server.pilots.get(name).zone.world, game.ship(name), null);
-    /** Jumps the match's clock to `left` seconds before its end. */
+    /** Lets the stations that are held mine for a while: long enough for each to have yielded ore. */
+    game.mine = (seconds = CONQUEST.ore.seconds + 2) => game.run(seconds);
+    /** Jumps the match's clock to `left` seconds before its end (nothing is mined in the time leapt over). */
     game.skipToLeft = (left) => { server.time = mode.startedAt + mode.clock.endsAt - left; game.run(0.1); };
     return game;
 }
@@ -106,13 +107,38 @@ test('the clock counts fifteen minutes down, and no planet ever falls in', () =>
     assert.ok(game.ship('ann').alive && game.ship('bo').alive, 'nothing drains a ship anywhere');
 });
 
-test('when time is up the side that holds the most planets has won', () => {
+test('a station that is held yields a unit of ore every ten seconds: two stations, twice that', () => {
+    assert.deepEqual(CONQUEST.ore, { seconds: 10, amount: 1 });
+    assert.deepEqual([0, 9.9, 10, 19.99, 20, 605].map(oreMined), [0, 0, 1, 1, 2, 60]);
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    const ore = () => game.state('bo').conquest.ore;
+    game.run(30);
+    assert.deepEqual(ore(), { [DAWN]: 0, [UMBRA]: 0, [PIRATE]: 0 }, 'nothing is mined by a side that holds nothing');
+    game.take('ann');
+    const first = ore()[DAWN];
+    game.run(30);
+    assert.equal(ore()[DAWN] - first, 3, 'one station: 1 every 10 seconds');
+    game.moveTo('ann', THIRD);
+    game.take('ann');
+    const second = ore()[DAWN];
+    game.run(30);
+    assert.equal(ore()[DAWN] - second, 6, 'two stations: 2 every 10 seconds');
+    assert.equal(ore()[UMBRA], 0);
+    // What a device makes of it: the ore, the stations and so what is being mined now.
+    const dawn = conquestStandings(sanitizeBattleRoyaleState(game.state('bo'))).find((side) => side.faction === DAWN);
+    assert.deepEqual([dawn.ore, dawn.planets, dawn.rate, dawn.leading], [ore()[DAWN], 2, 2, true]);
+});
+
+test('when time is up the side that has mined the most ore has won', () => {
     const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
     game.take('ann');
     game.moveTo('ann', THIRD);
     game.take('ann');
     game.take('bo');
     assert.deepEqual(game.state('bo').conquest.tally, { [DAWN]: 2, [UMBRA]: 1, [PIRATE]: 0 });
+    game.run(60);
+    const { ore } = game.state('bo').conquest;
+    assert.ok(ore[UMBRA] >= 6 && ore[DAWN] >= 2 * ore[UMBRA], `the Federation mines with two stations: ${JSON.stringify(ore)}`);
     game.skipToLeft(1);
     assert.equal(game.mode.result, null, 'not before the clock is out');
     game.run(1.2);
@@ -124,30 +150,49 @@ test('when time is up the side that holds the most planets has won', () => {
     assert.equal(state.record.length, 2, 'the match goes on record as any other does');
 });
 
-test('a planet can be taken back, and the count follows', () => {
+test('a planet can be taken back: it mines for whoever holds it, and what was mined before stays', () => {
     const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, INNERMOST] });
     game.take('ann');
     assert.equal(game.state('ann').conquest.tally[DAWN], 1);
     game.take('bo');
     assert.deepEqual(game.state('ann').conquest.tally, { [DAWN]: 0, [UMBRA]: 1, [PIRATE]: 0 });
+    const kept = game.state('ann').conquest.ore[DAWN];
+    assert.ok(kept >= 1, 'the Federation held it while the Umbra were taking it');
+    game.run(60);
+    const { ore } = game.state('ann').conquest;
+    assert.equal(ore[DAWN], kept, 'a side that has lost its station mines nothing more, and keeps what it has');
+    assert.ok(ore[UMBRA] >= 5 && ore[UMBRA] > ore[DAWN]);
     game.skipToLeft(0);
     game.run(0.2);
     assert.equal(game.mode.result.winner, UMBRA);
 });
 
-test('sides that hold as many planets are told apart by how long they have held them; nobody wins if that is the same too', () => {
-    assert.equal(conquestWinner({ [DAWN]: 2, [UMBRA]: 2, [PIRATE]: 1 }, { [DAWN]: 300, [UMBRA]: 420, [PIRATE]: 800 }), UMBRA);
+test('holding a station at the end is not enough: a side that held more for longer has mined more', () => {
+    const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, INNERMOST] });
+    game.take('ann');
+    game.run(120);
+    // In the last seconds the Umbra take it: theirs when the clock runs out, but the ore is the Federation's.
+    game.skipToLeft(20);
+    game.take('bo');
+    assert.deepEqual(game.state('ann').conquest.tally, { [DAWN]: 0, [UMBRA]: 1, [PIRATE]: 0 });
+    game.skipToLeft(0);
+    game.run(0.2);
+    assert.equal(game.mode.result.winner, DAWN);
+});
+
+test('sides that have mined as much are told apart by the stations they hold at the end; nobody wins if that is the same too', () => {
+    assert.equal(conquestWinner({ [DAWN]: 30, [UMBRA]: 42, [PIRATE]: 12 }, { [DAWN]: 3, [UMBRA]: 2, [PIRATE]: 1 }), UMBRA, 'ore first, whoever holds more now');
     assert.equal(conquestWinner({ [DAWN]: 0, [UMBRA]: 0, [PIRATE]: 0 }, { [DAWN]: 0, [UMBRA]: 0, [PIRATE]: 0 }), null);
-    assert.equal(conquestWinner({ [DAWN]: 3, [UMBRA]: 2, [PIRATE]: 1 }, { [DAWN]: 1, [UMBRA]: 900, [PIRATE]: 900 }), DAWN, 'planets first');
-    assert.equal(conquestWinner({ [DAWN]: 1, [UMBRA]: 1, [PIRATE]: 1 }, { [DAWN]: 50.2, [UMBRA]: 50.9, [PIRATE]: 50.5 }), null, 'held to the second');
+    assert.equal(conquestWinner({ [DAWN]: 40, [UMBRA]: 40, [PIRATE]: 12 }, { [DAWN]: 1, [UMBRA]: 2, [PIRATE]: 3 }), UMBRA, 'level: the stations held');
+    assert.equal(conquestWinner({ [DAWN]: 40, [UMBRA]: 40, [PIRATE]: 40 }, { [DAWN]: 2, [UMBRA]: 2, [PIRATE]: 1 }), null, 'level in that too');
 
     const game = arrange({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
     game.take('ann');
     game.run(20);
     game.take('bo');
-    const { held, tally } = game.state('ann').conquest;
+    const { ore, tally } = game.state('ann').conquest;
     assert.equal(tally[DAWN], tally[UMBRA]);
-    assert.ok(held[DAWN] > held[UMBRA] + 15, 'the Federation has held its planet for longer');
+    assert.ok(ore[DAWN] >= ore[UMBRA] + 2, 'the Federation has held its station for longer, and mined more');
     game.skipToLeft(0);
     game.run(0.2);
     assert.equal(game.mode.result.winner, DAWN);
@@ -249,7 +294,7 @@ test('a conquest match is handed on to another device with its clock and its cou
     assert.equal(after.seconds, before.seconds);
     assert.ok(Math.abs(after.left - before.left) <= 1);
     assert.deepEqual(after.tally, before.tally);
-    assert.ok(Math.abs(after.held[DAWN] - before.held[DAWN]) <= 1);
+    assert.ok(before.ore[DAWN] >= 3 && after.ore[DAWN] - before.ore[DAWN] >= 0 && after.ore[DAWN] - before.ore[DAWN] <= 1, 'what was mined is not lost');
 });
 
 test('the computer-flown sides spread over the whole system instead of making for the gate', () => {
@@ -278,29 +323,19 @@ test('the computer-flown sides spread over the whole system instead of making fo
     assert.notEqual(planSide(alone, CONQUEST.strategy).orders.get('a').task, 'hide');
 });
 
-test('a match of bots is fought to the clock, and somebody holds planets at the end', () => {
+test('a match of bots is fought to the clock, and somebody has mined ore by the end', () => {
     const game = createTestServer(['ann'], { start: { mode: CONQUEST_MODE, settings: { bots: 'fill', pace: 'quick' } } });
     const { mode } = game;
     game.run(mode.clock.endsAt + 1, 1 / 20);
     assert.ok(mode.result, 'the match is over when the clock is');
-    const { tally } = mode.describeState(game.server.pilots.get('ann')).conquest;
+    const { tally, ore } = mode.describeState(game.server.pilots.get('ann')).conquest;
     assert.ok(Object.values(tally).reduce((sum, planets) => sum + planets, 0) > 0, `somebody took a planet: ${JSON.stringify(tally)}`);
+    assert.ok(Object.values(ore).reduce((sum, mined) => sum + mined, 0) > 0, `and it mined for them: ${JSON.stringify(ore)}`);
+    assert.equal(mode.result.winner, conquestWinner(ore, tally));
     assert.deepEqual([...mode.outSides], []);
 });
 
-test('the story before a conquest match is the flight across the system, alone', () => {
-    const { intro } = CONQUEST;
-    assert.deepEqual(intro.acts, [INTRO_ACT.ROAD]);
-    assert.equal(introMoment(0, intro).act, INTRO_ACT.ROAD);
-    assert.equal(introMoment(intro.seconds, intro).act, INTRO_ACT.ROAD);
-    assert.equal(introMoment(1, intro).line, 0);
-    assert.equal(introMoment(intro.lines[1] + 0.1, intro).line, 1, 'then what to do about it');
-    assert.equal(intro.goalFrom, 1);
-    assert.equal(introMoment(0, intro).sides, true);
-    assert.equal(introMoment(0, BATTLE_ROYALE.intro).act, INTRO_ACT.FALL, 'the evacuation still tells all four');
-});
-
-test('every device of a conquest match shows the clock and the count, and the result as soon as time is up', () => {
+test('every device of a conquest match shows the clock and the count, and - nobody ahead - the result as soon as time is up', () => {
     const match = createTestMatch(['host', 'ann'], { start: { mode: CONQUEST_MODE, settings: { pace: 'quick' } } });
     match.run(1);
     const [ann] = match.clients;
@@ -316,7 +351,7 @@ test('every device of a conquest match shows the clock and the count, and the re
     match.advanceClock(mode.clock.endsAt);
     match.run(1);
     assert.equal(ann.ui.match.phase, MATCH_PHASE.OVER);
-    assert.equal(ann.ui.phase, 'matchover', 'no ending is played first');
+    assert.equal(ann.ui.phase, 'matchover', 'a draw has no ending to play first (conquestStory.test.js has the one a winner gets)');
     assert.equal(ann.ui.matchOutro ?? null, null);
 });
 
@@ -342,7 +377,7 @@ function arrangeProtected(seats, settings = {}) {
     return game;
 }
 
-test('the side that is behind is the one of the Federation and the Umbra that holds fewer planets; level, nobody', () => {
+test('the side that is behind is the one of the Federation and the Umbra that has mined less ore; level, nobody', () => {
     assert.deepEqual(PROTECTED_SIDES, [DAWN, UMBRA]);
     assert.equal(sideBehind({ dawn: 2, umbra: 1, pirate: 0 }), UMBRA);
     assert.equal(sideBehind({ dawn: 0, umbra: 3, pirate: 1 }), DAWN);
@@ -350,6 +385,17 @@ test('the side that is behind is the one of the Federation and the Umbra that ho
     assert.equal(sideBehind({ dawn: 0, umbra: 0, pirate: 4 }), null, 'what the pirates hold is not looked at');
     assert.equal(sideBehind({ dawn: 3, umbra: 2, pirate: 0 }), UMBRA, 'nor that they hold least of all');
     assert.equal(sideBehind({ dawn: 0, umbra: 2 }, [DAWN]), null, 'nobody to be behind');
+
+    // In a match it is the ore that is weighed, not the stations held at that moment.
+    const game = arrangeProtected({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
+    game.take('ann');
+    game.run(60);
+    game.take('bo');
+    game.moveTo('bo', THIRD);
+    game.take('bo');
+    const { tally, ore } = game.state('ann').conquest;
+    assert.ok(tally[UMBRA] > tally[DAWN] && ore[UMBRA] < ore[DAWN]);
+    assert.equal(game.mode.sideToProtect(), UMBRA);
 });
 
 test('protection comes twice a match, at a moment of chance between minutes 5 and 7 and between 12 and 14', () => {
@@ -383,7 +429,8 @@ test('while a side is protected, taking a station pays its pilots double - and n
     assert.deepEqual(game.told('ann', BR_EVENT.REWARD), [{ points: capture.points, summons: capture.summons, share: 1 }]);
     assert.equal(game.state('bo').conquest.protection, null);
 
-    // The moment comes: the Umbra hold fewer planets, and everybody is told they are protected.
+    // The moment comes: the Umbra have mined less, and everybody is told they are protected.
+    game.mine();
     const score = game.who('bo').score;
     const picks = game.who('bo').inventory.picks;
     game.toProtection();
@@ -400,9 +447,12 @@ test('while a side is protected, taking a station pays its pilots double - and n
     const bo = game.who('bo');
     assert.deepEqual([bo.points, bo.summons, bo.inventory.picks - picks, bo.score - score], [capture.points * 2, capture.summons * 2, capture.picks * 2, capture.score * 2]);
     assert.deepEqual(game.told('bo', BR_EVENT.REWARD), [{ points: capture.points * 2, summons: capture.summons * 2, share: 2 }]);
-    // (The count that settles the match is not doubled: a planet is one planet.)
+    // (What settles the match is not doubled: a station is one station, and yields what any does.)
     assert.equal(game.state('bo').conquest.tally[UMBRA], 1);
-    // It stays the Umbra's although the count is level now - and it is nobody else's: not the pirates', not the Federation's.
+    const mined = game.state('bo').conquest.ore[UMBRA];
+    game.run(20);
+    assert.equal(game.state('bo').conquest.ore[UMBRA] - mined, 2);
+    // It stays the Umbra's however the count turns meanwhile - and it is nobody else's: not the pirates', not the Federation's.
     assert.equal(mode.protection.faction, UMBRA);
     game.take('cy');
     assert.deepEqual(game.told('cy', BR_EVENT.REWARD), [{ points: capture.piratePoints, summons: 0, share: 1 }]);
@@ -410,7 +460,7 @@ test('while a side is protected, taking a station pays its pilots double - and n
     assert.deepEqual(game.told('di', BR_EVENT.REWARD), [{ points: capture.points, summons: capture.summons, share: 1 }]);
 
     // A minute after it started it is over, and everybody is told so.
-    game.run(PROTECTION.seconds);
+    game.run(PROTECTION.seconds - 20);
     assert.equal(mode.protection.faction, null);
     assert.equal(game.state('ann').conquest.protection, null);
     for (const name of ['ann', 'bo', 'cy', 'di']) assert.deepEqual(game.told(name, BR_EVENT.PROTECTION_END), [{ faction: UMBRA }], name);
@@ -424,13 +474,15 @@ test('level, nobody is protected that time; the second time looks again', () => 
     const { mode } = game;
     // The pirates alone hold a planet: the other two are level, and that the pirates lead them both changes nothing.
     game.take('cy');
+    game.mine();
     game.toProtection();
     assert.equal(mode.protection.faction, null);
     assert.equal(mode.protection.pending.length, 1, 'that time is gone');
     assert.deepEqual(game.told('ann', BR_EVENT.PROTECTION_START), []);
     assert.equal(game.state('ann').conquest.protection, null);
-    // By the second time the Umbra hold one: now the Federation is behind.
+    // By the second time the Umbra hold one, and it has mined for them: now the Federation is behind.
     game.take('bo');
+    game.mine();
     game.toProtection();
     assert.equal(mode.protection.faction, DAWN);
     assert.deepEqual(game.told('cy', BR_EVENT.PROTECTION_START), [{ faction: DAWN, seconds: PROTECTION.seconds }]);
@@ -460,6 +512,7 @@ test('a side with nobody flying for it is not weighed, and a clock that leaps ov
 test('a protection that is on is handed on to another device, as it stands', () => {
     const game = arrangeProtected({ ann: [DAWN, INNERMOST], bo: [UMBRA, SECOND] });
     game.take('ann');
+    game.mine();
     game.toProtection();
     game.run(20);
     const checkpoint = JSON.parse(JSON.stringify(game.server.capture()));
@@ -494,11 +547,12 @@ test('every device shows who is protected and for how long, and reads nothing in
     const { mode } = match.server;
     const [ann] = match.clients;
     assert.equal(ann.ui.match.conquest.protection, null);
-    // The host's side holds a planet, the other does not.
+    // The host's side holds a planet and has mined with it, the other has not.
     const hostSide = mode.contestants.get('host').faction;
     const annSide = mode.contestants.get('ann').faction;
     assert.notEqual(hostSide, annSide);
     mode.places.get(INNERMOST).owner = hostSide;
+    mode.held[hostSide] = 5 * CONQUEST.ore.seconds;
     const at = mode.protection.pending[0];
     match.server.time = mode.startedAt + at - 0.05;
     match.advanceClock(at - 0.05);

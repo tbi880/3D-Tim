@@ -152,7 +152,7 @@ const lessonOf = (id) => LESSONS.find((lesson) => lesson.id === id);
  * The lessons of a training match in conquest (modes/conquest/), the most pressing first. How
  * a station is taken, what it pays and how a ship is kept alive are the evacuation's lessons,
  * as they are; what the match is about is not - no planet falls in, nobody is ever out, and
- * the clock decides - so the brief, the comeback and the jump are worded for it, the cards
+ * the ore mined when the clock runs out decides - so the brief, the comeback and the jump are worded for it, the cards
  * about the collapse and the last stand are not here, and three of its own are: what the count
  * at the top of the screen says, what to do in the last minutes, and what it means that a side
  * is protected for being behind.
@@ -162,7 +162,7 @@ const CONQUEST_LESSONS = Object.freeze([
         ...BRIEF,
         card: (view) => ({
             variant: CONQUEST_BRIEF[view.side],
-            params: { ...briefParams(view), minutes: Math.round(view.state.conquest.seconds / 60) },
+            params: { ...briefParams(view), minutes: Math.round(view.state.conquest.seconds / 60), every: CONQUEST.ore.seconds, amount: CONQUEST.ore.amount },
         }),
     },
     {
@@ -175,7 +175,7 @@ const CONQUEST_LESSONS = Object.freeze([
         },
     },
     {
-        // The last minutes: hold what is held, or take one more - by how the count stands.
+        // The last minutes: keep the ore coming, or take a station to make up ground - by how the count stands.
         id: 'cqClosing',
         gap: TUNING.urgentGap,
         when: (view) => view.flying && view.state.conquest.left <= CONQUEST.closing,
@@ -183,7 +183,10 @@ const CONQUEST_LESSONS = Object.freeze([
             variant: view.leading ? AHEAD : BEHIND,
             // Ahead, the seconds are what another side's ship needs at the pilot's station (the fleets' sides: a
             // pirate's needs less); behind, what the pilot's own ship needs at somebody else's.
-            params: { minutes: Math.max(1, Math.round(view.state.conquest.left / 60)), seconds: view.leading ? station.heldSeconds : dockTimesOf(view.side).heldSeconds },
+            params: {
+                minutes: Math.max(1, Math.round(view.state.conquest.left / 60)), seconds: view.leading ? station.heldSeconds : dockTimesOf(view.side).heldSeconds,
+                every: CONQUEST.ore.seconds, amount: CONQUEST.ore.amount,
+            },
         }),
     },
     lessonOf('mpDanger'),
@@ -205,11 +208,13 @@ const CONQUEST_LESSONS = Object.freeze([
     lessonOf('mpSummon'),
     lessonOf('mpDefend'),
     {
-        // Somebody holds a planet: what the count at the top of the screen says, and how a match that ends level is settled.
+        // Somebody holds a station, so ore is being mined: what the count at the top of the screen says.
         id: 'cqScore',
         gap: TUNING.gap,
         when: (view) => view.flying && view.settled && !view.docked && view.held > 0,
-        card: (view) => ({ params: { minutes: Math.max(1, Math.round(view.state.conquest.left / 60)), seconds: dockTimesOf(view.side).heldSeconds } }),
+        card: (view) => ({
+            params: { minutes: Math.max(1, Math.round(view.state.conquest.left / 60)), seconds: dockTimesOf(view.side).heldSeconds, every: CONQUEST.ore.seconds, amount: CONQUEST.ore.amount },
+        }),
     },
     lessonOf('mpContest'),
     {

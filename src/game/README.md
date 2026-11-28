@@ -34,13 +34,18 @@ planets by docking at their stations - described in `net/README.md` (the machine
 `modes/battleRoyale/` (the rules, starting at `BattleRoyaleMode.js`; tuning in
 `config/battleRoyale.js`). **Conquest** (`modes/conquest/`, tuning in `config/conquest.js`):
 the same system, sides and stations, but the sun holds - no planet falls in, nobody is ever
-out, and after fifteen minutes the side that holds the most planets has won (level: the side
-that has held its planets longer in all; still level: a draw). `ConquestMode` is the
+out. A station that is held mines ore for its side (`CONQUEST.ore`: 1 unit every 10 seconds
+for every station), and after fifteen minutes the side that has mined the most has won (level:
+the side that holds more stations at that moment; still level: a draw). `ConquestMode` is the
 evacuation's rules on a clock that never swallows anything (`ConquestClock`), with its own
 comeback (a short wait, and a jump back in at the planet the side started at when it holds no
-station), strategy weights, events and a one-act story; every device presents it with the
-evacuation's presenter told which mode it is (`presenter.conquest`), which shows the count
-(`ConquestScore` in `ui/multiplayer/MatchHud.jsx`) in place of the collapse. Twice a match
+station), strategy weights and events; every device presents it with the evacuation's
+presenter told which mode it is (`presenter.conquest`), which shows the ore each side has
+mined (`ConquestScore` in `ui/multiplayer/MatchHud.jsx`) in place of the collapse. It has a
+story of its own before the match (`modes/conquest/conquestShow.js`, staged by
+`ConquestIntroStage.js`: the fleet arrives with its reserves gone, the stations to mine, the
+rivals who want them too) and after it (`conquestEnding.js`, staged by `ConquestEndingStage.js`:
+the fleets that ran dry lie dead in space, and the winners' lances finish them). Twice a match
 (`CONQUEST.protection`: once between minutes 5 and 7, once between 12 and 14) the side that is
 behind is protected for a minute - of the Federation and the Umbra the one holding fewer
 planets, nobody when they are level, never the pirates - and taking a station pays its pilots

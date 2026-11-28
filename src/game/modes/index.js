@@ -71,7 +71,7 @@ export const GAME_MODES = Object.freeze({
     },
     /**
      * Conquest: the evacuation's system and sides with no collapse, fought for a quarter of an
-     * hour over who holds the most planets (modes/conquest/). Its rules are the evacuation's
+     * hour over the ore its stations yield to whoever holds them (modes/conquest/). Its rules are the evacuation's
      * with a few of them changed, and so is what a device shows of it: one presenter, told
      * which of the two it is presenting.
      */

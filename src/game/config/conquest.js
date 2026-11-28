@@ -4,14 +4,22 @@ import { BATTLE_ROYALE } from './battleRoyale.js';
  * Tuning for conquest, the second multiplayer mode: the same star system, the same three
  * sides, stations taken by docking as in the evacuation (config/battleRoyale.js: everything
  * not said here is that mode's) - but the sun holds. No planet falls in, nobody is ever out
- * of the match, and it lasts a fixed time: when the clock runs out the side that holds the
- * most planets has won. The rules that play this table are modes/conquest/.
+ * of the match, and it lasts a fixed time. A station that is held mines its planet for the
+ * side that holds it, and the ore is what its fleet lives on: when the clock runs out the side
+ * that has mined the most has won. The rules that play this table are modes/conquest/.
  *
  * Times are seconds.
  */
 export const CONQUEST = Object.freeze({
     /** How long a match is fought, from the moment the ships enter the system (a room's pace scales it, as it does the evacuation's waits). */
     seconds: 15 * 60,
+    /**
+     * The score: every station a side holds yields `amount` of ore every `seconds` (two stations:
+     * twice that; whatever the room's pace - the count is always read the same way). The ore a
+     * side has mined by the time the clock runs out is what settles the match; level, the side
+     * that holds more stations at that moment has won, and level in that too, nobody has.
+     */
+    ore: Object.freeze({ seconds: 10, amount: 1 }),
     /** Seconds left at which every pilot is told how long is left. */
     warnings: Object.freeze([600, 300, 60, 10]),
     /** From this many seconds left the clock on a HUD reads as urgent, and a training match says what to do about it. */
@@ -52,18 +60,18 @@ export const CONQUEST = Object.freeze({
     /**
      * Protection for the side that is behind (modes/conquest/protection.js): twice in a match
      * the host looks at how it stands and, for `seconds`, taking a station pays the pilots of
-     * the side that holds fewer planets `reward` times what it pays otherwise
+     * the side that has mined less ore `reward` times what it pays otherwise
      * (`BATTLE_ROYALE.capture`: refit points, calls for reinforcements, choices of equipment and
-     * score - not the count that settles the match: a planet is one planet, whoever takes it).
+     * a pilot's score - not the ore that settles the match: a station yields what it yields, whoever holds it).
      *   windows   one entry for each time it comes: the stretch of the match ([from, to], seconds
      *             since the ships entered the system; a room's pace scales it) in which it starts,
      *             at a moment of chance. The second is over a minute before the clock runs out,
      *             so it always lasts its whole time.
      *   seconds   how long it lasts - whatever the room's pace: a station takes as long to take.
-     * Which side: of the Federation and the Umbra, the one that holds fewer planets at that
+     * Which side: of the Federation and the Umbra, the one that has mined less ore by that
      * moment - and it stays that side's until it is over, however the count turns meanwhile.
-     * If they hold as many, nobody is protected that time. The pirates are never protected, and
-     * what they hold is not looked at: a crew that lives off others' stations gets no help.
+     * If they have mined as much, nobody is protected that time. The pirates are never protected,
+     * and what they have mined is not looked at: a crew that lives off others' stations gets no help.
      * A room with no events (`events: 'none'`) has none of this either.
      */
     protection: Object.freeze({
@@ -72,18 +80,189 @@ export const CONQUEST = Object.freeze({
         reward: 2,
     }),
     /**
-     * The story before a match (modes/battleRoyale/introShow.js): one act of the evacuation's
-     * four - the flight across the system, past every planet and the station at each, which is
-     * worth taking - with words of its own (two lines: what this is, then what to do) and no
-     * black hole in its sky. `lines`, `goalFrom` and `sides` as in `BATTLE_ROYALE.intro`.
+     * The story before a match (modes/conquest/conquestShow.js, staged by ConquestIntroStage.js),
+     * in three acts. The fleet of the player's own side drops out of its jump into a system it
+     * has never seen, with its reserves all but gone (`arrival`); the system - the flight
+     * across it past every planet and the station at each, which mines it for whoever holds it:
+     * the evacuation's road, with no black hole in its sky and the word for a station that is
+     * being worked under each ring (`road`); and the others who want the same ore: at a station
+     * the side holds, their fleets drop out of jumps of their own, and the shooting starts
+     * (`rivals`) - it ends in the streaks of the jump that brings everybody into the match.
+     * `lines`, `goalFrom`, `sides`, `mark` and `warp` as in `BATTLE_ROYALE.intro`; the acts'
+     * seconds add up to `seconds`.
      */
     intro: Object.freeze({
         ...BATTLE_ROYALE.intro,
-        acts: Object.freeze(['road']),
-        seconds: BATTLE_ROYALE.intro.road.seconds,
-        lines: Object.freeze([0, 3.2]),
-        goalFrom: 1,
-        sides: 0,
+        acts: Object.freeze(['arrival', 'road', 'rivals']),
+        seconds: 18.5,
+        lines: Object.freeze([0, 2.6, 5.2, 8.3, 11.7, 14, 16.2]),
+        goalFrom: 6,
+        sides: 11.5,
+        /**
+         * Act one, the arrival, in `sectorId`'s sky (the whole system in a row, as the road has
+         * it): seen from `seat`, looking along `look` and drifting that way at `drift` metres a
+         * second. The side's ships (`fleets`: [class, count], the flagship first) drop out of warp
+         * ahead of the eye, one after another - they come in from behind it, past it - between
+         * the shares `lands` of `seconds`, each a streak for `warp` seconds first; then they hang
+         * there on idling engines, creeping on at `creep` metres a second.
+         *
+         * The flagship stops `distance` of its own radii ahead (never nearer than `nearest`
+         * metres), `at` off the line of sight ([sideways, above], shares of that distance); the
+         * others are scattered round the line of sight, in shares of it too: at least `clear`
+         * aside and up to `spread[0]` more, up to `spread[1]` above or below, and up to
+         * `spread[2]` nearer the eye than the flagship.
+         */
+        arrival: Object.freeze({
+            seconds: 5,
+            sectorId: BATTLE_ROYALE.intro.road.sectorId,
+            seat: Object.freeze([0, 0, 0]),
+            look: BATTLE_ROYALE.intro.road.look,
+            drift: 9,
+            fleets: Object.freeze({
+                dawn: Object.freeze([['harrier', 1], ['dart', 5]]),
+                umbra: Object.freeze([['warden', 1], ['corvette', 2], ['raider', 3]]),
+                pirate: Object.freeze([['bulwark', 1], ['kestrel', 2], ['shrike', 2]]),
+            }),
+            distance: 4.2,
+            nearest: 220,
+            at: Object.freeze([0.1, -0.12]),
+            clear: 0.1,
+            spread: Object.freeze([0.3, 0.16, 0.72]),
+            lands: Object.freeze([0.25, 0.64]),
+            warp: 0.85,
+            creep: 5,
+            /** Seconds the picture takes to come up, and to go dark before the next act. */
+            cut: 0.7,
+            dark: 0.45,
+        }),
         road: Object.freeze({ ...BATTLE_ROYALE.intro.road, hole: Object.freeze({ ...BATTLE_ROYALE.intro.road.hole, size: 0 }) }),
+        /**
+         * Act three, the rivals, at the station of `planet`, which the player's own side holds
+         * and is mining (its ring is whole over the station's tower: `ring`, in the station's
+         * own axes). The eye sits at `seat`, looking at `lookAt` (both in the station's axes as a
+         * ship flying in to dock has them: [sideways, above, back down the approach lane], metres),
+         * and drifts forward at `drift` metres a second.
+         *
+         * The side's ships (`own`) hold station in front of the eye, laid out as the arrival's
+         * fleet is (`distance`, `nearest`, `at`, `clear`, `spread`: see `arrival`), noses to where
+         * the others will come from. Each other side's fleet (`others.ships`) drops out of warp
+         * `others.gap` metres beyond the side's flagship (and never nearer the eye than
+         * `others.distance` of its own flagship's radii), between the shares `others.lands` of
+         * `seconds`: its flagship `others.at` off the line of sight ([sideways, above] for the
+         * first fleet and for the second, shares of its distance from the eye), its escorts in
+         * the box `others.spread` round it (metres: aside, above or below, nearer the eye). They
+         * come in across the picture, towards the side's ships from either side, their noses
+         * turned `others.nose` towards the eye (a share of that heading: 0 is square across). Then both open fire (`fire`), a ship falls on either side
+         * (`falls`: the last of the first rival fleet and the last of the side's own, at those
+         * shares of `seconds`), and the picture goes out in the jump's streaks.
+         */
+        rivals: Object.freeze({
+            seconds: 7,
+            planet: 'haven',
+            seat: Object.freeze([-900, 900, 6600]),
+            lookAt: Object.freeze([500, 500, 3000]),
+            drift: 8,
+            ring: Object.freeze({ at: Object.freeze([0, 2500, 2200]), radius: 950 }),
+            own: Object.freeze({
+                ships: Object.freeze({
+                    dawn: Object.freeze([['harrier', 1], ['dart', 4]]),
+                    umbra: Object.freeze([['warden', 1], ['corvette', 1], ['raider', 3]]),
+                    pirate: Object.freeze([['bulwark', 1], ['kestrel', 2], ['shrike', 2]]),
+                }),
+                distance: 4.2,
+                nearest: 220,
+                at: Object.freeze([-0.2, -0.16]),
+                clear: 0.1,
+                spread: Object.freeze([0.3, 0.14, 0.72]),
+            }),
+            others: Object.freeze({
+                ships: Object.freeze({
+                    dawn: Object.freeze([['harrier', 1], ['dart', 3]]),
+                    umbra: Object.freeze([['warden', 1], ['corvette', 1], ['raider', 2]]),
+                    pirate: Object.freeze([['bulwark', 1], ['kestrel', 2], ['shrike', 1]]),
+                }),
+                gap: 600,
+                distance: 6.5,
+                at: Object.freeze([Object.freeze([0.26, 0.05]), Object.freeze([-0.2, 0.17])]),
+                spread: Object.freeze([220, 110, 320]),
+                nose: 0.3,
+                lands: Object.freeze([0.16, 0.4]),
+                warp: 0.85,
+            }),
+            /** The fire between them: when it starts, how thick a beam is (metres), and bursts a second. */
+            fire: Object.freeze({ from: 0.5, width: 9, rate: 2.2 }),
+            falls: Object.freeze([0.68, 0.84]),
+            /** Seconds the picture takes to come up. */
+            cut: 0.4,
+        }),
+    }),
+
+    /**
+     * How a match ends once the host has named the winner (modes/conquest/conquestEnding.js; a
+     * draw has no ending, only its result), at the station of `planet`: the winner's ring whole
+     * over its tower (`ring`), their fleet in a firing line and every other side's adrift before
+     * it with dead engines. The eye (`seat`, `lookAt`: as in the intro's last act) is the
+     * viewer's own ship, drifting forward at `drift` metres a second: in the firing line if they
+     * won, among the drifting fleets if not.
+     *
+     * Each side is shown by its ships in the match - `pilots` of its players' at the most - and
+     * the fleet `fleets` gives it ([class, count], the flagship first). The fleets on the
+     * viewer's side of the picture (`near`) are laid out in front of the eye as the intro's are
+     * (`distance`, `nearest`, `clear`, `spread`: see `intro.arrival`; `at` for the first fleet
+     * and for the second, which stands `apart` times as far off); those across from it (`far`)
+     * `gap` metres beyond the farthest of them (`distance`, `at`, `spread`: see
+     * `intro.rivals.others`; `alone`: where a single fleet's flagship is).
+     *
+     * `spoils`: the first act's seconds - the picture and its words. `purge`: the second act -
+     * from the share `aim` of its seconds every gun of the firing line draws a line of light
+     * (`aimWidth` metres) to its mark; at the shares `volleys` they fire together, a beam
+     * `width` metres thick for `burst` seconds, the farthest marks first; a ship that is hit is
+     * lost `fall[0]` seconds later (each next one of the same volley `fall[1]` after the one
+     * before), a big one's hull then breaking up in `breakup` seconds; whoever lost goes last,
+     * `own` seconds after the rest. `tumble`: how fast a dead ship turns over (radians a second,
+     * slowest and fastest). `cut`, `dark`: seconds the picture takes to come up, and to go dark.
+     */
+    outro: Object.freeze({
+        planet: 'haven',
+        seat: Object.freeze([-900, 900, 6600]),
+        lookAt: Object.freeze([500, 500, 3000]),
+        drift: 4,
+        ring: Object.freeze({ at: Object.freeze([0, 2500, 2200]), radius: 950 }),
+        pilots: 4,
+        fleets: Object.freeze({
+            dawn: Object.freeze([['harrier', 1], ['dart', 4]]),
+            umbra: Object.freeze([['warden', 1], ['corvette', 1], ['raider', 3]]),
+            pirate: Object.freeze([['bulwark', 1], ['kestrel', 2], ['shrike', 2]]),
+        }),
+        near: Object.freeze({
+            distance: 4.2,
+            nearest: 220,
+            at: Object.freeze([Object.freeze([-0.2, -0.16]), Object.freeze([0.3, 0.12])]),
+            apart: 1.25,
+            clear: 0.1,
+            spread: Object.freeze([0.3, 0.14, 0.72]),
+        }),
+        far: Object.freeze({
+            gap: 320,
+            distance: 4,
+            at: Object.freeze([Object.freeze([0.26, 0.05]), Object.freeze([-0.2, 0.17])]),
+            alone: Object.freeze([0.05, 0.1]),
+            spread: Object.freeze([220, 110, 320]),
+        }),
+        tumble: Object.freeze([0.05, 0.18]),
+        spoils: Object.freeze({ seconds: 5 }),
+        purge: Object.freeze({
+            seconds: 6.5,
+            aim: 0.1,
+            aimWidth: 2.2,
+            volleys: Object.freeze([0.38, 0.6]),
+            width: 11,
+            burst: 0.5,
+            fall: Object.freeze([0.18, 0.05]),
+            breakup: 1.4,
+            own: 0.45,
+        }),
+        cut: 0.6,
+        dark: 0.9,
     }),
 });

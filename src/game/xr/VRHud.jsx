@@ -7,7 +7,7 @@ import { CHARACTERS } from '../config/characters.js';
 import { TIDE_ALERTS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { translate } from '../i18n/index.js';
-import { EVENT_TONE, HEAD_UP_EFFECTS, clockText, conquestStandings, describeLoadout, eventAlerts, introWords, isConquest, jumpStatusText, planetStateText, reentryText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
+import { EVENT_TONE, HEAD_UP_EFFECTS, clockText, conquestStandings, describeLoadout, eventAlerts, introWords, isConquest, jumpStatusText, oreRateText, planetStateText, reentryText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
 import { CABIN_SCALE } from '../scene/CockpitCabin.jsx';
 import layout from '../scene/cockpitLayout.json';
 import { isHullHitOnPlayer, playerFeedback } from '../scene/effects/playerFeedback.js';
@@ -309,12 +309,16 @@ export function drawTutorialCard(ctx, tutorial, t) {
  * Text overlays on the head-up pane (logical pixels). `scoreFeed`: see drawScoreFeed.
  * `feedTime`: the clock the message feed's lines are timed by (`session.feed.time`).
  */
+/** Conquest's score row: how far from the middle of the clock a side's count starts, and the gap between two counts (pane pixels). */
+const SCORE_CLEAR = 46;
+const SCORE_GAP = 16;
+
 /** The sides' colours on the pane, as the page's HUD has them. */
 const SIDE_TEXT_COLORS = Object.freeze({ dawn: '#59d0ff', umbra: '#c88bff', pirate: '#ffb648' });
 
 /**
- * Conquest: the clock with the planets each side holds round it, under the objective (where a
- * story mission has its boss and escort bars; a match has none) - the page's ConquestScore.
+ * Conquest: the clock with the ore each side has mined round it (and what it is mining now: "+2"),
+ * under the objective (where a story mission has its boss and escort bars; a match has none) - the page's ConquestScore.
  * The side that would win now is brighter, the pilot's own underlined, the protected one marked; from `CONQUEST.closing`
  * seconds left the clock is amber and blinks.
  */
@@ -327,22 +331,25 @@ function drawConquestScore(ctx, match, t, now, centre, y) {
     drawShadowedText(ctx, clockText(left), centre, y, closing ? '#ffb648' : '#ffffff');
     ctx.globalAlpha = 1;
     const sides = conquestStandings(match);
-    // One side left of the clock, the others right of it, as on the page.
-    const slots = [-96, 84, 168];
-    sides.forEach(({ faction, planets, leading }, index) => {
-        const x = centre + slots[index];
+    // One side left of the clock, the others right of it, as on the page: each as wide as what it says, so that a long count pushes on and covers nothing.
+    let next = centre + SCORE_CLEAR;
+    sides.forEach(({ faction, ore, rate, leading }, index) => {
         // (The side that is behind and protected has the mark of it after its count: what it takes now pays double.)
-        const label = `${t(`mp.faction.${faction}`)} ${planets}${protection?.faction === faction ? ` ${t('mp.protection.mark')}` : ''}`;
+        const label = `${t(`mp.faction.${faction}`)} ${ore}${rate > 0 ? ` ${oreRateText(rate)}` : ''}${protection?.faction === faction ? ` ${t('mp.protection.mark')}` : ''}`;
         ctx.font = `${leading ? 700 : 600} 12px ${FONT}`;
+        const width = ctx.measureText(label).width;
+        const from = index === 0 ? centre - SCORE_CLEAR - width : next;
+        if (index > 0) next = from + width + SCORE_GAP;
+        ctx.textAlign = 'left';
         ctx.globalAlpha = leading ? 1 : 0.8;
-        drawShadowedText(ctx, label, x, y - 3, SIDE_TEXT_COLORS[faction]);
+        drawShadowedText(ctx, label, from, y - 3, SIDE_TEXT_COLORS[faction]);
         ctx.globalAlpha = 1;
         if (faction === match.you.faction) {
-            const half = ctx.measureText(label).width / 2;
             ctx.fillStyle = SIDE_TEXT_COLORS[faction];
-            ctx.fillRect(x - half, y + 2, half * 2, 1.5);
+            ctx.fillRect(from, y + 2, width, 1.5);
         }
     });
+    ctx.textAlign = 'center';
 }
 
 /** How the comeback of a pilot who is down stands, in a line (what the replay and the watch view say under their own). */

@@ -238,7 +238,7 @@ export default function StarMapPanel({ session }) {
     return (
         <div className="eod-screen eod-screen--overlay eod-map">
             <h2 className="eod-screen-heading eod-refit-title">{t('mp.map.title')}</h2>
-            {conquest && <p className="eod-screen-text eod-map-score">{t('mp.conquest.map.score', { time: clockText(match.conquest.left), ...match.conquest.tally })}</p>}
+            {conquest && <p className="eod-screen-text eod-map-score">{t('mp.conquest.map.score', { time: clockText(match.conquest.left), ...match.conquest.ore })}</p>}
             {conquest && match.conquest.protection && <p className="eod-screen-text eod-map-protection">{protectionText(t, match.conquest.protection, match.you.faction)}</p>}
             <p className={`eod-screen-text ${flare && match.finalStand === null ? 'eod-map-flare' : ''}`}>{headline}</p>
             <ol className="eod-map-orbits" aria-label={t(conquest ? 'mp.conquest.map.order' : 'mp.map.order')}>

@@ -46,8 +46,11 @@ export const NET = Object.freeze({
      *    the start, a drive that charges sooner, stations taken faster. An older host would deal
      *    none of it - and a match handed from a newer host to an older device would change its
      *    rules half way through.
+     * 17: conquest is settled by ore, not by the stations held at the end (`conquest.ore` of the
+     *    match state takes the place of `conquest.held`): an older host would name another
+     *    winner, and an older device would show no score.
      */
-    protocolVersion: 16,
+    protocolVersion: 17,
 
     /** World snapshots the host sends each client per second. */
     snapshotHz: 30,

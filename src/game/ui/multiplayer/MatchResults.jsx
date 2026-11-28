@@ -5,21 +5,22 @@ import { useGameStore, useT } from '../../state/gameStore.js';
 import { settlementLines } from '../careerText.js';
 
 /**
- * The end of a match: who won (a conquest match: with how many planets each side held), the
+ * The end of a match: who won (a conquest match: with the ore each side mined), the
  * players in order (the winning side first, by score), and the way back to the lobby - the host's to open for everybody. A training match has no
  * lobby to go back to: it says what a match online will be like, and offers another.
  */
 
-/** A conquest match's final count: the planets each side held when the clock ran out, the winner's lit. */
+/** A conquest match's final count: the ore each side had mined when the clock ran out (and the stations it held then), the winner's lit. */
 function ConquestCount({ match }) {
     const t = useT();
     return (
         <div className="eod-result-count">
-            {conquestStandings(match).map(({ faction, planets }) => (
+            {conquestStandings(match).map(({ faction, ore, planets }) => (
                 <span key={faction} className={`eod-side--${faction} ${faction === match.winner ? 'eod-result-count--winner' : ''}`}>
                     <small>{t(`mp.faction.${faction}`)}</small>
-                    <b>{planets}</b>
-                    <small>{t('mp.conquest.result.planets')}</small>
+                    <b>{ore}</b>
+                    <small>{t('mp.conquest.result.ore')}</small>
+                    <small className="eod-result-count-stations">{t('mp.conquest.result.stations', { count: planets })}</small>
                 </span>
             ))}
         </div>

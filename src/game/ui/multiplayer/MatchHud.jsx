@@ -1,7 +1,7 @@
 import { CONQUEST } from '../../config/conquest.js';
 import { LOYALTY } from '../../modes/battleRoyale/allegiance.js';
 import { MATCH_ACTION } from '../../modes/battleRoyale/BattleRoyalePresenter.js';
-import { GEAR_STATE, clockText, conquestStandings, describeLoadout, dockBusyText, eventAlerts, gearStateText, isConquest, jumpStatusText, protectionText, reentryText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { GEAR_STATE, clockText, conquestStandings, describeLoadout, dockBusyText, eventAlerts, gearStateText, isConquest, jumpStatusText, oreRateText, protectionText, reentryText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT_ORDER } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -23,7 +23,7 @@ import { TalkButton } from './VoicePanel.jsx';
  * - are about that comrade (`watchedPilot`), and say whose they are.
  *
  * In a conquest match (modes/conquest/) the same parts say what that mode is about: the clock
- * and how many planets each side holds (ConquestScore), who holds the planet the pilot is at,
+ * and the ore each side has mined (ConquestScore), who holds the planet the pilot is at,
  * and a comeback that nobody is ever shut out of.
  *
  * Each part is placed by ui/GameHud.jsx in one of its docks, so that it stacks with the
@@ -99,10 +99,11 @@ export function WatchTag({ pilotId }) {
 }
 
 /**
- * Conquest: the clock, and the planets each side holds - the pilot's own side marked, the side
- * that would win if the clock ran out now lit, the side that is protected for being behind
- * (modes/conquest/protection.js) with a mark by its count. Nothing in any other match. From
- * `CONQUEST.closing` seconds left the clock reads as urgent.
+ * Conquest: the clock, and the ore each side has mined - the score - with what it is mining
+ * now beside it ("+2": two stations, so two more every CONQUEST.ore.seconds); the pilot's own
+ * side marked, the side that would win if the clock ran out now lit, the side that is protected
+ * for being behind (modes/conquest/protection.js) with a mark by its count. Nothing in any
+ * other match. From `CONQUEST.closing` seconds left the clock reads as urgent.
  */
 export function ConquestScore() {
     const match = useGameStore((state) => state.match);
@@ -110,14 +111,16 @@ export function ConquestScore() {
     if (!match?.you || !isConquest(match)) return null;
     const { left, protection } = match.conquest;
     const sides = conquestStandings(match);
-    const side = ({ faction, planets, leading }) => (
+    const side = ({ faction, ore, planets, rate, leading }) => (
         <span
             key={faction}
             className={`eod-conquest-side eod-side--${faction} ${leading ? 'eod-conquest-side--leading' : ''} ${faction === match.you.faction ? 'eod-conquest-side--mine' : ''}`}
-            title={t('mp.conquest.hud.holds', { faction: t(`mp.faction.${faction}`), count: planets })}
+            title={t('mp.conquest.hud.holds', { faction: t(`mp.faction.${faction}`), ore, count: planets, rate, seconds: CONQUEST.ore.seconds })}
         >
             <small>{t(`mp.faction.${faction}`)}</small>
-            <b>{planets}</b>
+            <b>{ore}</b>
+            {/* (What its stations are yielding: nothing by a side that holds none.) */}
+            <em className="eod-conquest-rate">{oreRateText(rate)}</em>
             {/* (The side that is behind and protected: what it takes now pays double. The alert stack says for how long.) */}
             {protection?.faction === faction && <i className="eod-conquest-protected" title={protectionText(t, protection, match.you.faction)}>{t('mp.protection.mark')}</i>}
         </span>
@@ -125,6 +128,7 @@ export function ConquestScore() {
     // (The clock between the first side and the others: a scoreboard, read at a glance.)
     return (
         <div className="eod-panel eod-conquest-score" role="status" aria-label={t('mp.conquest.hud.label')}>
+            <small className="eod-conquest-label">{t('mp.conquest.hud.ore')}</small>
             {side(sides[0])}
             <strong className={`eod-conquest-clock ${left <= CONQUEST.closing ? 'eod-conquest-clock--closing' : ''}`}>{clockText(left)}</strong>
             {sides.slice(1).map(side)}

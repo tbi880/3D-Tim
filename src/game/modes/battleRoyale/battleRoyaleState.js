@@ -31,9 +31,10 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *   out: [faction],       the sides that are out (every pilot of theirs was down at once)
  *   conquest: {           in a conquest match (null in the evacuation):
  *     seconds, left,      how long the match is fought, and how much of that is left
- *     tally,              { dawn, umbra, pirate }: planets each side holds now - the most when time is up wins
- *     held,               { dawn, umbra, pirate }: seconds each side has held planets so far, over all its
- *                         planets: what settles it between sides that hold as many
+ *     ore,                { dawn, umbra, pirate }: the ore each side has mined so far - the score: the most when
+ *                         time is up wins (every station held yields CONQUEST.ore.amount every CONQUEST.ore.seconds)
+ *     tally,              { dawn, umbra, pirate }: stations each side holds now - what it is mining with, and
+ *                         what settles it between sides that have mined as much
  *     protection,         { faction, left }: the side that is behind and is protected for `left` more seconds -
  *                         taking a station pays its pilots double (modes/conquest/protection.js); null while none is
  *   },
@@ -105,7 +106,7 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *                         (null for the last planet, which never does)
  *     known,              whether their side has eyes on the planet (a pilot there, its station, or a
  *                         beacon); if not, the next three are null
- *     owner,              the side that holds its station (in conquest known of every planet: it is the score)
+ *     owner,              the side that holds its station (in conquest known of every planet: it is what the score comes from)
  *     forces,             { dawn, umbra, pirate }: ships there, players' included
  *     docking,            a side whose ship is docked at the station right now
  *     beacon,             whether a beacon of theirs watches it
@@ -169,7 +170,7 @@ function cleanConquest(raw) {
         seconds: Math.max(1, count(raw.seconds)),
         left: count(raw.left),
         tally: bySide(raw.tally),
-        held: bySide(raw.held),
+        ore: bySide(raw.ore),
         protection: protection && typeof protection === 'object' && sideOrNull(protection.faction) && count(protection.left) > 0
             ? { faction: protection.faction, left: count(protection.left) }
             : null,
@@ -554,15 +555,16 @@ export function clockText(seconds) {
 
 /**
  * How a conquest match stands, side by side in the order sides are always shown:
- * `[{ faction, planets, held, leading }]` - `leading` for the side that would win if the
- * clock ran out now (none while that would be nobody).
+ * `[{ faction, ore, planets, rate, leading }]` - the ore a side has mined (the score), the
+ * stations it holds and so the ore it mines every CONQUEST.ore.seconds (`rate`); `leading` for
+ * the side that would win if the clock ran out now (none while that would be nobody).
  */
 export function conquestStandings(match) {
-    const { tally, held } = match.conquest;
+    const { tally, ore } = match.conquest;
     let lead = null;
     let tied = false;
     for (const faction of PLAYER_FACTIONS) {
-        const order = lead ? tally[faction] - tally[lead] || held[faction] - held[lead] : 1;
+        const order = lead ? ore[faction] - ore[lead] || tally[faction] - tally[lead] : 1;
         if (order > 0) {
             lead = faction;
             tied = false;
@@ -570,14 +572,16 @@ export function conquestStandings(match) {
             tied = true;
         }
     }
-    return PLAYER_FACTIONS.map((faction) => ({ faction, planets: tally[faction], held: held[faction], leading: !tied && faction === lead }));
+    return PLAYER_FACTIONS.map((faction) => ({
+        faction, ore: ore[faction], planets: tally[faction], rate: tally[faction] * CONQUEST.ore.amount, leading: !tied && faction === lead,
+    }));
 }
 
 /**
  * How a match ended, in words, for the screen that says so (the page's and the headset's):
  * `{ titleKey, title, text, tone }` - `tone`: 'victory', 'failure' or (nobody won a conquest
- * match) 'draw'. A conquest match also says by how many planets, or that the sides were level
- * and the longer hold decided it.
+ * match) 'draw'. A conquest match also says with how much ore, or that the sides were level
+ * and the stations held at the end decided it.
  */
 export function matchOutcome(t, match) {
     const say = (titleKey, text, tone) => ({ titleKey, title: t(titleKey), text, tone });
@@ -587,19 +591,24 @@ export function matchOutcome(t, match) {
     const tone = won ? 'victory' : 'failure';
     if (isConquest(match)) {
         if (!match.winner) return say('mp.conquest.result.draw', t('mp.conquest.result.noWinner'), 'draw');
-        const { tally } = match.conquest;
-        const count = tally[match.winner];
-        const level = PLAYER_FACTIONS.some((faction) => faction !== match.winner && tally[faction] === count);
-        const params = { faction: t(`mp.faction.${match.winner}`), count };
+        const { ore, tally } = match.conquest;
+        const count = ore[match.winner];
+        const level = PLAYER_FACTIONS.some((faction) => faction !== match.winner && ore[faction] === count);
+        const params = { faction: t(`mp.faction.${match.winner}`), count, stations: tally[match.winner] };
         return say(headline, t(level ? 'mp.conquest.result.winnerHeld' : 'mp.conquest.result.winner', params), tone);
     }
     if (!match.winner) return say('mp.result.draw', t('mp.result.noWinner'), 'failure');
     return say(headline, t('mp.result.winner', { faction: t(`mp.faction.${match.winner}`) }), tone);
 }
 
-/** A conquest match's score in one line: "Federation 2 · Umbra 1 · Pirates 0". */
+/** A conquest match's score in one line - the ore each side has mined: "Federation 212 · Umbra 180 · Pirates 36". */
 export function conquestScoreText(t, match) {
-    return conquestStandings(match).map(({ faction, planets }) => `${t(`mp.faction.${faction}`)} ${planets}`).join(' · ');
+    return conquestStandings(match).map(({ faction, ore }) => `${t(`mp.faction.${faction}`)} ${ore}`).join(' · ');
+}
+
+/** What a side is mining right now, as a HUD says it beside its ore: "+2" (every CONQUEST.ore.seconds), or '' for a side that holds no station. */
+export function oreRateText(rate) {
+    return rate > 0 ? `+${rate}` : '';
 }
 
 /**
@@ -610,7 +619,7 @@ export function conquestScoreText(t, match) {
 export function introWords(match) {
     if (isConquest(match)) {
         return {
-            title: 'mp.conquest.intro.title', brief: 'mp.conquest.intro.line1', goal: 'mp.conquest.intro.goal',
+            title: 'mp.conquest.intro.title', brief: 'mp.conquest.intro.brief', goal: 'mp.conquest.intro.goal',
             line: (index) => `mp.conquest.intro.line${index + 1}`, goalFrom: CONQUEST.intro.goalFrom,
         };
     }

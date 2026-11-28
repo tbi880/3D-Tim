@@ -153,7 +153,7 @@ function Exhaust({ engines, faction, ship, session }) {
 
     useFrame(() => {
         const thrust = ship.cls.maxSpeed > 0 ? Math.min(1, ship.velocity.length() / ship.cls.maxSpeed) : 0.2;
-        plume.update(0.12 + thrust * 0.88, session.world.time, session.effectsDelta);
+        plume.update(ship.powerless ? 0 : 0.12 + thrust * 0.88, session.world.time, session.effectsDelta);
     });
 
     return <primitive object={plume.mesh} />;
@@ -171,6 +171,8 @@ function EnginePlumes({ engines, faction, getThrust }) {
         const group = groupRef.current;
         if (!group) return;
         const thrust = getThrust();
+        // (Nothing left to burn, or a wreck: no flame at all.)
+        group.visible = thrust > 0;
         const flicker = 1 + 0.08 * Math.sin(clock.elapsedTime * 40);
         for (let i = 0; i < group.children.length; i++) {
             const radius = engines[i][3];
@@ -223,7 +225,7 @@ function applyWarpTransform(group, streak, ship) {
  * speed .. 1.6 on the afterburner (coasting down from a burn stays capped there).
  */
 function pilotThrust(ship) {
-    if (!ship?.alive) return 0;
+    if (!ship?.alive || ship.powerless) return 0;
     return ship.boosting ? 1.6 : Math.min(1.6, 0.15 + (ship.speed / ship.cls.maxSpeed) * 0.85);
 }
 

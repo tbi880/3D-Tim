@@ -23,10 +23,10 @@ import { BR_EVENT } from '../battleRoyale/battleRoyaleProtocol.js';
 export const PROTECTED_SIDES = Object.freeze(PLAYER_FACTIONS.filter((faction) => !isPirate(faction)));
 
 /**
- * The side that is behind: of `sides`, the one that holds the fewest planets - null when two
- * of them hold as few (nobody is behind), or when there is nobody to be behind (fewer than
+ * The side that is behind: of `sides`, the one with the least to its name - null when two
+ * of them have as little (nobody is behind), or when there is nobody to be behind (fewer than
  * two sides).
- * @param {Record<string, number>} tally planets held now, by side
+ * @param {Record<string, number>} tally how each side stands: the ore it has mined (ConquestMode `ore`), by side
  * @param {string[]} [sides] the sides compared (never the pirates: PROTECTED_SIDES)
  * @returns {string | null}
  */
@@ -35,11 +35,11 @@ export function sideBehind(tally, sides = PROTECTED_SIDES) {
     let last = null;
     let tied = false;
     for (const faction of sides) {
-        const planets = tally[faction] ?? 0;
-        if (last === null || planets < last.planets) {
-            last = { faction, planets };
+        const count = tally[faction] ?? 0;
+        if (last === null || count < last.count) {
+            last = { faction, count };
             tied = false;
-        } else if (planets === last.planets) {
+        } else if (count === last.count) {
             tied = true;
         }
     }

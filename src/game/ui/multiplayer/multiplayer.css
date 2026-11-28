@@ -113,6 +113,8 @@
 .eod-conquest-side { display: flex; align-items: baseline; gap: 6px; padding: 2px 8px; border: 1px solid transparent; opacity: 0.8; }
 .eod-conquest-side small { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; white-space: nowrap; }
 .eod-conquest-side b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.eod-conquest-label { font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; white-space: nowrap; color: var(--eod-amber); }
+.eod-conquest-rate { min-width: 2ch; font-size: 11px; font-style: normal; font-weight: 700; font-variant-numeric: tabular-nums; opacity: 0.85; }
 .eod-conquest-side--mine { border-color: currentColor; }
 .eod-conquest-side--leading { opacity: 1; text-shadow: 0 0 10px currentColor; }
 .eod-conquest-protected { align-self: center; padding: 0 4px; border: 1px solid #8ff0d0; border-radius: 2px; font-size: 10px; font-style: normal; font-weight: 700; line-height: 14px; color: #8ff0d0; text-shadow: none; white-space: nowrap; }
@@ -286,6 +288,7 @@
 .eod-result-count span { display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 96px; padding: 8px 12px; background: var(--eod-panel); border: 1px solid var(--eod-border); opacity: 0.75; }
 .eod-result-count small { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
 .eod-result-count b { font-size: 30px; line-height: 1; font-variant-numeric: tabular-nums; }
+.eod-result-count .eod-result-count-stations { letter-spacing: 0.02em; text-transform: none; opacity: 0.8; }
 .eod-result-count .eod-result-count--winner { border-color: currentColor; opacity: 1; box-shadow: 0 0 14px -4px currentColor; }
 /* A phone held sideways: the count as one low row and less air between the lines, so that the result, the table and the buttons are all in sight (and the heading is never pushed off the top). */
 @media (max-height: 520px) {
@@ -294,6 +297,7 @@
     .eod-result-count { gap: 8px; margin: 0; }
     .eod-result-count span { flex-direction: row; align-items: baseline; gap: 6px; min-width: 0; padding: 3px 10px; }
     .eod-result-count b { font-size: 18px; }
+    .eod-result-count .eod-result-count-stations { display: none; }
     .eod-result-table td { padding: 4px 10px; }
 }
 .eod-result-table { width: min(620px, 94vw); border-collapse: collapse; font-size: 12px; }
@@ -312,6 +316,8 @@
 .eod-hud--touch .eod-conquest-side { gap: 3px; padding: 0 4px; }
 .eod-hud--touch .eod-conquest-side small { font-size: 8px; letter-spacing: 0.04em; }
 .eod-hud--touch .eod-conquest-side b { font-size: 13px; }
+.eod-hud--touch .eod-conquest-label { display: none; }
+.eod-hud--touch .eod-conquest-rate { min-width: 0; font-size: 8px; }
 .eod-hud--touch .eod-conquest-protected { padding: 0 2px; font-size: 8px; line-height: 11px; }
 .eod-hud--touch .eod-match-status--strip { flex-direction: row; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 2px 10px; width: 100%; padding: 4px 8px; }
 .eod-hud--touch .eod-match-status--strip .eod-match-row { gap: 4px; font-size: 9px; }
@@ -438,6 +444,9 @@
 .eod-outro--gate.eod-outro--lost .eod-cinematic-title { animation-delay: calc(var(--eod-outro-seconds, 8s) * 0.6); }
 .eod-outro--gate.eod-outro--lost .eod-outro-text { animation-delay: calc(var(--eod-outro-seconds, 8s) * 0.6 + 0.7s); }
 /* The second act - the black hole takes the system - is nobody's triumph: the same pale words for every side. */
+.eod-outro--spoils.eod-outro--won .eod-cinematic-title { color: #ffe9a8; text-shadow: 0 0 18px #ffb648, 0 0 60px #ff8a1f; animation: eod-outro-rise var(--eod-outro-seconds, 5s) ease-out both; }
+.eod-outro--purge .eod-cinematic-title { color: #ffd9c2; text-shadow: 0 0 16px #000, 0 0 44px rgba(255, 120, 60, 0.55); animation-delay: 0.3s; }
+.eod-outro--purge .eod-outro-text { color: rgba(255, 232, 220, 0.92); animation-delay: 0.9s; }
 .eod-outro--fall .eod-cinematic-title { color: #ffd9c2; text-shadow: 0 0 16px #000, 0 0 44px rgba(255, 120, 60, 0.55); animation-delay: 0.8s; }
 .eod-outro--fall .eod-outro-text { color: rgba(255, 232, 220, 0.92); animation-delay: 1.5s; }
 @keyframes eod-outro-rise { from { opacity: 0; transform: scale(0.8); letter-spacing: 0.05em; } 18% { opacity: 1; transform: scale(1); } to { opacity: 1; transform: scale(1.08); letter-spacing: 0.26em; } }

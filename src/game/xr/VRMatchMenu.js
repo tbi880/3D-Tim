@@ -289,7 +289,7 @@ function ending(state, t) {
     const outro = state.matchOutro;
     const kind = !outro.winner ? 'none' : outro.won ? 'won' : 'lost';
     const faction = outro.winner ? t(`mp.faction.${outro.winner}`) : '';
-    const words = outro.act === OUTRO_ACT.FALL ? `mp.outro.fall.${kind}` : `mp.outro.${kind}`;
+    const words = outro.words ?? (outro.act === OUTRO_ACT.FALL ? `mp.outro.fall.${kind}` : `mp.outro.${kind}`);
     return {
         key: `match:outro:${outro.act}:${kind}`,
         title: t(`${words}.title`),
@@ -361,8 +361,8 @@ function starMap(session, presenter, match, t) {
         { label: t('mp.map.close'), select: close },
     );
     const lines = [`${t(`mp.faction.${you.faction}`)} · ${here ? `${t(`mp.planet.${here.id}`)} · ${planetLine(here, match, t)}` : ''}`];
-    // Conquest: how long is left, and the planets each side holds.
-    if (isConquest(match)) lines.push(t('mp.conquest.map.score', { time: clockText(match.conquest.left), ...match.conquest.tally }));
+    // Conquest: how long is left, and the ore each side has mined.
+    if (isConquest(match)) lines.push(t('mp.conquest.map.score', { time: clockText(match.conquest.left), ...match.conquest.ore }));
     if (match.finalStand !== null) lines.push(t('mp.map.finalStand', { seconds: match.finalStand }));
     // What is happening to the whole system: a pod (where, and what is in it - the map marks the planet), a meteor shower (where), else a flare.
     const { flare = null, drop = null, meteors = null } = match.events ?? {};
@@ -624,7 +624,7 @@ function result(lan, lanState, state, t, exitItem) {
     const { match } = state;
     const outcome = matchOutcome(t, match);
     const lines = [outcome.text];
-    // Conquest: the planets each side held when the clock ran out.
+    // Conquest: the ore each side had mined when the clock ran out.
     if (isConquest(match) && match.phase === MATCH_PHASE.OVER) lines.push(conquestScoreText(t, match));
     // What the match did for the pilot's record (experience, rank), or that a guest's match is not kept.
     const record = !state.matchTraining && match.phase === MATCH_PHASE.OVER ? recordLine(t, lanState, match.matchId) : null;

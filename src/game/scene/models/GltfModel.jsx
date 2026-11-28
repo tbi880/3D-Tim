@@ -30,8 +30,8 @@ import { bucketURL } from '../../../Settings';
  *
  * Models with their own engine flames (the player ships) carry four looping clips, one per
  * thrust level (tools/game-models/player-ships). `getThrust()` (0.15 idle .. 1 full throttle
- * .. 1.6 afterburner) cross-fades between the two clips either side of the current thrust
- * every frame; without it the flames idle at cruise.
+ * .. 1.6 afterburner; 0 or less: the flames are out) cross-fades between the two clips either
+ * side of the current thrust every frame; without it the flames idle at cruise.
  */
 const EXHAUST_LEVELS = [['Exhaust_Idle', 0.15], ['Exhaust_Cruise', 0.575], ['Exhaust_Full', 1], ['Exhaust_Boost', 1.6]];
 const EXHAUST_CRUISE = 0.575;
@@ -69,6 +69,7 @@ export default function GltfModel({ url, animation = null, animationSpeed = 1, b
         return levels.every((level) => level.action) ? levels : null;
     }, [actions]);
     const thrustSource = useRef(getThrust);
+    const flamesLit = useRef({ object: null, lit: true });
     useEffect(() => {
         thrustSource.current = getThrust;
     }, [getThrust]);
@@ -82,6 +83,16 @@ export default function GltfModel({ url, animation = null, animationSpeed = 1, b
     useFrame(() => {
         if (!exhaust) return;
         const thrust = thrustSource.current ? thrustSource.current() : EXHAUST_CRUISE;
+        // No thrust at all (a ship with nothing left to burn, a wreck): no flames. They are the model's skinned mesh.
+        const lit = !(thrust <= 0);
+        // (A model made anew starts with its flames on.)
+        if (flamesLit.current.object !== object) flamesLit.current = { object, lit: true };
+        if (lit !== flamesLit.current.lit) {
+            flamesLit.current.lit = lit;
+            object.traverse((node) => {
+                if (node.isSkinnedMesh) node.visible = lit;
+            });
+        }
         const t = Math.min(EXHAUST_LEVELS[3][1], Math.max(EXHAUST_LEVELS[0][1], Number.isFinite(thrust) ? thrust : EXHAUST_CRUISE));
         let upper = 1;
         while (upper < exhaust.length - 1 && t > exhaust[upper].thrust) upper++;

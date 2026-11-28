@@ -14,19 +14,30 @@ const noPlanets = () => Object.fromEntries(PLAYER_FACTIONS.map((faction) => [fac
 const PROTECTION_SEED = 0x9a07ec7d;
 
 /**
- * How a conquest match is settled: the side that holds the most planets; between sides that
- * hold as many, the one that has held planets for longer, all told (planet-seconds); and if
- * that is the same too - in practice only when nobody ever took one - nobody.
- * @param {Record<string, number>} tally planets held now, by side
- * @param {Record<string, number>} held seconds of holding planets so far, by side (two planets for a minute: 120)
+ * The ore a side has mined that has held stations for `held` seconds, all told (two stations
+ * for a minute: 120): `CONQUEST.ore.amount` for every whole `CONQUEST.ore.seconds` of it.
+ * @param {number} held
+ */
+export function oreMined(held) {
+    const { seconds, amount } = CONQUEST.ore;
+    // (A hair's breadth short of a whole one after many small steps is a whole one.)
+    return Math.floor(Math.max(0, held) / seconds + 1e-6) * amount;
+}
+
+/**
+ * How a conquest match is settled: the side that has mined the most ore; between sides that
+ * have mined as much, the one that holds more stations as the clock runs out; and if that is
+ * the same too - in practice only when nobody ever took one - nobody.
+ * @param {Record<string, number>} ore what each side has mined (`oreMined`), by side
+ * @param {Record<string, number>} tally stations held now, by side
  * @returns {string | null} the winning side
  */
-export function conquestWinner(tally, held) {
+export function conquestWinner(ore, tally) {
     let best = null;
     let tied = false;
     for (const faction of PLAYER_FACTIONS) {
-        const entry = { faction, planets: tally[faction] ?? 0, seconds: Math.floor(held[faction] ?? 0) };
-        const order = best ? entry.planets - best.planets || entry.seconds - best.seconds : 1;
+        const entry = { faction, ore: ore[faction] ?? 0, planets: tally[faction] ?? 0 };
+        const order = best ? entry.ore - best.ore || entry.planets - best.planets : 1;
         if (order > 0) {
             best = entry;
             tied = false;
@@ -44,20 +55,23 @@ export function conquestWinner(tally, held) {
  * time over who holds what.
  *
  *   - The sun holds: no planet falls in, ever (ConquestClock).
+ *   - A station is held as in the evacuation - by docking at it - and lost the same way. While
+ *     a side holds it, it mines its planet for that side: CONQUEST.ore, so much every ten
+ *     seconds for every station held (`oreMined`).
  *   - A match lasts CONQUEST.seconds from the moment the ships enter the system. When they are
- *     up, the side that holds the most planets has won (`conquestWinner`). A planet is held as
- *     in the evacuation - by docking at its station - and lost the same way.
+ *     up, the side that has mined the most ore has won (`conquestWinner`).
  *   - Nobody is out of the match before that: a side whose pilots are all down goes on, and a
  *     pilot whose side holds no station jumps back into the system where it entered it.
- *   - How it stands is no secret: every pilot is told who holds which planet, and of every
- *     planet that changes hands. (What ships are where is still for a side's own eyes.)
+ *   - How it stands is no secret: every pilot is told who holds which planet, what each side
+ *     has mined, and of every planet that changes hands. (What ships are where is still for a
+ *     side's own eyes.)
  *   - Twice in a match the side that is behind is protected for a minute: taking a station pays
  *     its pilots double (CONQUEST.protection, protection.js). Never the pirates.
  */
 export class ConquestMode extends BattleRoyaleMode {
     constructor(info) {
         super(info);
-        /** Seconds each side has held planets so far, summed over its planets: what settles a match between sides that hold as many. */
+        /** Seconds each side has held stations so far, summed over its stations: what its ore is counted from (`oreMined`). */
         this.held = noPlanets();
         /** The warnings of how long is left that are still to come (CONQUEST.warnings, as seconds of this match), soonest first. */
         this.warnings = CONQUEST.warnings.map((seconds) => seconds * this.pace.timeScale).sort((a, b) => b - a);
@@ -117,14 +131,14 @@ export class ConquestMode extends BattleRoyaleMode {
 
     /**
      * The side to protect right now, or null when nobody is behind: of the Federation and the
-     * Umbra - those of them with a pilot in the match - the one that holds fewer planets. Level,
+     * Umbra - those of them with a pilot in the match - the one that has mined less ore. Level,
      * it is nobody; but a training match is there to show it, so there it is the trainee's side
-     * (or, for a trainee who flies with the pirates, the side that has held planets for less).
+     * (or, for a trainee who flies with the pirates, the side that has held stations for less).
      */
     sideToProtect() {
         const flown = new Set([...this.contestants.values()].filter((contestant) => !contestant.pilot.gone).map((contestant) => contestant.faction));
         const sides = PROTECTED_SIDES.filter((faction) => flown.has(faction));
-        const behind = sideBehind(this.tally(), sides);
+        const behind = sideBehind(this.ore(), sides);
         if (behind || !this.training || sides.length < 2) return behind;
         if (sides.includes(this.training)) return this.training;
         return sides.reduce((least, faction) => (this.held[faction] < this.held[least] ? faction : least));
@@ -144,7 +158,12 @@ export class ConquestMode extends BattleRoyaleMode {
 
     // ---- Who holds what ----------------------------------------------------------------------
 
-    /** Planets each side holds now. */
+    /** What each side has mined so far (`oreMined`): the score. */
+    ore() {
+        return Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, oreMined(this.held[faction])]));
+    }
+
+    /** Planets each side holds now: what it mines every `CONQUEST.ore.seconds` is as many times `CONQUEST.ore.amount`. */
     tally() {
         const tally = noPlanets();
         for (const place of this.places.values()) {
@@ -209,8 +228,7 @@ export class ConquestMode extends BattleRoyaleMode {
 
     checkVictory() {
         if (this.result || this.clock.left > 0) return;
-        const tally = this.tally();
-        this.finish(conquestWinner(tally, this.held));
+        this.finish(conquestWinner(this.ore(), this.tally()));
     }
 
     // ---- Handing the match on ----------------------------------------------------------------
@@ -238,7 +256,7 @@ export class ConquestMode extends BattleRoyaleMode {
                 seconds: Math.round(this.clock.endsAt),
                 left: playing ? Math.ceil(this.clock.left) : Math.round(this.clock.endsAt),
                 tally: this.tally(),
-                held: Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, Math.floor(this.held[faction])])),
+                ore: this.ore(),
                 protection: playing ? this.protection.describe(this.clock.time) : null,
             },
         };
