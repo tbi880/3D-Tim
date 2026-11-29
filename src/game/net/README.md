@@ -62,8 +62,10 @@ whatever its kind a room can be joined from anywhere by typing its five-letter c
   reads the country from the reverse proxy's header, `Lan:CountryHeader`); the fullest room
   first. If there is none it opens one and the player waits in it as host. Players say when
   they are ready, as in any room, but nobody presses start: the server starts the match
-  10 s after everybody (two players at least) is ready, 5 s once the room is full
-  (`LanAutoStartService`). A device that cannot reach a room's host leaves by itself and asks
+  10 s after everybody is ready, 5 s once the room is full (`LanAutoStartService`). One player
+  nobody has joined is a match too - the computer-flown players take every other seat
+  (`BATTLE_ROYALE.bots`) - after 20 s, to give somebody the time to turn up, or as soon as that
+  player says so (`LanMultiplayer.canStartAlone`). A device that cannot reach a room's host leaves by itself and asks
   for another room (`LanMultiplayer.tryAnotherRoom`); a room whose host leaves before the
   start sends its players looking again.
 * **Private** - listed nowhere. For friends anywhere: one opens it and passes the code on.

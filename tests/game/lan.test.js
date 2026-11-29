@@ -10,7 +10,7 @@ import { unpackSnapshot } from '../../src/game/net/lobby/matchSnapshot.js';
 import { ICE_SERVERS, NET, cleanIceServers } from '../../src/game/net/netConfig.js';
 import { LINK_STATUS } from '../../src/game/net/transport/PeerLink.js';
 import { PHASE } from '../../src/game/state/GameSession.js';
-import { FAKE_AUTO_START_SECONDS } from './support/fakeLobby.js';
+import { FAKE_AUTO_START_ALONE_SECONDS, FAKE_AUTO_START_SECONDS } from './support/fakeLobby.js';
 import { STEP_COSTS, gathered, humans, killQuietly, lanParty, measured, refereedMatch, strangers } from './support/lanParty.js';
 
 // ---- Devices ---------------------------------------------------------------------------------
@@ -587,7 +587,7 @@ test('quick match opens a public room for the first player and puts the next one
     await tim.lan.quickMatch();
     assert.equal(tim.state.room.visibility, ROOM_VISIBILITY.PUBLIC);
     assert.equal(tim.state.matching, true);
-    assert.equal(tim.state.startsAt, null, 'one pilot is not a match');
+    assert.equal(tim.state.startsAt, 1_000_000 + FAKE_AUTO_START_ALONE_SECONDS * 1000, 'one pilot alone waits longer, for somebody to turn up');
     assert.deepEqual(await server.createLobby({}).listRooms(), [], 'a public room is on no network\'s list');
 
     await ann.lan.quickMatch();
@@ -597,6 +597,8 @@ test('quick match opens a public room for the first player and puts the next one
     assert.equal(ann.state.room.code, tim.state.room.code);
     assert.equal(bo.state.room.code, tim.state.room.code);
     assert.deepEqual(tim.state.room.players.map((player) => player.ready), [true, false, false], 'being matched in is not being ready: each pilot says so');
+    assert.equal(tim.state.startsAt, null, 'and with somebody to wait for, Tim\'s own countdown is off');
+    assert.equal(tim.lan.canStartAlone, false);
     await ann.lan.setReady(true);
     assert.equal(tim.state.startsAt, null, 'the countdown waits for Bo too');
     await bo.lan.setReady(true);
@@ -778,7 +780,64 @@ test('leaving a quick match stops the search', async () => {
     await settle();
 
     assert.deepEqual([ann.state.room, ann.state.matching, ann.state.startsAt], [null, false, null]);
-    assert.equal(tim.state.startsAt, null, 'and Tim, alone again, is no longer being counted down');
+    assert.equal(tim.state.startsAt, 1_000_000 + FAKE_AUTO_START_ALONE_SECONDS * 1000, 'and Tim, alone again, waits for somebody else as he did at first');
+});
+
+for (const mode of [GAME_MODE.EVACUATION, GAME_MODE.CONQUEST]) {
+    test(`a quick match nobody else joins starts all the same, with computer-flown players in every other seat (${mode})`, async () => {
+        const { server, devices: [tim], settle, run } = await strangers(['Tim']);
+        await tim.lan.setGameMode(mode);
+        await tim.lan.quickMatch();
+        await settle();
+        assert.equal(tim.state.room.players.length, 1);
+        assert.equal(tim.lan.canStartAlone, true);
+        assert.equal(tim.state.startsAt, 1_000_000 + FAKE_AUTO_START_ALONE_SECONDS * 1000);
+        assert.ok(FAKE_AUTO_START_ALONE_SECONDS > FAKE_AUTO_START_SECONDS);
+
+        server.startDueRooms();
+        run(1);
+
+        assert.equal(tim.session.phase, PHASE.PLAYING);
+        assert.equal(tim.ui.match.mode, mode);
+        assert.deepEqual([tim.state.matching, tim.state.startsAt, tim.state.error], [false, null, null]);
+        assert.deepEqual(humans(tim), ['Tim']);
+        const { players } = tim.ui.match;
+        assert.equal(players.length, BATTLE_ROYALE.bots.fillTo, 'every seat is taken');
+        assert.equal(players.filter((player) => player.bot).length, BATTLE_ROYALE.bots.fillTo - 1);
+        // All three sides are in it, and Tim has comrades on his: a match, not a pilot against the rest.
+        const sides = new Set(players.map((player) => player.faction));
+        assert.equal(sides.size, 3, [...sides].join());
+        const mine = players.find((player) => !player.bot).faction;
+        assert.ok(players.filter((player) => player.bot && player.faction === mine).length >= 1, 'computer-flown players on his side too');
+        // And it is played: the match goes on for a while without being decided for want of people.
+        run(20);
+        assert.equal(tim.session.phase, PHASE.PLAYING);
+        assert.equal(tim.ui.match.over ?? null, null);
+    });
+}
+
+test('a pilot alone in a quick match need not wait out the countdown; with somebody else in the room it is the room\'s again', async () => {
+    const { devices: [tim, ann], settle, run } = await strangers(['Tim', 'Ann']);
+    await ann.lan.quickMatch();
+    await settle();
+    assert.equal(ann.lan.canStartAlone, true);
+    await ann.lan.leaveRoom();
+
+    await tim.lan.createPrivateRoom();
+    assert.equal(tim.lan.canStartAlone, false, 'a room of one\'s own has its start button');
+    await tim.lan.leaveRoom();
+    await tim.lan.quickMatch();
+    await settle();
+    assert.equal(tim.lan.canStartAlone, true);
+
+    await tim.lan.startMatch();
+    run(1);
+
+    assert.equal(tim.state.error, null);
+    assert.equal(tim.session.phase, PHASE.PLAYING);
+    assert.deepEqual(humans(tim), ['Tim']);
+    assert.equal(tim.ui.match.players.length, BATTLE_ROYALE.bots.fillTo);
+    assert.equal(tim.lan.canStartAlone, false, 'the match is on');
 });
 
 test('a private room is found by nobody and joined with its code from anywhere', async () => {

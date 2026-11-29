@@ -315,6 +315,9 @@ function Room({ lan, onStart, onOpenShipPage }) {
     // start button and no options - only, like every host, the power to put a player out.
     const isPublic = room.visibility === ROOM_VISIBILITY.PUBLIC;
     const everybodyReady = room.players.every((player) => player.ready);
+    // Nobody else in a public room: it starts all the same, after a longer countdown or when its
+    // one player says so, with computer-flown players in the other seats.
+    const startsAlone = lan.canStartAlone;
     // Every device links to every other (any of them may be given the match to run): each row
     // shows this device's link to that player, and "linked" is being linked to somebody.
     const linkOf = (player) => (player.playerId === me?.playerId ? null : links[player.playerId] ?? LINK_STATUS.CONNECTING);
@@ -336,7 +339,7 @@ function Room({ lan, onStart, onOpenShipPage }) {
             </div>
             {isPublic && inLobby && (
                 <p className={`eod-lan-countdown ${startsIn !== null ? 'eod-lan-countdown--on' : ''}`} role="status">
-                    {startsIn !== null ? t('mp.global.startsIn', { seconds: startsIn })
+                    {startsIn !== null ? t(startsAlone ? 'mp.global.startsInAlone' : 'mp.global.startsIn', { seconds: startsIn })
                         : !linked ? t('mp.global.linking')
                             : room.players.length > 1 && !everybodyReady ? t('mp.global.waitingReady')
                                 : t('mp.global.waiting', { count: room.players.length, max: room.maxPlayers })}
@@ -366,6 +369,12 @@ function Room({ lan, onStart, onOpenShipPage }) {
                     <button type="button" className="eod-button eod-button--primary" disabled={!lan.canStart} onClick={start}>
                         {t('mp.lan.start')}
                         {!lan.canStart && <small>{t('mp.lan.startWaiting')}</small>}
+                    </button>
+                )}
+                {startsAlone && (
+                    <button type="button" className="eod-button eod-button--primary" onClick={start}>
+                        {t('mp.global.startNow')}
+                        <small>{t('mp.global.startNowHint', { count: BATTLE_ROYALE.bots.fillTo - 1 })}</small>
                     </button>
                 )}
                 {!lan.isHost && (

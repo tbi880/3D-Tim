@@ -2,8 +2,10 @@ import { LobbyError } from '../../../src/game/net/lobby/LobbyClient.js';
 import { LINK_STATUS } from '../../../src/game/net/transport/PeerLink.js';
 import { createMemoryLinkPair } from '../../../src/game/net/transport/MemoryLink.js';
 
-/** A public room's countdown in the fake server (the real one's is the backend's LanRoomManager.AutoStartDelay). */
+/** A public room's countdown in the fake server (the real one's is the backend's LanRoomManager.AutoStartDelay)... */
 export const FAKE_AUTO_START_SECONDS = 10;
+/** ...and the longer one of a room with one player alone in it (the backend's AutoStartDelayAlone). */
+export const FAKE_AUTO_START_ALONE_SECONDS = 20;
 
 /**
  * A stand-in for the lobby server and for WebRTC, in memory, so several LanMultiplayer
@@ -381,13 +383,14 @@ export class FakeLobbyServer {
     }
 
     countingDown(room) {
-        return room.visibility === 'Public' && room.state === 'Lobby' && room.players.length >= 2 && room.players.every((entry) => entry.ready);
+        return room.visibility === 'Public' && room.state === 'Lobby' && room.players.length > 0 && room.players.every((entry) => entry.ready);
     }
 
     snapshot(room) {
         const { removed, hosting, start, ...shown } = room;
         shown.players = room.players.map(({ fitness, token, ...player }) => player);
-        return JSON.parse(JSON.stringify({ ...shown, startsInSeconds: this.countingDown(room) ? FAKE_AUTO_START_SECONDS : null }));
+        const startsInSeconds = !this.countingDown(room) ? null : room.players.length === 1 ? FAKE_AUTO_START_ALONE_SECONDS : FAKE_AUTO_START_SECONDS;
+        return JSON.parse(JSON.stringify({ ...shown, startsInSeconds }));
     }
 
     toRoom(room, action) {

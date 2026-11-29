@@ -184,7 +184,7 @@ function lobbyRoom(game, state, lanState, t, view, exitItem) {
     const lines = [`${t(`mp.room.${room.visibility ?? ROOM_VISIBILITY.NETWORK}`)} · ${t(gameModeText(room.mode).name)} · ${t('mp.lan.roomCode')}  ${room.code}`];
     if (isPublic && inLobby) {
         const seconds = lanState.startsAt === null ? null : Math.max(0, Math.ceil((lanState.startsAt - Date.now()) / 1000));
-        lines.push(seconds !== null ? t('mp.global.startsIn', { seconds })
+        lines.push(seconds !== null ? t(lan.canStartAlone ? 'mp.global.startsInAlone' : 'mp.global.startsIn', { seconds })
             : room.players.length > 1 && !Object.values(links).includes(LINK_STATUS.OPEN) ? t('mp.global.linking')
                 : room.players.length > 1 && !room.players.every((player) => player.ready) ? t('mp.global.waitingReady')
                     : t('mp.global.waiting', { count: room.players.length, max: room.maxPlayers }));
@@ -211,7 +211,14 @@ function lobbyRoom(game, state, lanState, t, view, exitItem) {
         left: pieceRow(-1), right: pieceRow(1), select: pieceRow(1),
     });
     if (isPublic && lan.isHost) {
-        // Nothing to set, nothing to start.
+        // Nothing to set, and nothing to start - unless nobody else is here: then the countdown need not be waited out.
+        if (lan.canStartAlone) {
+            items.push({
+                label: t('mp.global.startNow'),
+                sub: t('mp.global.startNowHint', { count: BATTLE_ROYALE.bots.fillTo - 1 }),
+                select: () => { sound.unlock(); lan.startMatch(); },
+            });
+        }
     } else if (lan.isHost) {
         if (inLobby) items.push(modeRow(lan, knownGameMode(room.mode), t));
         const paces = Object.keys(BATTLE_ROYALE.paces);
