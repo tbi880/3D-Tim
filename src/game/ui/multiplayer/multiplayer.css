@@ -447,6 +447,9 @@
 .eod-outro--spoils.eod-outro--won .eod-cinematic-title { color: #ffe9a8; text-shadow: 0 0 18px #ffb648, 0 0 60px #ff8a1f; animation: eod-outro-rise var(--eod-outro-seconds, 5s) ease-out both; }
 .eod-outro--purge .eod-cinematic-title { color: #ffd9c2; text-shadow: 0 0 16px #000, 0 0 44px rgba(255, 120, 60, 0.55); animation-delay: 0.3s; }
 .eod-outro--purge .eod-outro-text { color: rgba(255, 232, 220, 0.92); animation-delay: 0.9s; }
+.eod-outro--last.eod-outro--won .eod-cinematic-title { color: #ffe9a8; text-shadow: 0 0 18px #ffb648, 0 0 60px #ff8a1f; animation: eod-outro-rise var(--eod-outro-seconds, 4.5s) ease-out both; }
+.eod-outro--last.eod-outro--lost .eod-cinematic-title { text-shadow: 0 0 16px #000, 0 0 44px rgba(255, 60, 60, 0.6); animation-delay: 0.2s; }
+.eod-outro--last .eod-outro-text { animation-delay: 0.8s; }
 .eod-outro--fall .eod-cinematic-title { color: #ffd9c2; text-shadow: 0 0 16px #000, 0 0 44px rgba(255, 120, 60, 0.55); animation-delay: 0.8s; }
 .eod-outro--fall .eod-outro-text { color: rgba(255, 232, 220, 0.92); animation-delay: 1.5s; }
 @keyframes eod-outro-rise { from { opacity: 0; transform: scale(0.8); letter-spacing: 0.05em; } 18% { opacity: 1; transform: scale(1); } to { opacity: 1; transform: scale(1.08); letter-spacing: 0.26em; } }

@@ -45,7 +45,8 @@ mined (`ConquestScore` in `ui/multiplayer/MatchHud.jsx`) in place of the collaps
 story of its own before the match (`modes/conquest/conquestShow.js`, staged by
 `ConquestIntroStage.js`: the fleet arrives with its reserves gone, the stations to mine, the
 rivals who want them too) and after it (`conquestEnding.js`, staged by `ConquestEndingStage.js`:
-the fleets that ran dry lie dead in space, and the winners' lances finish them). Twice a match
+the fleets that ran dry lie dead in space; the winners' line falls in, takes aim, and finishes
+them volley by volley, the flagships last, under every gun at once). Twice a match
 (`CONQUEST.protection`: once between minutes 5 and 7, once between 12 and 14) the side that is
 behind is protected for a minute - of the Federation and the Umbra the one holding fewer
 planets, nobody when they are level, never the pirates - and taking a station pays its pilots

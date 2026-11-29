@@ -6,16 +6,18 @@ import { CONQUEST } from '../../src/game/config/conquest.js';
 import { FACTION } from '../../src/game/config/gameConfig.js';
 import { SECTORS } from '../../src/game/config/sectors.js';
 import { SHIP_CLASSES } from '../../src/game/config/shipClasses.js';
+import { GAME_EVENTS } from '../../src/game/core/EventBus.js';
 import { areHostile } from '../../src/game/core/systems/damage.js';
 import { translate } from '../../src/game/i18n/index.js';
 import { introWords } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
 import { INTRO_ACT, introMoment } from '../../src/game/modes/battleRoyale/introShow.js';
 import { STATION_TAG, stationPose } from '../../src/game/modes/battleRoyale/station.js';
-import { CONQUEST_ENDING_ACT, GUN, Reckoning } from '../../src/game/modes/conquest/conquestEnding.js';
+import { CONQUEST_ENDING_ACT, GUN, MOMENT, Reckoning } from '../../src/game/modes/conquest/conquestEnding.js';
 import { CONQUEST_MODE } from '../../src/game/modes/conquest/ConquestMode.js';
 import { Arrival, CONQUEST_ACT, Standoff } from '../../src/game/modes/conquest/conquestShow.js';
 import { MATCH_PHASE } from '../../src/game/net/match/matchState.js';
 import { WARP_IN_DISTANCE } from '../../src/game/scene/effects/warpPath.js';
+import { SESSION_EVENTS } from '../../src/game/state/GameSession.js';
 import { createTestMatch } from './support/matchHarness.js';
 
 /**
@@ -281,23 +283,25 @@ const reckoning = (winner, viewer) => {
     const near = won ? [winner] : [viewer, ...others.filter((side) => side !== viewer)];
     return new Reckoning({ station: stationOf(OUTRO.planet), timing: OUTRO, won, near: near.map(fleetOf), far: (won ? others : [winner]).map(fleetOf) });
 };
+const everyShip = PLAYER_FACTIONS.reduce((sum, side) => sum + listed(OUTRO.fleets[side]).length, 0);
+const [PURGE_AT, LAST_AT] = [OUTRO.spoils.seconds, OUTRO.spoils.seconds + OUTRO.purge.seconds];
 
 test('the reckoning: the winner\'s fleet in a firing line, everybody else\'s adrift before it - whichever side the viewer is of', () => {
     for (const winner of PLAYER_FACTIONS) {
         for (const viewer of PLAYER_FACTIONS) {
             const show = reckoning(winner, viewer);
             const label = `${winner} won, seen by ${viewer}`;
-            assert.equal(show.seconds, OUTRO.spoils.seconds + OUTRO.purge.seconds);
-            assert.equal(show.act(0), CONQUEST_ENDING_ACT.SPOILS);
-            assert.equal(show.act(OUTRO.spoils.seconds + 0.01), CONQUEST_ENDING_ACT.PURGE);
+            assert.equal(show.seconds, OUTRO.spoils.seconds + OUTRO.purge.seconds + OUTRO.last.seconds);
+            assert.deepEqual([0, PURGE_AT + 0.01, LAST_AT + 0.01, show.seconds].map((second) => show.act(second)),
+                [CONQUEST_ENDING_ACT.SPOILS, CONQUEST_ENDING_ACT.PURGE, CONQUEST_ENDING_ACT.LAST, CONQUEST_ENDING_ACT.LAST]);
             const [own, ...rest] = show.ships;
             assert.deepEqual([own.viewer, own.winner], [true, viewer === winner], label);
-            assert.equal(rest.length, PLAYER_FACTIONS.reduce((sum, side) => sum + listed(OUTRO.fleets[side]).length, 0), label);
+            assert.equal(rest.length, everyShip, label);
             assert.ok(rest.every((ship) => ship.winner === (ship.faction === winner)), label);
 
             const place = (index, elapsed) => {
                 const [position, quaternion] = [new Vector3(), new Quaternion()];
-                return { shot: show.placeShip(index, elapsed, position, quaternion), position, quaternion };
+                return { ...show.placeShip(index, elapsed, position, quaternion), position, quaternion };
             };
             // The eye is the viewer's own ship: it drifts the way it looks and never turns.
             const [start, end] = [place(0, 0), place(0, show.seconds)];
@@ -307,6 +311,7 @@ test('the reckoning: the winner\'s fleet in a firing line, everybody else\'s adr
                 if (ship.viewer) return;
                 const [early, late] = [place(index, 0), place(index, OUTRO.spoils.seconds)];
                 assert.ok(early.position.distanceTo(late.position) < 1e-9, 'nobody goes anywhere');
+                assert.deepEqual([late.due, late.left, late.shot], [true, 0, false], 'everybody is there before the guns take aim');
                 const to = early.position.clone().sub(start.position);
                 assert.ok(to.dot(show.look) > SHIP_CLASSES[ship.classId].radius, `${label}: ${ship.faction}'s ${ship.classId} is in front of the eye`);
                 if (ship.winner) {
@@ -329,54 +334,125 @@ test('the reckoning: the winner\'s fleet in a firing line, everybody else\'s adr
     }
 });
 
-test('the reckoning: every gun takes aim, they fire together, and nothing of the others is left - a viewer who lost goes last', () => {
+test('the reckoning: whoever won sees the rest of their fleet drop out of warp into the firing line; seen from the other side it is whole', () => {
+    const [first, final] = OUTRO.spoils.arrive;
+    for (const winner of PLAYER_FACTIONS) {
+        const show = reckoning(winner, winner);
+        const late = show.ships.map((ship, index) => ({ ship, index })).filter(({ ship }) => ship.landsAt !== null);
+        // The flagship is there from the first; its escorts come one after another.
+        // (But one whose streak would come too near the eye: that one is there already.)
+        const escorts = listed(OUTRO.fleets[winner]).length - 1;
+        assert.ok(late.length >= escorts - 2 && late.length <= escorts, `${winner}: ${late.length} of ${escorts}`);
+        assert.ok(late.every(({ ship }) => ship.winner && ship.escort && !ship.viewer));
+        const landings = late.map(({ ship }) => ship.landsAt);
+        assert.deepEqual([landings[0], landings.at(-1)], [first, final]);
+        assert.ok(landings.every((second, turn) => turn === 0 || second > landings[turn - 1]), `${winner}: ${landings}`);
+        assert.ok(final < show.aimAt - 1, 'the line is whole well before it takes aim');
+        const eye = show.ships[0].position;
+        for (const { ship, index } of late) {
+            const [position, quaternion] = [new Vector3(), new Quaternion()];
+            assert.equal(show.placeShip(index, ship.landsAt - OUTRO.spoils.warp - 0.01, position, quaternion).due, false);
+            const coming = show.placeShip(index, ship.landsAt - OUTRO.spoils.warp / 2, position, quaternion);
+            assert.ok(coming.due && Math.abs(coming.left - OUTRO.spoils.warp / 2) < 1e-9);
+            assert.deepEqual(show.placeShip(index, ship.landsAt, position, quaternion), { due: true, left: 0, shot: false });
+            // (A ship dropping out of warp is a streak kilometres long along its nose: it is not to go through the eye.)
+            const miss = missBy(ship.position, forwardOf(ship.quaternion), eye, WARP_IN_DISTANCE);
+            assert.ok(miss > OUTRO.spoils.clear + SHIP_CLASSES[ship.classId].radius, `${winner}: the streak of ${ship.classId} passes ${Math.round(miss)} m from the eye`);
+        }
+        for (const viewer of PLAYER_FACTIONS.filter((side) => side !== winner)) {
+            assert.ok(reckoning(winner, viewer).ships.every((ship) => ship.landsAt === null), `${winner} won, seen by ${viewer}`);
+        }
+    }
+});
+
+test('the reckoning: the guns take aim; one shot; volley after volley through the small craft; the whole line at the flagships - a viewer who lost goes last, alone', () => {
+    const { purge, last } = OUTRO;
     for (const viewer of [DAWN, PIRATE]) {
         const show = reckoning(DAWN, viewer);
         const won = viewer === DAWN;
-        const shotsAt = (elapsed) => {
+        const shotsAt = (elapsed, kind = null) => {
             const shots = [];
             show.shots(elapsed, (gun, mark, what, share) => shots.push({ gun, mark, what, share }));
-            return shots;
+            return kind ? shots.filter(({ what }) => what === kind) : shots;
         };
-        assert.deepEqual(shotsAt(OUTRO.spoils.seconds - 0.01), [], 'the first act is only the picture');
-        assert.deepEqual(show.volleys, OUTRO.purge.volleys.map((share) => OUTRO.spoils.seconds + OUTRO.purge.seconds * share));
+        const placesOf = (shots) => shots.map(({ mark }) => mark).sort((a, b) => a - b);
+        const shotAt = (index, elapsed) => show.placeShip(index, elapsed, new Vector3(), new Quaternion()).shot;
+        assert.deepEqual(shotsAt(PURGE_AT + purge.aim - 0.01), [], 'nothing until the guns take aim');
+        assert.equal(show.aimAt, PURGE_AT + purge.aim);
+        assert.deepEqual(show.volleys, [purge.first, ...purge.volleys].map((second) => PURGE_AT + second));
+        assert.ok(show.volleys.every((second, turn) => turn < 2 || second - show.volleys[turn - 1] < show.volleys[turn - 1] - show.volleys[turn - 2]), 'faster and faster');
+        assert.equal(show.finaleAt, PURGE_AT + purge.finale.at);
 
         const marks = show.ships.map((ship, index) => ({ ship, index })).filter(({ ship }) => !ship.winner);
         assert.equal(marks.length, show.ships.filter((ship) => ship.faction !== DAWN || (ship.viewer && !won)).length);
-        // Before the first volley: a line of light from a gun to each mark of that volley, growing.
+        const small = marks.filter(({ ship }) => !ship.poured && !ship.viewer);
+        const great = marks.filter(({ ship }) => ship.poured);
+        assert.deepEqual(great.map(({ index }) => index), show.great);
+        assert.deepEqual(great.map(({ ship }) => ship.classId).sort(), ['bulwark', 'warden'], 'the flagships are for the end');
+        assert.ok(show.guns.length > 0 && show.guns.every((gun) => show.ships[gun].winner && !show.ships[gun].viewer), 'the guns are the firing line\'s - never the viewer\'s own');
+
+        // Before the one shot: a line of light to the one ship it is for, and one to each flagship, growing.
+        const example = small.filter(({ ship }) => ship.volley === 0);
+        assert.equal(example.length, 1);
         const aiming = shotsAt(show.volleys[0] - 0.2);
-        assert.ok(aiming.length > 0 && aiming.every(({ what, share }) => what === GUN.AIM && share > 0 && share < 1));
-        assert.deepEqual(aiming.map(({ mark }) => mark).sort(), marks.filter(({ ship }) => ship.volley === 0).map(({ index }) => index).sort());
+        assert.ok(aiming.every(({ what, share }) => what === GUN.AIM && share > 0 && share < 1));
+        assert.deepEqual(placesOf(aiming), [...example, ...great].map(({ index }) => index).sort((a, b) => a - b));
+        // The one shot, then the volleys: a beam for each mark of each.
         for (const [turn, firedAt] of show.volleys.entries()) {
-            const volley = shotsAt(firedAt + OUTRO.purge.burst / 2).filter(({ what }) => what === GUN.FIRE);
-            assert.deepEqual(volley.map(({ mark }) => mark).sort(), marks.filter(({ ship }) => ship.volley === turn).map(({ index }) => index).sort(), `volley ${turn}: one beam for each of its marks`);
-            assert.ok(volley.length >= marks.length / show.volleys.length - 1, 'the marks are shared out between the volleys');
+            const volley = shotsAt(firedAt + purge.burst / 2, GUN.FIRE);
+            const due = small.filter(({ ship }) => ship.volley === turn);
+            assert.deepEqual(placesOf(volley), due.map(({ index }) => index), `volley ${turn}: one beam for each of its marks`);
+            assert.ok(turn === 0 ? volley.length === 1 : volley.length >= Math.floor((small.length - 1) / (show.volleys.length - 1)), `volley ${turn}: ${volley.length}`);
             for (const { gun, mark } of volley) {
-                assert.deepEqual([show.ships[gun].winner, show.ships[gun].viewer, show.ships[mark].winner], [true, false, false], 'a gun of the firing line - never the viewer\'s own - at one of the others');
+                assert.ok(show.guns.includes(gun));
                 const lostAt = show.ships[mark].fallsAt;
-                assert.ok(lostAt > firedAt && lostAt < firedAt + 1.5, `hit, then lost (${lostAt - firedAt} s)`);
+                assert.ok(lostAt > firedAt && lostAt < firedAt + 1, `hit, then lost (${lostAt - firedAt} s)`);
             }
-            assert.deepEqual(shotsAt(firedAt + OUTRO.purge.burst + 0.01).filter(({ what }) => what === GUN.FIRE), []);
+            assert.ok(shotsAt(firedAt + purge.burst + 0.01, GUN.FIRE).every(({ mark }) => show.ships[mark].volley > turn), 'a burst, and it is over');
         }
+        assert.equal(small.filter(({ ship }) => ship.volley >= 1 && ship.volley < show.volleys.length).length, small.length - 1, 'every small ship is somebody\'s mark');
         // The farthest go first.
         const eye = show.ships[0].position;
-        const byVolley = (turn) => marks.filter(({ ship }) => ship.volley === turn && !ship.viewer).map(({ ship }) => ship.position.distanceTo(eye));
-        assert.ok(Math.min(...byVolley(0)) >= Math.max(...byVolley(show.volleys.length - 1)) - 1e-6);
-        for (const { ship, index } of marks) {
-            assert.equal(show.placeShip(index, ship.fallsAt - 0.01, new Vector3(), new Quaternion()), false);
-            assert.equal(show.placeShip(index, ship.fallsAt, new Vector3(), new Quaternion()), true);
+        const byVolley = (turn) => small.filter(({ ship }) => ship.volley === turn).map(({ ship }) => ship.position.distanceTo(eye));
+        assert.ok(Math.min(...byVolley(1)) >= Math.max(...byVolley(show.volleys.length - 1)) - 1e-6);
+        // The end of it: every gun at once, at the flagships, for as long as it takes.
+        assert.ok(show.finaleAt > show.volleys.at(-1) + purge.burst);
+        assert.ok(small.every(({ ship }) => ship.fallsAt < show.finaleAt), 'only the flagships are left by then');
+        for (const share of [0.1, 0.5, 0.9]) {
+            const pouring = shotsAt(show.finaleAt + purge.finale.seconds * share);
+            assert.ok(pouring.every(({ what }) => what === GUN.POUR));
+            assert.deepEqual(pouring.map(({ gun }) => gun), show.guns, 'the whole line');
+            assert.deepEqual([...new Set(placesOf(pouring))], show.great, 'shared between the flagships');
+            assert.ok(Math.abs(pouring[0].share - share) < 1e-9);
         }
+        for (const { ship } of great) assert.ok(ship.fallsAt >= show.finaleAt + purge.finale.fall && ship.fallsAt < show.finaleAt + purge.finale.seconds, 'they go under it');
+        assert.ok(Math.max(...great.map(({ ship }) => ship.fallsAt)) + purge.finale.breakup < LAST_AT, 'and have blown up before the last act');
+        for (const { ship, index } of marks) assert.deepEqual([shotAt(index, ship.fallsAt - 0.01), shotAt(index, ship.fallsAt)], [false, true]);
         show.ships.forEach((ship, index) => {
-            if (ship.winner) assert.equal(show.placeShip(index, show.seconds, new Vector3(), new Quaternion()), false, 'nothing happens to the firing line');
+            if (ship.winner) assert.equal(shotAt(index, show.seconds), false, 'nothing happens to the firing line');
         });
+
+        // What is heard and felt: the charge, each volley, the charge again, the whole line.
+        const heard = show.moments.map(({ what }) => what);
+        const volleys = show.volleys.map(() => MOMENT.VOLLEY);
+        assert.deepEqual(heard, [MOMENT.CHARGE, ...volleys, MOMENT.CHARGE, MOMENT.FINALE, ...(won ? [] : [MOMENT.CHARGE, MOMENT.VOLLEY])]);
+        assert.ok(show.moments.every(({ at, seconds }, turn) => seconds > 0 && (turn === 0 || at >= show.moments[turn - 1].at)), 'in order');
+        assert.deepEqual([show.moments[0].at, show.moments[0].at + show.moments[0].seconds], [show.aimAt, show.volleys[0]], 'the charge lasts until the shot');
+        assert.equal(show.moments.find(({ what }) => what === MOMENT.FINALE).at, show.finaleAt);
+
         if (won) {
-            assert.equal(show.ownFallsAt, null);
-            assert.ok(show.seconds - Math.max(...marks.map(({ ship }) => ship.fallsAt)) > 1.5, 'the winners look at what is left for a while');
+            assert.deepEqual([show.ownAimedAt, show.ownFallsAt], [null, null]);
+            assert.deepEqual(shotsAt(LAST_AT + last.shot), [], 'the last act is only the wrecks');
+            assert.equal(show.fade(show.seconds - OUTRO.dark - 0.01), 0, 'the winners look at them to the end');
         } else {
-            assert.equal(show.ownFallsAt, show.ships[0].fallsAt);
-            assert.ok(marks.every(({ ship }) => ship.viewer || ship.fallsAt < show.ownFallsAt), 'the viewer sees everybody else go first');
+            const [mine] = show.ships;
+            assert.deepEqual([show.ownAimedAt, mine.firedAt, show.ownFallsAt], [LAST_AT + last.aim, LAST_AT + last.shot, mine.fallsAt]);
+            assert.ok(marks.every(({ ship }) => ship.viewer || ship.fallsAt + 2 < show.ownAimedAt), 'the viewer sees everybody else go first');
+            assert.deepEqual(shotsAt(show.ownAimedAt - 0.01), []);
+            assert.deepEqual(shotsAt(mine.firedAt - 0.5).map(({ mark, what }) => [mark, what]), [[0, GUN.AIM]], 'one line of light comes round to their own ship');
+            assert.deepEqual(shotsAt(mine.firedAt + 0.01).map(({ mark, what }) => [mark, what]), [[0, GUN.FIRE]]);
             assert.equal(show.fade(show.ownFallsAt), 0);
-            assert.equal(show.fade(show.ownFallsAt + OUTRO.dark), 1, 'and the dark comes with their own ship');
+            assert.equal(show.fade(show.ownFallsAt + OUTRO.dark), 1, 'and the dark comes with it');
             assert.ok(show.ownFallsAt + OUTRO.dark < show.seconds);
         }
     }
@@ -384,7 +460,7 @@ test('the reckoning: every gun takes aim, they fire together, and nothing of the
 
 test('the ending\'s words are there in every language, for whoever won and whoever did not', () => {
     for (const locale of ['zh', 'en']) {
-        const said = ['won', 'lost'].flatMap((kind) => [`mp.conquest.outro.${kind}`, `mp.conquest.outro.purge.${kind}`])
+        const said = ['won', 'lost'].flatMap((kind) => [`mp.conquest.outro.${kind}`, `mp.conquest.outro.purge.${kind}`, `mp.conquest.outro.last.${kind}`])
             .flatMap((words) => [translate(locale, `${words}.title`), translate(locale, `${words}.text`, { faction: 'X' })]);
         assert.ok(said.every((line) => line && !line.startsWith('mp.') && !line.includes('{')), `${locale}: ${said}`);
         assert.ok(!translate(locale, 'mp.conquest.outro.mined').startsWith('mp.'));
@@ -403,11 +479,20 @@ function decided(winnerId = 'host') {
     const of = (won) => match.devices.filter((device) => (mode.contestants.get(device.id).faction === winner) === won);
     return { match, mode, winner, winners: of(true), losers: of(false) };
 }
+/** Everything of one kind a device's world (or its session) says from now on. */
+const listen = (events, name) => {
+    const heard = [];
+    events.on(name, (event) => heard.push(event));
+    return heard;
+};
 
-test('a conquest match that somebody won plays the reckoning before the result: the spoils, then the purge', () => {
+test('a conquest match that somebody won plays the reckoning before the result: the spoils, and the winner\'s line falling in', () => {
     const { match, winner } = decided();
-    match.run(1);
+    const flashes = new Map(match.devices.map((device) => [device, listen(device.world.events, GAME_EVENTS.WARP_FLASH)]));
+    match.run(0.5);
     const sector = STAR_SYSTEM.planets.find((planet) => planet.id === OUTRO.planet).sectorId;
+    const escorts = listed(OUTRO.fleets[winner]).length - 1;
+    const castOf = (device) => device.world.ships.filter((ship) => !ship.hasTag(STATION_TAG));
     for (const device of match.devices) {
         const won = sideOf(device) === winner;
         assert.equal(device.ui.match.phase, MATCH_PHASE.OVER);
@@ -423,8 +508,9 @@ test('a conquest match that somebody won plays the reckoning before the result: 
         assert.deepEqual(world.captureMarks.map((mark) => [mark.progress, mark.color, mark.label]), [[1, SIDE_COLORS[winner], translate('en', 'mp.conquest.outro.mined')]], 'the winner\'s ring, whole');
         assert.equal(world.beams.length, 0);
         // Everybody is there: each side's fleet and its players' ships, under their names - the device's own is the eye.
-        const cast = world.ships.filter((ship) => !ship.hasTag(STATION_TAG));
-        assert.equal(cast.length, PLAYER_FACTIONS.reduce((sum, side) => sum + listed(OUTRO.fleets[side]).length, 0) + match.devices.length);
+        // (But the escorts of the winner's flagship, before whoever won: those are still to come.)
+        const cast = castOf(device);
+        assert.equal(cast.length, everyShip + match.devices.length - (won ? escorts : 0), device.id);
         assert.equal(world.player.pilotId, device.id);
         assert.deepEqual(cast.filter((ship) => ship.pilotId != null && ship !== world.player).map((ship) => ship.pilotId).sort(), match.devices.map((other) => other.id).filter((id) => id !== device.id).sort());
         // Whoever did not win has nothing left to burn.
@@ -432,18 +518,93 @@ test('a conquest match that somebody won plays the reckoning before the result: 
         assert.equal(world.player.powerless, !won);
     }
 
-    match.run(OUTRO.spoils.seconds + OUTRO.purge.seconds * OUTRO.purge.volleys[0] - 1.2);
+    // Half way through the arrivals: some are there, one is a streak coming in.
+    match.run((OUTRO.spoils.arrive[0] + OUTRO.spoils.arrive[1]) / 2 - 0.5);
     for (const device of match.devices) {
-        assert.equal(device.ui.matchOutro.act, CONQUEST_ENDING_ACT.PURGE);
-        assert.equal(device.ui.matchOutro.words, `mp.conquest.outro.purge.${sideOf(device) === winner ? 'won' : 'lost'}`);
-        assert.equal(device.ui.matchOutro.seconds, OUTRO.purge.seconds);
-        assert.ok(device.world.beams.length > 0 && device.world.beams.every((beam) => beam.kind === 'lanceCharge' && beam.color === SIDE_COLORS[winner] && beam.from.faction === winner), 'the firing line takes aim');
-        assert.ok(device.world.ships.every((ship) => ship.alive));
+        const won = sideOf(device) === winner;
+        const coming = castOf(device).filter((ship) => ship.warpTimer > 0);
+        const there = flashes.get(device).map(({ ship }) => ship);
+        if (!won) assert.deepEqual([coming.length, there.length], [0, 0], 'seen from the other side the line is whole from the first');
+        else {
+            assert.ok(there.length > 0 && there.length < escorts && there.every((ship) => ship.faction === winner && ship.pilotId == null), `${there.length} of ${escorts} have dropped out of warp`);
+            assert.ok(coming.length > 0 && coming.every((ship) => ship.faction === winner && !there.includes(ship)));
+        }
     }
-    match.run(0.3 + OUTRO.purge.burst / 2);
+    match.run((OUTRO.spoils.arrive[1] - OUTRO.spoils.arrive[0]) / 2 + 0.2);
+    for (const device of match.devices) {
+        assert.equal(castOf(device).length, everyShip + match.devices.length);
+        assert.ok(castOf(device).every((ship) => ship.alive && !(ship.warpTimer > 0) && ship.powerless === (ship.faction !== winner)));
+        assert.equal(flashes.get(device).length, sideOf(device) === winner ? escorts : 0);
+        assert.equal(device.ui.matchOutro.act, CONQUEST_ENDING_ACT.SPOILS);
+    }
+});
+
+test('the purge on each device: aim and charge, one shot, the volleys, the whole line\'s fire - heard and felt as it goes', () => {
+    const { match, winner } = decided();
+    const { purge } = OUTRO;
+    const heard = new Map(match.devices.map((device) => [device, {
+        charges: listen(device.world.events, GAME_EVENTS.LANCE_CHARGING),
+        volleys: listen(device.world.events, GAME_EVENTS.LANCE_FIRING),
+        cues: listen(device.session.events, SESSION_EVENTS.CUE),
+        blasts: listen(device.world.events, GAME_EVENTS.EXPLOSION),
+    }]));
+    /** Plays on until `second` of the ending. */
+    let ran = 0;
+    const run = (second) => { match.run(second - ran); ran = second; };
+
+    run(PURGE_AT + purge.first - 0.3);
+    for (const device of match.devices) {
+        const won = sideOf(device) === winner;
+        assert.equal(device.ui.matchOutro.act, CONQUEST_ENDING_ACT.PURGE);
+        assert.equal(device.ui.matchOutro.words, `mp.conquest.outro.purge.${won ? 'won' : 'lost'}`);
+        assert.equal(device.ui.matchOutro.seconds, purge.seconds);
+        assert.ok(device.world.beams.length > 1 && device.world.beams.every((beam) => beam.kind === 'lanceCharge' && beam.color === SIDE_COLORS[winner] && beam.from.faction === winner), 'the firing line takes aim');
+        assert.ok(device.world.ships.every((ship) => ship.alive));
+        const { charges, volleys } = heard.get(device);
+        assert.equal(charges.length, 1, 'the guns are heard charging');
+        assert.ok(Math.abs(charges[0].weapon.def.chargeTime - (purge.first - purge.aim)) < 1e-9, 'until they fire');
+        assert.equal(volleys.length, 0);
+    }
+    run(PURGE_AT + purge.first + purge.burst / 2);
     for (const device of match.devices) {
         const firing = device.world.beams.filter((beam) => beam.kind === 'cannon');
-        assert.ok(firing.length > 0 && firing.every((beam) => beam.from.faction === winner && beam.from !== device.world.player), 'the volley');
+        assert.equal(firing.length, 1, 'one shot, at one ship');
+        assert.ok(firing[0].from.faction === winner && firing[0].from !== device.world.player && firing[0].width === purge.width);
+        assert.equal(heard.get(device).volleys.length, 1);
+    }
+    run(PURGE_AT + purge.volleys.at(-1) + purge.burst / 2);
+    for (const device of match.devices) {
+        const firing = device.world.beams.filter((beam) => beam.kind === 'cannon');
+        assert.ok(firing.length > 1 && firing.every((beam) => beam.from.faction === winner && beam.from !== device.world.player), 'a volley');
+        assert.equal(heard.get(device).volleys.length, 1 + purge.volleys.length, 'every volley is heard');
+        assert.equal(heard.get(device).cues.filter(({ id }) => id === 'dawnCannon').length, 0);
+    }
+    run(PURGE_AT + purge.finale.at + purge.finale.fall - 0.1);
+    for (const device of match.devices) {
+        const { world } = device;
+        // Only the flagships of the losing sides are left, and every gun of the line is on them.
+        const left = world.ships.filter((ship) => ship.alive && ship.faction !== winner && !ship.hasTag(STATION_TAG) && ship !== world.player);
+        assert.deepEqual(left.map((ship) => ship.classId).sort(), PLAYER_FACTIONS.filter((side) => side !== winner).map((side) => OUTRO.fleets[side][0][0]).sort(), device.id);
+        const guns = world.ships.filter((ship) => ship.alive && ship.faction === winner && ship !== world.player);
+        assert.equal(world.beams.length, guns.length);
+        assert.ok(world.beams.every((beam) => beam.kind === 'cannon' && beam.width > purge.width && left.includes(beam.to)), 'the whole line');
+        assert.deepEqual([...new Set(world.beams.map((beam) => beam.to))].length, left.length);
+        const { cues, blasts, charges } = heard.get(device);
+        assert.equal(cues.filter(({ id }) => id === 'dawnCannon').length, 1, 'the heaviest gun there is: heard and felt');
+        assert.equal(charges.length, 2);
+        // The hulls are torn open under it before they go.
+        const strikes = blasts.filter((blast) => !blast.ship && blast.color === purge.finale.strikes.color);
+        assert.ok(strikes.length >= left.length * 3 && strikes.every(({ position }) => left.some((ship) => position.distanceTo(ship.position) < ship.boundingRadius)), `${strikes.length} blasts`);
+    }
+    run(LAST_AT + 0.3);
+    for (const device of match.devices) {
+        const won = sideOf(device) === winner;
+        assert.deepEqual(device.ui.matchOutro, {
+            winner, won, act: CONQUEST_ENDING_ACT.LAST, look: CONQUEST_ENDING_ACT.LAST,
+            words: `mp.conquest.outro.last.${won ? 'won' : 'lost'}`, seconds: OUTRO.last.seconds,
+        });
+        assert.equal(device.world.beams.length, 0);
+        assert.equal(device.world.player.alive, true, 'whoever lost is the last one left');
     }
 });
 
@@ -454,13 +615,23 @@ test('when the reckoning is over nothing of the losing sides is left; then the r
         device.world.events.on('explosion', ({ ship }) => { if (ship) seen.push(ship); });
         return [device, seen];
     }));
-    match.run(OUTRO.spoils.seconds + OUTRO.purge.seconds - 0.3);
+    const flagships = PLAYER_FACTIONS.map((side) => OUTRO.fleets[side][0][0]);
+    match.run(LAST_AT + OUTRO.last.shot - 0.5);
+    for (const device of losers) {
+        const { world } = device;
+        assert.equal(world.player.alive, true);
+        assert.deepEqual(world.beams.map((beam) => [beam.kind, beam.from.faction]), [['lanceCharge', winner]], 'one line of light comes round to the last ship');
+        assert.ok(world.beams[0].end.distanceTo(world.player.position) < 1e-6);
+    }
+    for (const device of winners) assert.equal(device.world.beams.length, 0);
+    match.run(OUTRO.last.seconds - OUTRO.last.shot + 0.5 - 0.3);
     for (const device of match.devices) {
         const { world } = device;
         assert.equal(device.session.phase, 'playing');
         const left = world.ships.filter((ship) => ship.alive && !ship.hasTag(STATION_TAG));
         assert.ok(left.length > 0 && left.every((ship) => ship.faction === winner), `${device.id}: ${left.map((ship) => ship.faction)}`);
-        assert.ok(wrecks.get(device).every((ship) => ship.faction !== winner && ship.breakupSeconds === OUTRO.purge.breakup));
+        assert.ok(wrecks.get(device).every((ship) => ship.faction !== winner
+            && ship.breakupSeconds === (flagships.includes(ship.classId) ? OUTRO.purge.finale.breakup : OUTRO.purge.breakup)));
         assert.equal(world.beams.length, 0);
         assert.ok(world.screenFade > 0.5, 'going dark');
     }

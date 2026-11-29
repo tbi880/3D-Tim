@@ -211,28 +211,39 @@ export const CONQUEST = Object.freeze({
      * (`distance`, `nearest`, `clear`, `spread`: see `intro.arrival`; `at` for the first fleet
      * and for the second, which stands `apart` times as far off); those across from it (`far`)
      * `gap` metres beyond the farthest of them (`distance`, `at`, `spread`: see
-     * `intro.rivals.others`; `alone`: where a single fleet's flagship is).
+     * `intro.rivals.others`; `alone`: where a single fleet's flagship is). `tumble`: how fast a
+     * dead ship turns over (radians a second, slowest and fastest). `cut`, `dark`: seconds the
+     * picture takes to come up, and to go dark.
      *
-     * `spoils`: the first act's seconds - the picture and its words. `purge`: the second act -
-     * from the share `aim` of its seconds every gun of the firing line draws a line of light
-     * (`aimWidth` metres) to its mark; at the shares `volleys` they fire together, a beam
-     * `width` metres thick for `burst` seconds, the farthest marks first; a ship that is hit is
-     * lost `fall[0]` seconds later (each next one of the same volley `fall[1]` after the one
-     * before), a big one's hull then breaking up in `breakup` seconds; whoever lost goes last,
-     * `own` seconds after the rest. `tumble`: how fast a dead ship turns over (radians a second,
-     * slowest and fastest). `cut`, `dark`: seconds the picture takes to come up, and to go dark.
+     * Three acts, each `seconds` long; every other time is seconds into its own act.
+     *  - `spoils`: the picture and its words. Whoever won sees the escorts of their fleet drop
+     *    out of warp into the line between `arrive[0]` and `arrive[1]`, each a streak for `warp`
+     *    seconds first (but one whose streak would pass within `clear` metres of the eye: that
+     *    one is there from the start).
+     *  - `purge`: from `aim` every gun of the firing line draws a line of light (`aimWidth`
+     *    metres) to its mark. At `first` one gun fires at one ship; then the `volleys`, a beam
+     *    `width` metres thick for `burst` seconds each, through the small craft, the farthest
+     *    first. A ship that is hit is lost `fall[0]` seconds later (each next one of the same
+     *    volley `fall[1]` after the one before). `finale`: at `at` the whole line fires at the
+     *    flagships together, up to `width` metres thick (at a hull of `hull` metres' radius or
+     *    more: thinner at a smaller one), for `seconds`; they are lost `fall` seconds
+     *    into it and break up for `breakup` seconds before the blast (a small ship's wreck:
+     *    `breakup` of the act); all that time, every `strikes.every` seconds, a blast `size` of
+     *    the hull's radius opens somewhere within `reach` of it.
+     *  - `last`: the wrecks. For whoever lost, a gun takes aim at their own ship at `aim` and
+     *    fires at `shot`.
      */
     outro: Object.freeze({
         planet: 'haven',
         seat: Object.freeze([-900, 900, 6600]),
         lookAt: Object.freeze([500, 500, 3000]),
-        drift: 4,
+        drift: 2.5,
         ring: Object.freeze({ at: Object.freeze([0, 2500, 2200]), radius: 950 }),
         pilots: 4,
         fleets: Object.freeze({
-            dawn: Object.freeze([['harrier', 1], ['dart', 4]]),
-            umbra: Object.freeze([['warden', 1], ['corvette', 1], ['raider', 3]]),
-            pirate: Object.freeze([['bulwark', 1], ['kestrel', 2], ['shrike', 2]]),
+            dawn: Object.freeze([['harrier', 1], ['dart', 7]]),
+            umbra: Object.freeze([['warden', 1], ['corvette', 2], ['raider', 5]]),
+            pirate: Object.freeze([['bulwark', 1], ['kestrel', 4], ['shrike', 3]]),
         }),
         near: Object.freeze({
             distance: 4.2,
@@ -247,21 +258,26 @@ export const CONQUEST = Object.freeze({
             distance: 4,
             at: Object.freeze([Object.freeze([0.26, 0.05]), Object.freeze([-0.2, 0.17])]),
             alone: Object.freeze([0.05, 0.1]),
-            spread: Object.freeze([220, 110, 320]),
+            spread: Object.freeze([240, 120, 320]),
         }),
         tumble: Object.freeze([0.05, 0.18]),
-        spoils: Object.freeze({ seconds: 5 }),
+        spoils: Object.freeze({ seconds: 6.5, arrive: Object.freeze([1.8, 5]), warp: 0.85, clear: 12 }),
         purge: Object.freeze({
-            seconds: 6.5,
-            aim: 0.1,
-            aimWidth: 2.2,
-            volleys: Object.freeze([0.38, 0.6]),
-            width: 11,
+            seconds: 12,
+            aim: 0.5,
+            aimWidth: 2.4,
+            first: 2.8,
+            volleys: Object.freeze([4.2, 5.1, 5.8, 6.4, 6.9]),
+            width: 12,
             burst: 0.5,
             fall: Object.freeze([0.18, 0.05]),
             breakup: 1.4,
-            own: 0.45,
+            finale: Object.freeze({
+                at: 8.2, seconds: 1.8, width: 26, hull: 140, fall: 0.9, breakup: 2.3,
+                strikes: Object.freeze({ every: 0.16, reach: 0.45, size: 0.3, color: '#ffb070' }),
+            }),
         }),
+        last: Object.freeze({ seconds: 4.5, aim: 0.6, shot: 2.6 }),
         cut: 0.6,
         dark: 0.9,
     }),
