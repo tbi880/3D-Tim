@@ -10,7 +10,7 @@ export const FAKE_AUTO_START_ALONE_SECONDS = 20;
 /**
  * A stand-in for the lobby server and for WebRTC, in memory, so several LanMultiplayer
  * controllers can meet in one test. It follows the real server's rules where the controller
- * depends on them (the owner is ready, a match needs everybody ready, signals carry the real
+ * depends on them (the owner of a LAN or private room is ready, a public room's says so like the others, a match needs everybody ready, signals carry the real
  * sender, a room passes to the next player when its owner leaves, only network rooms are
  * listed, quick match fills a public room or opens one, a public room counts down once
  * everybody is ready, the match goes to the device the reports favour, a player who drops
@@ -77,7 +77,7 @@ export class FakeLobbyServer {
             if (room.hostPlayerId !== me.playerId) throw new LobbyError('lan.notHost');
             return room;
         };
-        const player = (profile, isHost) => ({ ...profile, playerId: me.playerId, ready: isHost, isHost, isGuest: true, accountName: null, connected: true, token: me.token });
+        const player = (profile, isHost, ready = isHost) => ({ ...profile, playerId: me.playerId, ready, isHost, isGuest: true, accountName: null, connected: true, token: me.token });
         const hosting = (matchId) => {
             const room = myRoom();
             if (room.state !== 'InMatch' || !room.hosting || room.matchId !== matchId) throw new LobbyError('lan.noMatchRunning');
@@ -161,7 +161,8 @@ export class FakeLobbyServer {
                 const mode = criteria?.mode ?? 'battleRoyale';
                 const room = [...server.rooms.values()].find((candidate) => candidate.visibility === 'Public' && candidate.state === 'Lobby' && candidate.mode === mode
                     && candidate.players.length < candidate.maxPlayers && !avoid.has(candidate.code) && !candidate.removed.includes(me.playerId));
-                return room ? enter(room, profile) : server.snapshot(server.openRoom(player(profile, true), { mode: criteria?.mode }, 'Public'));
+                // (The host of a public room is not ready for being its host: they say so like everybody else.)
+                return room ? enter(room, profile) : server.snapshot(server.openRoom(player(profile, true, false), { mode: criteria?.mode }, 'Public'));
             },
             async updateProfile(profile) {
                 const room = myRoom();
@@ -171,7 +172,7 @@ export class FakeLobbyServer {
             async setReady(ready) {
                 const room = myRoom();
                 const entry = room.players.find((candidate) => candidate.playerId === me.playerId);
-                if (!entry.isHost) entry.ready = ready;
+                if (!entry.isHost || room.visibility === 'Public') entry.ready = ready;
                 server.broadcast(room);
             },
             async reportFitness(fitness) {
@@ -203,7 +204,7 @@ export class FakeLobbyServer {
                 room.hosting = null;
                 room.start = null;
                 room.players = room.players.filter((entry) => entry.connected);
-                for (const entry of room.players) entry.ready = entry.isHost;
+                for (const entry of room.players) entry.ready = entry.isHost && room.visibility !== 'Public';
                 server.broadcast(room);
             },
             async leaveRoom() {
@@ -217,7 +218,7 @@ export class FakeLobbyServer {
                 // The owner has gone: the room is the next player's.
                 if (room.hostPlayerId === me.playerId) {
                     room.hostPlayerId = room.players[0].playerId;
-                    Object.assign(room.players[0], { isHost: true, ready: true });
+                    Object.assign(room.players[0], { isHost: true, ready: room.visibility !== 'Public' || room.players[0].ready });
                 }
                 server.broadcast(room);
             },

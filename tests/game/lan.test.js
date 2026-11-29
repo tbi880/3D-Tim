@@ -587,7 +587,10 @@ test('quick match opens a public room for the first player and puts the next one
     await tim.lan.quickMatch();
     assert.equal(tim.state.room.visibility, ROOM_VISIBILITY.PUBLIC);
     assert.equal(tim.state.matching, true);
-    assert.equal(tim.state.startsAt, 1_000_000 + FAKE_AUTO_START_ALONE_SECONDS * 1000, 'one pilot alone waits longer, for somebody to turn up');
+    assert.deepEqual(tim.state.room.players.map((player) => [player.isHost, player.ready]), [[true, false]], 'the host of a public room is not ready until they say so');
+    assert.equal(tim.state.startsAt, null, 'and nothing counts down before that');
+    await tim.lan.setReady(true);
+    assert.equal(tim.state.startsAt, 1_000_000 + FAKE_AUTO_START_ALONE_SECONDS * 1000, 'ready and alone, a pilot waits longer, for somebody to turn up');
     assert.deepEqual(await server.createLobby({}).listRooms(), [], 'a public room is on no network\'s list');
 
     await ann.lan.quickMatch();
@@ -622,6 +625,7 @@ test('players anywhere draw other ships a little later than players on one Wi-Fi
     await tim.lan.quickMatch();
     await ann.lan.quickMatch();
     await settle();
+    await tim.lan.setReady(true);
     await ann.lan.setReady(true);
     server.startDueRooms();
     run(0.5);
@@ -645,14 +649,19 @@ test('after a public match the room waits for everybody to be ready again before
     await settle();
     await ann.lan.setReady(true);
     server.startDueRooms();
+    assert.equal(ann.session.phase, PHASE.TITLE, 'the host has not said they are ready: nothing starts');
+    await tim.lan.setReady(true);
+    server.startDueRooms();
     run(0.5);
 
     await tim.lan.returnToLobby();
     await settle();
     assert.equal(ann.session.phase, PHASE.TITLE);
-    assert.deepEqual(ann.state.room.players.map((player) => player.ready), [true, false]);
+    assert.deepEqual(ann.state.room.players.map((player) => player.ready), [false, false], 'everybody, the host too');
     assert.equal(ann.state.startsAt, null);
     await ann.lan.setReady(true);
+    assert.equal(ann.state.startsAt, null);
+    await tim.lan.setReady(true);
     assert.ok(ann.state.startsAt > 0);
 });
 
@@ -662,6 +671,7 @@ test('the host can put a player out of the room; they are told, and are not matc
     await ann.lan.quickMatch();
     await bo.lan.quickMatch();
     await settle();
+    await tim.lan.setReady(true);
     await bo.lan.setReady(true);
     assert.equal(tim.state.startsAt, null, 'Ann has not readied up: the countdown waits');
 
@@ -776,11 +786,13 @@ test('leaving a quick match stops the search', async () => {
     await ann.lan.quickMatch();
     await settle();
 
+    await tim.lan.setReady(true);
+    assert.equal(tim.state.startsAt, null, 'Ann is in the room and has not said she is ready');
     await ann.lan.leaveRoom();
     await settle();
 
     assert.deepEqual([ann.state.room, ann.state.matching, ann.state.startsAt], [null, false, null]);
-    assert.equal(tim.state.startsAt, 1_000_000 + FAKE_AUTO_START_ALONE_SECONDS * 1000, 'and Tim, alone again, waits for somebody else as he did at first');
+    assert.equal(tim.state.startsAt, 1_000_000 + FAKE_AUTO_START_ALONE_SECONDS * 1000, 'and Tim, ready and alone again, waits for somebody else');
 });
 
 for (const mode of [GAME_MODE.EVACUATION, GAME_MODE.CONQUEST]) {
@@ -790,6 +802,9 @@ for (const mode of [GAME_MODE.EVACUATION, GAME_MODE.CONQUEST]) {
         await tim.lan.quickMatch();
         await settle();
         assert.equal(tim.state.room.players.length, 1);
+        server.startDueRooms();
+        assert.deepEqual([tim.session.phase, tim.state.startsAt, tim.lan.canStartAlone], [PHASE.TITLE, null, false], 'not before the pilot has said they are ready');
+        await tim.lan.setReady(true);
         assert.equal(tim.lan.canStartAlone, true);
         assert.equal(tim.state.startsAt, 1_000_000 + FAKE_AUTO_START_ALONE_SECONDS * 1000);
         assert.ok(FAKE_AUTO_START_ALONE_SECONDS > FAKE_AUTO_START_SECONDS);
@@ -820,7 +835,10 @@ test('a pilot alone in a quick match need not wait out the countdown; with someb
     const { devices: [tim, ann], settle, run } = await strangers(['Tim', 'Ann']);
     await ann.lan.quickMatch();
     await settle();
+    await ann.lan.setReady(true);
     assert.equal(ann.lan.canStartAlone, true);
+    await ann.lan.setReady(false);
+    assert.deepEqual([ann.lan.canStartAlone, ann.state.startsAt], [false, null], 'ready can be taken back, and the countdown with it');
     await ann.lan.leaveRoom();
 
     await tim.lan.createPrivateRoom();
@@ -828,6 +846,9 @@ test('a pilot alone in a quick match need not wait out the countdown; with someb
     await tim.lan.leaveRoom();
     await tim.lan.quickMatch();
     await settle();
+    await tim.lan.startMatch();
+    assert.deepEqual([tim.session.phase, tim.state.error], [PHASE.TITLE, 'lan.playersNotReady'], 'not before saying ready');
+    await tim.lan.setReady(true);
     assert.equal(tim.lan.canStartAlone, true);
 
     await tim.lan.startMatch();

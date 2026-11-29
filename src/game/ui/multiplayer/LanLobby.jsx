@@ -312,12 +312,15 @@ function Room({ lan, onStart, onOpenShipPage }) {
     const self = room.players.find((player) => player.playerId === me?.playerId);
     const inLobby = room.state === ROOM_STATE.LOBBY;
     // A public room starts itself, on a countdown, once everybody in it is ready: its host has no
-    // start button and no options - only, like every host, the power to put a player out.
+    // start button and no options - only, like every host, the power to put a player out - and
+    // says when they are ready like everybody else.
     const isPublic = room.visibility === ROOM_VISIBILITY.PUBLIC;
     const everybodyReady = room.players.every((player) => player.ready);
-    // Nobody else in a public room: it starts all the same, after a longer countdown or when its
-    // one player says so, with computer-flown players in the other seats.
+    // Nobody else in a public room: once its one player is ready it starts all the same, after a
+    // longer countdown or when they say so, with computer-flown players in the other seats.
+    const alone = room.players.length === 1;
     const startsAlone = lan.canStartAlone;
+    const saysReady = !lan.isHost || isPublic;
     // Every device links to every other (any of them may be given the match to run): each row
     // shows this device's link to that player, and "linked" is being linked to somebody.
     const linkOf = (player) => (player.playerId === me?.playerId ? null : links[player.playerId] ?? LINK_STATUS.CONNECTING);
@@ -341,8 +344,9 @@ function Room({ lan, onStart, onOpenShipPage }) {
                 <p className={`eod-lan-countdown ${startsIn !== null ? 'eod-lan-countdown--on' : ''}`} role="status">
                     {startsIn !== null ? t(startsAlone ? 'mp.global.startsInAlone' : 'mp.global.startsIn', { seconds: startsIn })
                         : !linked ? t('mp.global.linking')
-                            : room.players.length > 1 && !everybodyReady ? t('mp.global.waitingReady')
-                                : t('mp.global.waiting', { count: room.players.length, max: room.maxPlayers })}
+                            : !self?.ready ? t(alone ? 'mp.global.readyAlone' : 'mp.global.readyFirst')
+                                : !everybodyReady ? t('mp.global.waitingReady')
+                                    : t('mp.global.waiting', { count: room.players.length, max: room.maxPlayers })}
                     {lan.isHost && <small>{t('mp.global.hostNote')}</small>}
                     {room.players.length < BATTLE_ROYALE.bots.fillTo && <small>{t('mp.global.botsNote', { count: BATTLE_ROYALE.bots.fillTo })}</small>}
                 </p>
@@ -371,16 +375,16 @@ function Room({ lan, onStart, onOpenShipPage }) {
                         {!lan.canStart && <small>{t('mp.lan.startWaiting')}</small>}
                     </button>
                 )}
+                {saysReady && (
+                    <button type="button" className="eod-button eod-button--primary" disabled={!inLobby || !linked} onClick={ready}>
+                        {self?.ready ? t('mp.lan.setNotReady') : t('mp.lan.setReady')}
+                        <small>{!linked ? t(`mp.lan.link.${ownLink}`) : isPublic ? t('mp.global.readyHint') : t('mp.lan.waitingForHost')}</small>
+                    </button>
+                )}
                 {startsAlone && (
                     <button type="button" className="eod-button eod-button--primary" onClick={start}>
                         {t('mp.global.startNow')}
                         <small>{t('mp.global.startNowHint', { count: BATTLE_ROYALE.bots.fillTo - 1 })}</small>
-                    </button>
-                )}
-                {!lan.isHost && (
-                    <button type="button" className="eod-button eod-button--primary" disabled={!inLobby || !linked} onClick={ready}>
-                        {self?.ready ? t('mp.lan.setNotReady') : t('mp.lan.setReady')}
-                        <small>{linked ? t('mp.lan.waitingForHost') : t(`mp.lan.link.${ownLink}`)}</small>
                     </button>
                 )}
                 {error === LAN_ERROR.LINK_FAILED && (

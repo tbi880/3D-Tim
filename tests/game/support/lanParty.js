@@ -221,7 +221,8 @@ export async function refereedMatch(names) {
     for (const each of devices) await each.lan.quickMatch();
     await party.settle();
     [...server.rooms.values()][0].settings = { pace: 'quick', intro: 'skip', bots: 'none' };
-    for (const each of devices.slice(1)) await each.lan.setReady(true);
+    // (In a public room everybody says they are ready: its host too.)
+    for (const each of devices) await each.lan.setReady(true);
     server.startDueRooms();
     party.byName = Object.fromEntries(devices.map((each) => [each.state.pilotName, each]));
     party.idOf = (name) => party.byName[name].state.me.playerId;

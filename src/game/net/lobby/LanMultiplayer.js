@@ -372,9 +372,10 @@ export class LanMultiplayer {
     /**
      * Quick match: asks the lobby server for the best public room that is gathering players
      * (it opens one if there is none). Finding a room that works is this device's business: one
-     * that closes, or whose host cannot be reached, is swapped for another. In the room the
-     * player says when they are ready, as in any room; the server starts the match once
-     * everybody has - and, after a longer wait, for a player nobody has joined (`canStartAlone`).
+     * that closes, or whose host cannot be reached, is swapped for another. In the room every
+     * player says when they are ready - its host too, who is one only by having come first; the
+     * server starts the match once everybody has - and, after a longer wait, for a player nobody
+     * has joined (`canStartAlone`).
      */
     async quickMatch() {
         this.unreachableRooms = [];
@@ -461,13 +462,15 @@ export class LanMultiplayer {
     }
 
     /**
-     * True for a player alone in a public room: nobody else has turned up yet, and they need
-     * not wait out the room's countdown (the server gives one player longer, for somebody to
-     * join) - `startMatch` begins the match now, with computer-flown players in every other seat.
+     * True for a player alone in a public room who has said they are ready: nobody else has
+     * turned up yet, and they need not wait out the room's countdown (the server gives one
+     * player longer, for somebody to join) - `startMatch` begins the match now, with
+     * computer-flown players in every other seat.
      */
     get canStartAlone() {
         const { room } = this.state;
-        return this.isHost && room.state === ROOM_STATE.LOBBY && room.visibility === ROOM_VISIBILITY.PUBLIC && room.players.length === 1;
+        return this.isHost && room.state === ROOM_STATE.LOBBY && room.visibility === ROOM_VISIBILITY.PUBLIC
+            && room.players.length === 1 && room.players[0].ready;
     }
 
     startMatch() {

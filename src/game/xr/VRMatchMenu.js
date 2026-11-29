@@ -179,15 +179,19 @@ function lobbyRoom(game, state, lanState, t, view, exitItem) {
     const { room, me, links } = lanState;
     const self = room.players.find((player) => player.playerId === me?.playerId);
     const inLobby = room.state === ROOM_STATE.LOBBY;
-    // A public room starts itself, on a countdown, once everybody is ready: no start, no options for its host.
+    // A public room starts itself, on a countdown, once everybody is ready: no start, no options for its host, who says "ready" like the others.
     const isPublic = room.visibility === ROOM_VISIBILITY.PUBLIC;
+    const alone = room.players.length === 1;
+    // Linked to somebody is enough to be ready: the match is given to a device everybody reaches. (Alone, there is nobody to link to.)
+    const linked = alone || Object.values(links).includes(LINK_STATUS.OPEN);
     const lines = [`${t(`mp.room.${room.visibility ?? ROOM_VISIBILITY.NETWORK}`)} · ${t(gameModeText(room.mode).name)} · ${t('mp.lan.roomCode')}  ${room.code}`];
     if (isPublic && inLobby) {
         const seconds = lanState.startsAt === null ? null : Math.max(0, Math.ceil((lanState.startsAt - Date.now()) / 1000));
         lines.push(seconds !== null ? t(lan.canStartAlone ? 'mp.global.startsInAlone' : 'mp.global.startsIn', { seconds })
-            : room.players.length > 1 && !Object.values(links).includes(LINK_STATUS.OPEN) ? t('mp.global.linking')
-                : room.players.length > 1 && !room.players.every((player) => player.ready) ? t('mp.global.waitingReady')
-                    : t('mp.global.waiting', { count: room.players.length, max: room.maxPlayers }));
+            : !linked ? t('mp.global.linking')
+                : !self?.ready ? t(alone ? 'mp.global.readyAlone' : 'mp.global.readyFirst')
+                    : !room.players.every((player) => player.ready) ? t('mp.global.waitingReady')
+                        : t('mp.global.waiting', { count: room.players.length, max: room.maxPlayers }));
         if (lan.isHost) lines.push(t('mp.global.hostNote'));
     }
     for (const player of room.players) {
@@ -210,8 +214,16 @@ function lobbyRoom(game, state, lanState, t, view, exitItem) {
         value: piece ? t(`mp.equipment.${piece}.name`) : '—',
         left: pieceRow(-1), right: pieceRow(1), select: pieceRow(1),
     });
+    const readyItem = {
+        label: self?.ready ? t('mp.lan.setNotReady') : t('mp.lan.setReady'),
+        sub: !linked ? t(`mp.lan.link.${Object.values(links).includes(LINK_STATUS.CONNECTING) ? LINK_STATUS.CONNECTING : LINK_STATUS.CLOSED}`)
+            : isPublic ? t('mp.global.readyHint') : t('mp.lan.waitingForHost'),
+        disabled: !inLobby || !linked,
+        select: () => { sound.unlock(); lan.setReady(!self?.ready); },
+    };
     if (isPublic && lan.isHost) {
-        // Nothing to set, and nothing to start - unless nobody else is here: then the countdown need not be waited out.
+        // Nothing to set and nothing to start: "ready", like everybody - and, with nobody else here, the countdown need not be waited out.
+        items.push(readyItem);
         if (lan.canStartAlone) {
             items.push({
                 label: t('mp.global.startNow'),
@@ -238,14 +250,7 @@ function lobbyRoom(game, state, lanState, t, view, exitItem) {
             select: () => { sound.unlock(); lan.startMatch(); },
         });
     } else {
-        // Linked to somebody is enough to be ready: the match is given to a device everybody reaches.
-        const linked = Object.values(links).includes(LINK_STATUS.OPEN);
-        items.push({
-            label: self?.ready ? t('mp.lan.setNotReady') : t('mp.lan.setReady'),
-            sub: linked ? t('mp.lan.waitingForHost') : t(`mp.lan.link.${Object.values(links).includes(LINK_STATUS.CONNECTING) ? LINK_STATUS.CONNECTING : LINK_STATUS.CLOSED}`),
-            disabled: !inLobby || !linked,
-            select: () => { sound.unlock(); lan.setReady(!self?.ready); },
-        });
+        items.push(readyItem);
         if (!linked) items.push({ label: t('mp.lan.linkRetry'), select: () => lan.retryLink() });
     }
     // The host can put a player out, in any kind of room.
