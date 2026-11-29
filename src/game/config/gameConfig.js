@@ -142,9 +142,11 @@ export const WORLD = Object.freeze({
  *   radius     how big they are, in metres ([least, most]): most of them small, a few great
  *   speed      metres a second ([least, most]): two or three times what a fighter flies at -
  *              fast, but a rock is seen for many seconds before it is there
- *   corridor   how far from the stream's axis a rock may cross the middle (metres). The stream
- *              is thickest down its middle and thins out towards its edge: half its rocks pass
- *              within half this of the axis, on a quarter of the room
+ *   corridor   how far from the stream's axis a rock may cross the middle (metres): wide - the
+ *              whole of a station's ring and the sky about it is under the stream - and loose,
+ *              with room to fly between the rocks (asked for after play, 2026-11-30: it was 950 m,
+ *              and far too thick). A little thicker down its middle than at its edge: two rocks
+ *              in five pass within half this of the axis, on a quarter of the room
  *   approach   how far before the middle a rock comes into being, and `runOut` how far
  *              beyond it it is gone
  *   spread     how far off the stream's heading a rock's own may lie (radians): little, so
@@ -161,7 +163,7 @@ export const METEORS = Object.freeze({
     count: 900,
     radius: Object.freeze([4, 44]),
     speed: Object.freeze([380, 520]),
-    corridor: 950,
+    corridor: 2200,
     approach: 7000,
     runOut: 5200,
     spread: 0.03,

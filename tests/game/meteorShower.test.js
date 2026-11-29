@@ -131,7 +131,10 @@ test('the rocks are in the sky from the alarm, cross the middle from the warning
     }
     assert.ok(first >= METEORS.warning && first < METEORS.warning + 1);
     assert.ok(last <= METEORS.warning + METEORS.seconds + 1e-6);
-    assert.ok(Math.abs(near / shower.count - 0.5) < 0.06, 'thickest in the middle: half of them on a quarter of the room');
+    assert.ok(Math.abs(near / shower.count - 0.4) < 0.06, 'a little thicker in the middle: two in five of them on a quarter of the room');
+    // Wide, and loose: the whole of a station's ring is under it, and a fighter has room between the rocks.
+    assert.ok(METEORS.corridor >= 2000);
+    assert.ok(METEORS.count / (Math.PI * METEORS.corridor ** 2) < 1e-4, 'fewer than one rock to a hundred metres square of the stream, over the whole shower');
     assert.ok(shower.duration <= SHOWER.warning + SHOWER.seconds, 'the all-clear is not given before the last rock is gone');
     assert.ok(SHOWER.warning + SHOWER.seconds - shower.duration < 3);
     assert.equal(SHOWER.warning, METEORS.warning);

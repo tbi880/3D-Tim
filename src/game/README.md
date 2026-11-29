@@ -148,8 +148,9 @@ It is marked on every HUD at that planet (the waypoint goes to it before the doc
 players go for it too (`bots.js`).
 A **meteor shower** (`core/systems/meteors.js`, `METEORS` in `config/gameConfig.js`): 900 rocks
 of 4 to 44 m radius cross the sky by one planet's station - a planet where a person is flying,
-if there is one - all the same way, each on a straight line at 380 to 520 m/s, thickest down
-the middle of a stream 950 m in radius that crosses the lane to the station's dock. The alarm
+if there is one - all the same way, each on a straight line at 380 to 520 m/s, in a loose
+stream 2200 m in radius (a little thicker down its middle) that crosses the lane to the
+station's dock and has the whole of the station's ring under it. The alarm
 names the planet twenty seconds before the first rocks are there, and they are in the sky from
 that moment, seven kilometres up the stream: seen coming, and marked (the HUD's waypoint stands
 where they come from). 44 seconds later the last is through. A rock breaks on whatever it

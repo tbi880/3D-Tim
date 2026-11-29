@@ -79,8 +79,9 @@ export class MeteorShower {
             // Most are small, a few are great. (No Math.pow: every device must make the same rock.)
             const size = rng();
             const radius = smallest + (biggest - smallest) * size * size * Math.sqrt(size);
-            // (Evenly by distance from the axis, not by room: so they are thickest in the middle.)
-            const off = config.corridor * rng();
+            // (Between evenly by room and evenly by distance from the axis: a little thicker in the middle. No Math.pow, as above.)
+            const share = rng();
+            const off = config.corridor * Math.sqrt(share * Math.sqrt(share));
             const turn = rng() * Math.PI * 2;
             const heading = scratchHeading.copy(this.direction)
                 .addScaledVector(across, (rng() * 2 - 1) * config.spread)
