@@ -895,8 +895,11 @@ async function build(id, spec) {
         const hi = [0, 1, 2].map((a) => Math.max(...hull.corners.map((p) => p[a])));
         const box = [[1, 0, 0, hi[0]], [-1, 0, 0, -lo[0]], [0, 1, 0, hi[1]], [0, -1, 0, -lo[1]], [0, 0, 1, hi[2]], [0, 0, -1, -lo[2]]];
         let planes = simplifyPiece(hull, spec.voxel / 2) ?? box;
-        // A hull of points that all but lie in a plane can come out open at its edges: its box closes it.
-        if (!polytopeVertices(planes)) planes = [...planes, ...box.filter((side) => !planes.some((plane) => plane[0] * side[0] + plane[1] * side[1] + plane[2] * side[2] > 0.99999))];
+        // A hull of points that all but lie in a plane can come out open at its edges, or as a
+        // sliver reaching far past them: its box closes it (the hull lies inside its box, so the
+        // box takes nothing of it away).
+        const pastBox = (vertices) => !vertices || vertices.some((v) => [0, 1, 2].some((a) => v[a] < lo[a] - 1 || v[a] > hi[a] + 1));
+        if (pastBox(polytopeVertices(planes))) planes = [...planes, ...box.filter((side) => !planes.some((plane) => plane[0] * side[0] + plane[1] * side[1] + plane[2] * side[2] > 0.99999))];
         if (!polytopeVertices(planes)) planes = box;
         const vertices = polytopeVertices(planes) ?? hull.corners;
         for (const v of vertices) {

@@ -6,6 +6,7 @@ import { FACTION } from '../../src/game/config/gameConfig.js';
 import { HULL_SHAPES } from '../../src/game/config/hullShapes.js';
 import { SHIP_CLASSES } from '../../src/game/config/shipClasses.js';
 import { hullShapeOf } from '../../src/game/core/HullShape.js';
+import { createRng, randomRange, randomUnitVector } from '../../src/game/core/math.js';
 import { Ship } from '../../src/game/core/Ship.js';
 import { World } from '../../src/game/core/World.js';
 import { SOLID_KINDS } from '../../src/game/core/systems/collisions.js';
@@ -50,6 +51,32 @@ test('every great hull has a shape traced from its model, every piece of it clos
                 assert.ok(shape.pieceDistance(k, x * far, y * far, z * far) > shape.radius, `${modelId}: piece ${k} is closed`);
             }
         }
+    }
+});
+
+test('a sphere swept at a hull meets it where it touches it, never out in open space (no piece reaches past its bounds)', () => {
+    // From well clear of the hull, through some point of its bounds and out the other side. Where
+    // the sweep stops, the sphere touches the hull: the distance there is its radius - up to
+    // 1.73 (the root of 3) times that by a corner of a piece's box, which the sweep goes by too.
+    const random = createRng(17);
+    const normal = [0, 0, 0];
+    for (const modelId of Object.keys(HULL_SHAPES)) {
+        const shape = hullShapeOf(modelId);
+        let hits = 0;
+        for (let n = 0; n < 400; n++) {
+            const radius = randomRange(random, 5, 150);
+            const from = randomUnitVector(random, new Vector3()).multiplyScalar(shape.radius * 3 + radius * 2);
+            const via = new Vector3(...[0, 1, 2].map((a) => randomRange(random, shape.lo[a], shape.hi[a])));
+            const to = via.sub(from).multiplyScalar(2).add(from);
+            const t = shape.sweep(from.x, from.y, from.z, to.x, to.y, to.z, radius, normal);
+            if (t === Infinity) continue;
+            hits += 1;
+            const at = from.lerp(to, t);
+            const distance = shape.distance(at.x, at.y, at.z, Infinity);
+            assert.ok(distance > radius - 1 && distance < radius * Math.sqrt(3) + 1,
+                `${modelId}: a sphere of ${radius.toFixed(0)} m stopped ${distance.toFixed(0)} m off the hull`);
+        }
+        assert.ok(hits > 100, `${modelId}: ${hits} sweeps met it`);
     }
 });
 

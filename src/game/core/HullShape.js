@@ -143,10 +143,12 @@ export class HullShape {
     nearLine(ax, ay, az, bx, by, bz, reach, test) {
         const visit = this.beginVisit();
         const length = Math.sqrt((bx - ax) ** 2 + (by - ay) ** 2 + (bz - az) ** 2);
-        const pieces = Math.max(1, Math.ceil(length / this.cell));
-        for (let i = 0; i < pieces; i++) {
-            const t0 = i / pieces;
-            const t1 = (i + 1) / pieces;
+        // (Bits no shorter than the reach either: with a long reach, bits a cell long would each
+        // look at nearly all the same cells as the one before.)
+        const bits = Math.max(1, Math.ceil(length / Math.max(this.cell, reach)));
+        for (let i = 0; i < bits; i++) {
+            const t0 = i / bits;
+            const t1 = (i + 1) / bits;
             const x0 = ax + (bx - ax) * t0;
             const y0 = ay + (by - ay) * t0;
             const z0 = az + (bz - az) * t0;
@@ -161,7 +163,7 @@ export class HullShape {
     scan(x0, y0, z0, x1, y1, z1, reach, test, visit) {
         const { lo, hi } = this;
         if (x1 < lo[0] - reach || x0 > hi[0] + reach || y1 < lo[1] - reach || y0 > hi[1] + reach || z1 < lo[2] - reach || z0 > hi[2] + reach) return false;
-        const { boxes, seen, cellStart, cellPieces } = this;
+        const { seen, cellStart, cellPieces, pieces } = this;
         const [nx, ny] = this.dims;
         const cx0 = this.cellOf(x0 - reach, 0);
         const cx1 = this.cellOf(x1 + reach, 0);
@@ -169,16 +171,22 @@ export class HullShape {
         const cy1 = this.cellOf(y1 + reach, 1);
         const cz0 = this.cellOf(z0 - reach, 2);
         const cz1 = this.cellOf(z1 + reach, 2);
+        if ((cx1 - cx0 + 1) * (cy1 - cy0 + 1) * (cz1 - cz0 + 1) > pieces) {
+            // More cells to look through than the hull has pieces (a long reach, a small hull): each piece instead.
+            for (let k = 0; k < pieces; k++) {
+                if (seen[k] === visit || !this.pieceNear(k, x0, y0, z0, x1, y1, z1, reach)) continue;
+                seen[k] = visit;
+                if (test(k)) return true;
+            }
+            return false;
+        }
         for (let z = cz0; z <= cz1; z++) {
             for (let y = cy0; y <= cy1; y++) {
                 for (let x = cx0; x <= cx1; x++) {
                     const cell = x + nx * (y + ny * z);
                     for (let n = cellStart[cell]; n < cellStart[cell + 1]; n++) {
                         const k = cellPieces[n];
-                        if (seen[k] === visit) continue;
-                        const b = k * 6;
-                        if (x1 < boxes[b] - reach || x0 > boxes[b + 3] + reach || y1 < boxes[b + 1] - reach || y0 > boxes[b + 4] + reach
-                            || z1 < boxes[b + 2] - reach || z0 > boxes[b + 5] + reach) continue;
+                        if (seen[k] === visit || !this.pieceNear(k, x0, y0, z0, x1, y1, z1, reach)) continue;
                         seen[k] = visit;
                         if (test(k)) return true;
                     }
@@ -186,6 +194,14 @@ export class HullShape {
             }
         }
         return false;
+    }
+
+    /** Whether piece k's bounds come within `reach` of the box from (x0, y0, z0) to (x1, y1, z1). */
+    pieceNear(k, x0, y0, z0, x1, y1, z1, reach) {
+        const { boxes } = this;
+        const b = k * 6;
+        return x1 >= boxes[b] - reach && x0 <= boxes[b + 3] + reach && y1 >= boxes[b + 1] - reach && y0 <= boxes[b + 4] + reach
+            && z1 >= boxes[b + 2] - reach && z0 <= boxes[b + 5] + reach;
     }
 
     /**
@@ -285,13 +301,34 @@ export class HullShape {
         const dy = by - ay;
         const dz = bz - az;
         let best = Infinity;
-        const { planes, first } = this;
+        const { planes, first, boxes } = this;
         this.nearLine(ax, ay, az, bx, by, bz, radius, (k) => {
             // The line against the piece grown by the radius (its planes pushed out by it): the
-            // sphere is in touch while the line is behind every plane.
+            // sphere is in touch while the line is behind every plane - and inside the piece's
+            // box grown as much, which is the piece too (pieceDistance).
             let enter = -Infinity;
             let leave = 1;
             let entered = -1;
+            const b = k * 6;
+            for (let a = 0; a < 3; a++) {
+                const from = a === 0 ? ax : a === 1 ? ay : az;
+                const step = a === 0 ? dx : a === 1 ? dy : dz;
+                const low = boxes[b + a] - radius;
+                const high = boxes[b + 3 + a] + radius;
+                if (step > -PARALLEL && step < PARALLEL) {
+                    if (from < low || from > high) return false;
+                    continue;
+                }
+                const near = ((step > 0 ? low : high) - from) / step;
+                const far = ((step > 0 ? high : low) - from) / step;
+                if (near > enter) {
+                    enter = near;
+                    // (A face of the box as the way in, as a code below the planes' indices: -2 - 2 x axis
+                    // for its low face, met going up the axis; one less for its high face.)
+                    entered = -2 - a * 2 - (step > 0 ? 0 : 1);
+                }
+                if (far < leave) leave = far;
+            }
             for (let i = first[k] * 4; i < first[k + 1] * 4; i += 4) {
                 const start = planes[i] * ax + planes[i + 1] * ay + planes[i + 2] * az - planes[i + 3] - radius;
                 const along = planes[i] * dx + planes[i + 1] * dy + planes[i + 2] * dz;
@@ -312,9 +349,18 @@ export class HullShape {
             // Already in touch at A (no face to come in through): that is `distance`'s to sort out.
             if (enter <= 0 || enter > leave || enter >= best) return false;
             best = enter;
-            outNormal[0] = planes[entered];
-            outNormal[1] = planes[entered + 1];
-            outNormal[2] = planes[entered + 2];
+            if (entered >= 0) {
+                outNormal[0] = planes[entered];
+                outNormal[1] = planes[entered + 1];
+                outNormal[2] = planes[entered + 2];
+            } else {
+                // Through a face of the box (the code above): its outward normal.
+                const face = -2 - entered;
+                outNormal[0] = 0;
+                outNormal[1] = 0;
+                outNormal[2] = 0;
+                outNormal[face >> 1] = face & 1 ? 1 : -1;
+            }
             return false;
         });
         return best;
