@@ -256,8 +256,8 @@ export const SHIP_CLASSES = Object.freeze({
         carrier: Object.freeze({
             /** Where its two gun batteries ('eclipseCannon') sit, one on each blade (two of the Eclipse's four mounts). */
             cannonMounts: Object.freeze([Object.freeze([-795, 250, -700]), Object.freeze([795, 250, -700])]),
-            /** Under its aft hull, where its fighters come out. */
-            hangar: Object.freeze([0, -650, 500]),
+            /** Under its keel (whose lowest point is 1007 m below its middle), where its fighters drop out of it. */
+            hangar: Object.freeze([0, -1070, 500]),
         }),
         hull: 2300, shield: 1000, shieldRegen: 9, shieldDelay: 7,
         maxSpeed: 14, turnRate: 0.025, acceleration: 3,

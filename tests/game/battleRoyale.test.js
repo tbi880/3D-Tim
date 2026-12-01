@@ -2064,12 +2064,14 @@ test('a hidden ship that fires, rams something or docks is seen at once', () => 
     assert.equal(game.ship('ann').cloaked, false, 'the Kestrel\'s breach torpedo');
 
     game = hidden((scene) => {
-        // Nose first into the station's hull.
+        // Nose first into the station's tower (where the line towards its middle meets the hull as its model shows it).
         const ship = scene.ship('ann');
-        const station = scene.place(THIRD).station.ship;
-        const wall = station.closestPoint(ship.position, new Vector3());
-        const heading = wall.clone().sub(ship.position).normalize();
-        ship.position.copy(wall).addScaledVector(heading, -(ship.boundingRadius + 30));
+        const { station } = scene.place(THIRD);
+        const tower = station.toWorld([0, 300, 2165], new Vector3());
+        const along = station.ship.solidSweep(ship.position, tower, ship.boundingRadius, new Vector3());
+        const wall = ship.position.clone().lerp(tower, along);
+        const heading = tower.clone().sub(ship.position).normalize();
+        ship.position.copy(wall).addScaledVector(heading, -30);
         ship.quaternion.setFromUnitVectors(new Vector3(0, 0, -1), heading);
         ship.velocity.copy(heading).multiplyScalar(150);
         ship.speed = 150;

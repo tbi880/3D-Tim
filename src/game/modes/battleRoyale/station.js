@@ -3,6 +3,15 @@ import { FACTION } from '../../config/gameConfig.js';
 import { SECTORS } from '../../config/sectors.js';
 import { lookRotation } from '../../core/math.js';
 
+/**
+ * True when `point` is within `room` metres of a hull: of the hull as its model shows it
+ * (Ship.solidDistance), or of what shots hit (its hit boxes, which in places stand off the model).
+ * Rocks this near a station, the stargate or a mothership are cleared away.
+ */
+export function nearHull(ship, point, room) {
+    return ship.solidDistance(point, room) < room || ship.distanceToPoint(point, room) < room;
+}
+
 /** Tag on every planet's station (scenery: it cannot be hurt or locked), and on the stargate at the last one. */
 export const STATION_TAG = 'station';
 export const GATE_TAG = 'stargate';
@@ -116,7 +125,7 @@ export function buildStation(zone, layout) {
         // The lane: the straight line from the sector's start point to the mouth of the dock.
         const along = Math.min(laneLength, Math.max(0, scratchPoint.copy(rock.position).sub(arrival).dot(pose.lane)));
         scratchClosest.copy(arrival).addScaledVector(pose.lane, along);
-        if (ship.distanceToPoint(rock.position) < room || scratchClosest.distanceTo(rock.position) < room) zone.clearRock(rock);
+        if (nearHull(ship, rock.position, room) || scratchClosest.distanceTo(rock.position) < room) zone.clearRock(rock);
     }
     return station;
 }
@@ -153,7 +162,7 @@ export function buildGate(world, sectorId, layout, gateLayout, clearRock = (rock
         tags: [GATE_TAG], invulnerable: true, targetable: false,
     });
     for (const rock of world.obstacles) {
-        if (rock.alive && gate.distanceToPoint(rock.position) < rock.radius + gateLayout.clearance) clearRock(rock);
+        if (rock.alive && nearHull(gate, rock.position, rock.radius + gateLayout.clearance)) clearRock(rock);
     }
     return gate;
 }

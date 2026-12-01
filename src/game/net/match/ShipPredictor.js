@@ -1,5 +1,6 @@
 import { Quaternion, Vector3 } from 'three';
 import { WORLD } from '../../config/gameConfig.js';
+import { keepOutOfHulls } from '../../core/systems/collisions.js';
 import { updatePlayerFlight } from '../../core/systems/playerFlight.js';
 import { createControls } from '../codec/inputPacket.js';
 import { NET } from '../netConfig.js';
@@ -47,6 +48,9 @@ export class ShipPredictor {
     fly(ship, controls, dt) {
         updatePlayerFlight(this.world, ship, controls, dt);
         ship.position.addScaledVector(ship.velocity, dt);
+        // Held out of the great hulls as the host holds it, so it is never drawn inside one
+        // (what running into one costs the hull is the host's to say).
+        if (!this.world.controlsLocked) keepOutOfHulls(this.world, ship, dt, false);
     }
 
     /**

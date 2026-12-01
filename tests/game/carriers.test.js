@@ -166,7 +166,12 @@ test('an enemy close to the mothership itself scrambles it too, and its fighters
     enemy(DAWN, ship.closestPoint(ship.position.clone().addScaledVector(out, 5000), new Vector3()).addScaledVector(out, LAYOUT.alertRange - 300));
     step(LAYOUT.scramble + 0.2);
     assert.equal(wing().length, LAYOUT.drones);
-    for (const fighter of wing()) assert.ok(ship.distanceToPoint(fighter.position) < 400, 'by the hangar');
+    // Out from under the keel - near the hull as the model shows it, never inside it.
+    for (const fighter of wing()) {
+        const gap = ship.solidDistance(fighter.position, 400);
+        assert.ok(gap < 400, 'by the hangar');
+        assert.ok(gap > fighter.cls.radius, 'clear of the hull');
+    }
 });
 
 test('with an enemy ship of the line about, some flights are torpedo bombers', () => {

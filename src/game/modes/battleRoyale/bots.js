@@ -383,7 +383,8 @@ export class BotPilot {
             this.steer(ship, world, scratchDesired.copy(this.breakDirection), controls, 1, true);
             return;
         }
-        if (distance < this.tuning.breakDistance) {
+        // (Too close is too close to the hull as its model shows it, too: a great hull's reaches past its hit boxes.)
+        if (Math.min(distance, target.solidDistance(ship.position, this.tuning.breakDistance)) < this.tuning.breakDistance) {
             this.breakLeft = between(rng, this.tuning.breakSeconds);
             forwardOf(ship.quaternion, scratchForward);
             randomUnitVector(rng, scratchRandom);

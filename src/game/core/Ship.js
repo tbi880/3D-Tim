@@ -1,12 +1,14 @@
 import { Vector3, Quaternion } from 'three';
 import { abilityOf, passiveOf } from '../config/abilities.js';
 import { PLAYER } from '../config/gameConfig.js';
+import { hullShapeOf } from './HullShape.js';
 import { clamp, hypot3 } from './math.js';
 
 let nextShipId = 1;
 
 const scratchLocal = new Vector3();
 const scratchCandidate = new Vector3();
+const scratchNormal = [0, 0, 0];
 const AXES = ['x', 'y', 'z'];
 /** Metres a bounding-sphere shortcut must clear a caller's limit by (see Ship.distanceToPoint). */
 const BOUND_MARGIN = 0.01;
@@ -117,8 +119,15 @@ export class Ship {
         this.halfExtents = this.boxes ? overallHalfExtents(this.boxes) : null;
         /** Radius of the sphere that encloses the whole hit shape (markers, effects, spacing). */
         this.boundingRadius = this.halfExtents ? this.halfExtents.length() : cls.radius;
-        /** Spheres (local centre + radius) that stand in for the hull when the player rams things. */
+        /** Spheres (local centre + radius) that stand in for the hull when it runs into a great hull. */
         this.collisionSpheres = createCollisionSpheres(this.boxes, cls.radius);
+        /**
+         * A great hull's solid as its model shows it (core/HullShape.js): what no ship can fly
+         * through. Null for small craft and for hulls without one (their hit shape stands in).
+         */
+        this.solid = cls.kind === 'fighter' ? null : hullShapeOf(cls.model);
+        /** Radius round the centre that holds the whole solid. */
+        this.solidRadius = this.solid ? this.solid.radius : this.boundingRadius;
 
         this.maxHull = cls.hull;
         this.hull = cls.hull * clamp(options.hullFraction ?? 1, 0.01, 1);
@@ -322,6 +331,119 @@ export class Ship {
             const dz = Math.abs(scratchLocal.z - box.centre.z) - box.half.z;
             const outside = hypot3(Math.max(dx, 0), Math.max(dy, 0), Math.max(dz, 0));
             best = Math.min(best, outside + Math.min(Math.max(dx, dy, dz), 0));
+        }
+        return best;
+    }
+
+    /**
+     * Signed distance from `point` to what no ship can fly through: the great hull's traced
+     * solid (`solid`), or for a hull without one its hit shape. Negative inside. Anything further
+     * than `limit` comes back as more than `limit`, not exactly. `outNormal` (a Vector3,
+     * optional) gets the way out, in world axes: the face the point is beyond, or least deep behind.
+     * @param {Vector3} point
+     * @param {number} [limit]
+     * @param {Vector3 | null} [outNormal]
+     */
+    solidDistance(point, limit = Infinity, outNormal = null) {
+        if (limit !== Infinity) {
+            const outside = this.position.distanceTo(point) - this.solidRadius;
+            if (outside > limit + BOUND_MARGIN) return outside;
+        }
+        if (!this.solid) {
+            const distance = this.distanceToPoint(point, limit);
+            if (outNormal) {
+                this.closestPoint(point, outNormal);
+                // Deep inside the hit shape the closest point is the point itself: out from the centre, then.
+                if (outNormal.distanceToSquared(point) < 1e-6) outNormal.copy(this.position);
+                outNormal.subVectors(point, outNormal).normalize();
+            }
+            return distance;
+        }
+        this.worldToLocal(point, scratchLocal);
+        const distance = this.solid.distance(scratchLocal.x, scratchLocal.y, scratchLocal.z, limit, outNormal ? scratchNormal : null);
+        if (outNormal) outNormal.fromArray(scratchNormal).applyQuaternion(this.quaternion);
+        return distance;
+    }
+
+    /**
+     * Where a sphere of `radius` moving in a straight line from `from` to `to` (world axes, this
+     * hull taken as standing still) first touches what no ship can fly through (solidDistance):
+     * the fraction of the way, 0..1, with the face it meets in `outNormal` (world axes); Infinity
+     * if it does not. A sphere already in touch at `from` is not stopped here: solidDistance
+     * finds it.
+     */
+    solidSweep(from, to, radius, outNormal) {
+        this.worldToLocal(from, scratchLocal);
+        const ax = scratchLocal.x;
+        const ay = scratchLocal.y;
+        const az = scratchLocal.z;
+        this.worldToLocal(to, scratchLocal);
+        let t;
+        if (this.solid) {
+            t = this.solid.sweep(ax, ay, az, scratchLocal.x, scratchLocal.y, scratchLocal.z, radius, scratchNormal);
+        } else {
+            t = this.sweepHitShape(ax, ay, az, scratchLocal.x, scratchLocal.y, scratchLocal.z, radius, scratchNormal);
+        }
+        if (t !== Infinity) outNormal.fromArray(scratchNormal).applyQuaternion(this.quaternion);
+        return t;
+    }
+
+    /** solidSweep against the hit shape (own axes): its boxes, or its sphere, grown by `radius`. */
+    sweepHitShape(ax, ay, az, bx, by, bz, radius, outNormal) {
+        const dx = bx - ax;
+        const dy = by - ay;
+        const dz = bz - az;
+        if (!this.boxes) {
+            // |A + tD| = R: the smaller root, if it lies ahead.
+            const reach = this.radius + radius;
+            const a = dx * dx + dy * dy + dz * dz;
+            const b = ax * dx + ay * dy + az * dz;
+            const c = ax * ax + ay * ay + az * az - reach * reach;
+            if (c <= 0 || a < 1e-12 || b >= 0) return Infinity;
+            const root = b * b - a * c;
+            if (root < 0) return Infinity;
+            const t = (-b - Math.sqrt(root)) / a;
+            if (t > 1) return Infinity;
+            outNormal[0] = (ax + dx * t) / reach;
+            outNormal[1] = (ay + dy * t) / reach;
+            outNormal[2] = (az + dz * t) / reach;
+            return t;
+        }
+        const start = [ax, ay, az];
+        const along = [dx, dy, dz];
+        let best = Infinity;
+        for (const box of this.boxes) {
+            let enter = -Infinity;
+            let leave = 1;
+            let axis = -1;
+            let sign = 0;
+            for (let a = 0; a < 3; a++) {
+                const centre = box.centre.getComponent(a);
+                const half = box.half.getComponent(a) + radius;
+                const from = start[a] - centre;
+                const step = along[a];
+                if (Math.abs(step) < 1e-12) {
+                    if (Math.abs(from) > half) {
+                        enter = Infinity;
+                        break;
+                    }
+                    continue;
+                }
+                // Coming in through the face on the side it starts on.
+                const near = ((step > 0 ? -half : half) - from) / step;
+                const far = ((step > 0 ? half : -half) - from) / step;
+                if (near > enter) {
+                    enter = near;
+                    axis = a;
+                    sign = step > 0 ? -1 : 1;
+                }
+                leave = Math.min(leave, far);
+            }
+            if (axis < 0 || enter <= 0 || enter > leave || enter >= best) continue;
+            best = enter;
+            outNormal[0] = axis === 0 ? sign : 0;
+            outNormal[1] = axis === 1 ? sign : 0;
+            outNormal[2] = axis === 2 ? sign : 0;
         }
         return best;
     }

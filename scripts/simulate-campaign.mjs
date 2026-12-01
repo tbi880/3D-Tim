@@ -10,6 +10,7 @@
  * tuning values (src/game/config): it fails if the story dead-locks, a checkpoint cannot
  * be loaded, or the autopilot is destroyed too often to be plausible for a human.
  */
+import { avoidHulls } from '../src/game/core/systems/aiPilot.js';
 import { playerBeamRange, playerTorpedoRange } from '../src/game/core/systems/weapons.js';
 import { WEAPONS } from '../src/game/config/weapons.js';
 import { Quaternion, Vector3 } from 'three';
@@ -50,6 +51,9 @@ const scratchOffsetPick = new Vector3();
 const scratchLanceOrigin = new Vector3();
 const scratchAway = new Vector3();
 const scratchDodge = new Vector3();
+const scratchHeading = new Vector3();
+/** Metres the autopilot keeps off the hull of what it attacks (or of the ship a part it attacks is bolted to). */
+const HULL_ROOM = 150;
 const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
 
 /**
@@ -158,12 +162,23 @@ function autopilot(session, focused = true) {
     scratchLocal.applyQuaternion(scratchInverse).normalize();
 
     const surfaceDistance = target ? target.distanceToPoint(player.position) : distance;
-    const tooClose = target && surfaceDistance < keepDistance;
+    // Nor does it fly at the hull it would ram: the target's as its model shows it, or the hull a
+    // part it is after is bolted to (a great hull cannot be flown through).
+    const hull = target?.solid ? target : target?.parent?.solid ? target.parent : null;
+    const room = hull ? hull.solidDistance(player.position) : Infinity;
+    const tooClose = target && (surfaceDistance < keepDistance || room < HULL_ROOM);
     // Too close: turn away from the target instead of ramming it (unless holding a lock). And
     // with its guns silent (its repair wave is going out) a ship has no business closing in.
     const direction = (tooClose || (target && player.disarmed)) && !mustHoldLock ? -1 : 1;
-    controls.yaw = clamp(scratchLocal.x * 3 * direction + (scratchLocal.z > 0 ? direction : 0), -1, 1);
-    controls.pitch = clamp(scratchLocal.y * 3 * direction, -1, 1);
+    // Like a human, the way there goes round a great hull, not into it (the rule the computer's
+    // own pilots fly by: a hull cannot be flown through).
+    const steering = scratchHeading.copy(scratchLocal);
+    if (direction === 1) {
+        avoidHulls(world, player, steering.copy(destination).sub(player.position));
+        steering.applyQuaternion(scratchInverse).normalize();
+    }
+    controls.yaw = clamp(steering.x * 3 * direction + (steering.z > 0 ? direction : 0), -1, 1);
+    controls.pitch = clamp(steering.y * 3 * direction, -1, 1);
     // Holding a lock, brake; too close to a gun battery (a carrier can drift up on you), turn
     // away and open the range again at full throttle.
     controls.throttle = tooClose && mustHoldLock ? -1 : 1;

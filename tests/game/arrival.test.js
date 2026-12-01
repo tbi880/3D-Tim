@@ -99,7 +99,8 @@ test('a ship that comes out beside the ring comes out above it: the straight lin
         station.ship.worldToLocal(spot, local);
         if (Math.abs(Math.atan2(local.x, -local.z)) < Math.PI / 3) continue;
         beside += 1;
-        assert.ok(local.y > 500, `beside the ring at ${local.y.toFixed(0)} m over it`);
+        // (The rim stands a couple of hundred metres over the ring's plane, and the way in keeps `runClearance` off it.)
+        assert.ok(local.y > 400, `beside the ring at ${local.y.toFixed(0)} m over it`);
     }
     assert.ok(beside > 40, `${beside} of 200 came out beside the ring`);
     // The rule that does it: a spot level with the ring and beside it has the rim in its way.

@@ -3,6 +3,7 @@ import { SHIP_CLASSES } from '../../config/shipClasses.js';
 import { areHostile } from '../../core/systems/damage.js';
 import { isValidTarget } from '../../core/systems/targeting.js';
 import { garrisonGroup } from './garrisons.js';
+import { nearHull } from './station.js';
 
 /**
  * The Umbra's motherships in a match ('penumbra' in a garrison list, BATTLE_ROYALE.carrier).
@@ -42,7 +43,7 @@ export function berthCarrier(zone, station, faction, layout, id) {
         world.spawnShip(layout.cannonClassId, { faction, parent: carrier, mountOffset, group: garrisonGroup(faction) });
     }
     for (const rock of world.obstacles) {
-        if (rock.alive && carrier.distanceToPoint(rock.position) < rock.radius + layout.clearance) zone.clearRock(rock);
+        if (rock.alive && nearHull(carrier, rock.position, rock.radius + layout.clearance)) zone.clearRock(rock);
     }
     return carrier;
 }

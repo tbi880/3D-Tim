@@ -24,8 +24,16 @@ export function planGarrisons(planets, factions, rng) {
     return plan;
 }
 
+/** Spots tried for each ship of a garrison, at most, for one where it is clear of every hull already there. */
+const GARRISON_TRIES = 12;
+/** Metres a garrison ship is put clear of other hulls by, beyond its own size. */
+const GARRISON_GAP = 40;
+
 /**
- * Puts one side's ships on guard at a zone's station, inside its ring.
+ * Puts one side's ships on guard at a zone's station, inside its ring: each one at a spot near
+ * the side's post where it is clear of every hull already there - its own side's ships, the
+ * station - so no ship of it starts inside another (failing that, at the last spot tried: the
+ * two are pushed apart once they fly, core/systems/collisions.js).
  * @param {import('../../net/server/Zone.js').Zone} zone
  * @param {import('./station.js').Station} station
  * @param {string} faction
@@ -38,14 +46,18 @@ export function stationGarrison(zone, station, faction, ships, layout, onGuard) 
     const centre = station.toWorld(layout.offsets[faction], new Vector3());
     const quaternion = station.berthQuaternion.toArray();
     const spawned = [];
+    const spotNear = (out) => {
+        randomUnitVector(world.rng, scratchOffset);
+        scratchOffset.y *= 0.4;
+        return out.copy(centre).addScaledVector(scratchOffset, layout.spacing * (1 + world.rng() * 2));
+    };
     for (const [classId, count] of ships) {
         for (let i = 0; i < count; i++) {
-            randomUnitVector(world.rng, scratchOffset);
-            scratchOffset.y *= 0.4;
-            const position = centre.clone().addScaledVector(scratchOffset, layout.spacing * (1 + world.rng() * 2));
-            spawned.push(world.spawnShip(classId, {
-                faction, position, quaternion, group: garrisonGroup(faction), engageRange: onGuard ? layout.guardRange : Infinity,
-            }));
+            const ship = world.spawnShip(classId, {
+                faction, position: spotNear(new Vector3()), quaternion, group: garrisonGroup(faction), engageRange: onGuard ? layout.guardRange : Infinity,
+            });
+            for (let tries = 1; tries < GARRISON_TRIES && !isClear(world, ship.position, ship.boundingRadius + GARRISON_GAP, ship); tries++) spotNear(ship.position);
+            spawned.push(ship);
         }
     }
     return spawned;
@@ -104,10 +116,10 @@ export function reinforcementSpots(world, ship, { count, ahead, ring, arc, scatt
     return spots;
 }
 
-/** True when nothing but `except` - no hull, no rock - is within `clearance` metres of `point`. */
+/** True when nothing but `except` - no hull (as its model shows it: Ship.solidDistance), no rock - is within `clearance` metres of `point`. */
 function isClear(world, point, clearance, except) {
     for (const other of world.ships) {
-        if (other.alive && other !== except && other.distanceToPoint(point, clearance) < clearance) return false;
+        if (other.alive && other !== except && other.solidDistance(point, clearance) < clearance) return false;
     }
     for (const rock of world.obstacles) {
         if (rock.alive && rock.position.distanceTo(point) < rock.radius + clearance) return false;

@@ -10,6 +10,7 @@ import { orbitQuaternion, vrOrbit } from '../xr/vrOrbit.js';
 import { LensCracks } from './CanopyCracks.jsx';
 import Cockpit from './Cockpit.jsx';
 import { playerFeedback, underHeavyBeam } from './effects/playerFeedback.js';
+import { keepViewOutOfHulls } from './hullClearance.js';
 import { COCKPIT_EYE, viewPose } from './viewPose.js';
 import WarpTunnel from './WarpTunnel.jsx';
 
@@ -51,6 +52,8 @@ const TELEPORT_DISTANCE = 600;
  */
 const FOE_ROTATION_FOLLOW = 2.2;
 const FOE_PULL_BACK = 1.45;
+/** How far (metres) the chase camera stays off the face of a great hull that comes between it and the ship (hullClearance.js). */
+const CHASE_CLEARANCE = 4;
 
 const scratchOffset = new THREE.Vector3();
 const scratchTarget = new THREE.Vector3();
@@ -136,7 +139,7 @@ export default function PlayerCamera({ session, children }) {
         const cabin = cockpitRef.current;
 
         if (vr.active) {
-            placeVRSeat(camera, player, isCockpit);
+            placeVRSeat(camera, world, player, isCockpit);
             rig.ready = false;
             rig.lastPosition.copy(player.position);
             playerFeedback.cabinShake.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(shake * VR_CABIN_SHAKE);
@@ -167,6 +170,7 @@ export default function PlayerCamera({ session, children }) {
             const hullScale = Math.max(1, player.cls.radius / 15);
             scratchOffset.copy(CHASE_OFFSET).multiplyScalar(pullBack * hullScale).applyQuaternion(rig.orientation);
             camera.position.copy(player.position).add(scratchOffset);
+            keepViewOutOfHulls(world, player, camera.position, CHASE_CLEARANCE);
             scratchTarget.set(0, 0, -CHASE_LOOK_AHEAD).applyQuaternion(rig.orientation).add(player.position);
             scratchUp.set(0, 1, 0).applyQuaternion(rig.orientation);
             camera.quaternion.setFromRotationMatrix(scratchMatrix.lookAt(camera.position, scratchTarget, scratchUp));
@@ -224,7 +228,7 @@ function facingFoe(ship, foe, current) {
  * grip and stick (xr/vrOrbit.js). Its field of view is left at the base value: the cockpit
  * model is laid out for it, and the headset draws with its own lenses' projection anyway.
  */
-function placeVRSeat(camera, player, isCockpit) {
+function placeVRSeat(camera, world, player, isCockpit) {
     if (isCockpit) {
         camera.quaternion.copy(player.quaternion);
         camera.position.copy(COCKPIT_EYE).applyQuaternion(player.quaternion).add(player.position);
@@ -234,6 +238,7 @@ function placeVRSeat(camera, player, isCockpit) {
         const rig = orbitQuaternion(player.quaternion, vrOrbit, scratchRig);
         scratchOffset.copy(CHASE_OFFSET).multiplyScalar(hullScale).applyQuaternion(rig);
         camera.position.copy(player.position).add(scratchOffset);
+        keepViewOutOfHulls(world, player, camera.position, CHASE_CLEARANCE);
         scratchTarget.set(0, 0, -CHASE_LOOK_AHEAD).applyQuaternion(rig).add(player.position);
         scratchUp.set(0, 1, 0).applyQuaternion(rig);
         camera.quaternion.setFromRotationMatrix(scratchMatrix.lookAt(camera.position, scratchTarget, scratchUp));

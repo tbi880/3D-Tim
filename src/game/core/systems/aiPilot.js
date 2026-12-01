@@ -14,15 +14,36 @@ const scratchToTarget = new Vector3();
 const scratchDesired = new Vector3();
 const scratchForward = new Vector3();
 const scratchUp = new Vector3();
-const scratchAxisPoint = new Vector3();
 const scratchAway = new Vector3();
 const scratchRandom = new Vector3();
+const scratchHeading = new Vector3();
+const scratchAhead = new Vector3();
+const scratchAlong = new Vector3();
+const scratchSide = new Vector3();
+/** Which way off a blocked heading a detour is looked for, in order: [up, side] (see DETOUR_ANGLES). */
+const DETOUR_WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
 const DEFAULT_PREFERENCES = ['fighter', 'capital'];
-/** How far from a capital hull small craft start steering away (world units). */
+/** How far from a great hull (metres, beyond its own size) a pilot starts steering straight away from it. */
 const AVOID_MARGIN = 110;
-/** Ship kinds that small craft steer around. */
-const SOLID_KINDS = new Set(['capital', 'station', 'object']);
+/**
+ * How far ahead a pilot looks for a great hull in its way: so many seconds of its flight, and
+ * so many of its turning circles (a slow-turning ship of the line looks further), beyond its own length.
+ */
+const LOOK_AHEAD_SECONDS = 2.5;
+const LOOK_AHEAD_TURNS = 1.2;
+/** Seconds between two looks ahead (a long line through a station's pieces is not asked every frame): what was seen is steered by meanwhile. */
+const LOOK_AHEAD_EVERY = 0.2;
+/**
+ * How far (radians) a heading that runs into a hull is turned off its way to find one that
+ * clears it, the least first: over the hull (by the ship's own up), under it, to either side.
+ * Long hulls - a station's ring - are got past over or under, not followed round.
+ */
+const DETOUR_ANGLES = [0.35, 0.7, 1.05, 1.4];
+/** Room (metres) a pilot means to leave between its hull and a great hull it flies past. */
+const PASSING_ROOM = 35;
+/** Ship kinds that pilots steer around (a part bolted to a hull is steered round with the hull). */
+const AVOIDED_KINDS = new Set(['capital', 'station', 'object']);
 /** Bolt speed assumed when leading a target (close enough for every fighter weapon). */
 const LEAD_SPEED = 640;
 
@@ -83,19 +104,127 @@ function refreshTarget(world, ship, dt) {
 }
 
 /**
- * Bends `desired` away from capital hulls and asteroids that are too close. (The push is
- * about one unit long: give it a `desired` of about that length for it to matter.)
+ * Turns a heading that runs into a hull's face (outward `normal`) along it: what of the heading
+ * goes into the face is taken out - all of it once the face is near (`urgency` 0..1, 1 = right
+ * there) - and the ship is sent along the face the way it already slants across it (straight
+ * at it: over it, by its own up), and a little off it.
+ */
+function steerAlong(ship, desired, normal, urgency) {
+    const into = desired.dot(normal);
+    if (into < 0) desired.addScaledVector(normal, -into * Math.min(1, urgency * 1.5));
+    scratchAlong.copy(scratchHeading).addScaledVector(normal, -scratchHeading.dot(normal));
+    if (scratchAlong.lengthSq() < 0.04) upOf(ship.quaternion, scratchAlong).addScaledVector(normal, -scratchAlong.dot(normal));
+    if (scratchAlong.lengthSq() > 1e-6) desired.addScaledVector(scratchAlong.normalize(), urgency);
+    desired.addScaledVector(normal, 0.5 * urgency);
+}
+
+/**
+ * A heading near `desired` (a unit heading the ship cannot fly along: it meets `hull`) that clears
+ * the hull for `length` metres for a ship of `radius`: `desired` turned by the least of
+ * DETOUR_ANGLES that does it - over the hull, under it, then either side. False if none does.
+ */
+function detourRound(ship, hull, desired, length, radius, out) {
+    upOf(ship.quaternion, scratchUp);
+    scratchUp.addScaledVector(desired, -scratchUp.dot(desired));
+    if (scratchUp.lengthSq() < 1e-6) {
+        // (Heading straight up or down: any way across it will do for "up".)
+        scratchUp.set(Math.abs(desired.x) < 0.9 ? 1 : 0, Math.abs(desired.x) < 0.9 ? 0 : 1, 0);
+        scratchUp.addScaledVector(desired, -scratchUp.dot(desired));
+    }
+    scratchUp.normalize();
+    scratchSide.crossVectors(desired, scratchUp);
+    for (const angle of DETOUR_ANGLES) {
+        const along = Math.cos(angle);
+        const off = Math.sin(angle);
+        for (const [up, side] of DETOUR_WAYS) {
+            out.copy(desired).multiplyScalar(along).addScaledVector(scratchUp, up * off).addScaledVector(scratchSide, side * off);
+            scratchAhead.copy(ship.position).addScaledVector(out, length);
+            if (hull.solidSweep(ship.position, scratchAhead, radius, scratchAway) >= 1) return true;
+        }
+    }
+    return false;
+}
+
+/** Radius (metres) a pilot keeps its hull in, for planning its way: one sphere for small craft, the biggest of a long hull's. */
+function sizeOf(ship) {
+    let size = 0;
+    for (const sphere of ship.collisionSpheres) size = Math.max(size, sphere.radius);
+    return size;
+}
+
+/**
+ * Bends `desired` - the way a pilot wants to go - round the great hulls. It is made a heading
+ * (unit length) first; then
+ *   - a hull the ship is close to (within AVOID_MARGIN beyond its own size) pushes it straight away;
+ *   - a hull in its way (what it would meet flying on as it goes, for LOOK_AHEAD_SECONDS and
+ *     LOOK_AHEAD_TURNS of its turning circles) turns the heading - the nearer, the harder - to
+ *     the nearest way past it that is clear (over it, under it or round it: detourRound), or,
+ *     if there is none, along its face and a little off it.
+ * Whatever its pilot does, no ship flies through a hull (collisions.js holds it out): this is so
+ * that it does not have to.
+ */
+export function avoidHulls(world, ship, desired) {
+    if (desired.lengthSq() > 1e-12) desired.normalize();
+    else forwardOf(ship.quaternion, desired);
+    const speed = ship.velocity.length();
+    if (speed > 1) scratchHeading.copy(ship.velocity).multiplyScalar(1 / speed);
+    else forwardOf(ship.quaternion, scratchHeading);
+    const pace = Math.max(speed, 20);
+    const lookAhead = pace * LOOK_AHEAD_SECONDS + (pace / Math.max(0.05, ship.cls.turnRate || 1)) * LOOK_AHEAD_TURNS + ship.halfLength;
+    const size = sizeOf(ship);
+    const margin = AVOID_MARGIN + size;
+    scratchAhead.copy(ship.position).addScaledVector(scratchHeading, lookAhead);
+    // The hull a pilot is attacking (or that the part it is attacking is bolted to) is one it flies
+    // at on purpose and breaks away from by its own rule (its `breakDistance`): it is not steered
+    // off it from afar, or it would never line up a shot. Close in, it is pushed off like any other.
+    const target = ship.target?.isProjectile ? null : ship.target;
+    const attacking = target?.parent ?? target;
+    // What lies ahead is looked for every LOOK_AHEAD_EVERY seconds (each ship at its own moment);
+    // in between, what was found then is steered by.
+    const ahead = (ship.ai.hullAhead ??= {
+        next: world.time + (ship.id % 12) * (LOOK_AHEAD_EVERY / 12), met: 1, normal: new Vector3(), hull: null, detour: new Vector3(), detoured: false,
+    });
+    const looking = world.time >= ahead.next;
+    if (looking) {
+        ahead.next = world.time + LOOK_AHEAD_EVERY;
+        ahead.met = 1;
+        ahead.hull = null;
+    }
+    for (const other of world.ships) {
+        if (!AVOIDED_KINDS.has(other.cls.kind) || other === ship || !other.alive || other.arriving) continue;
+        const reach = other.solidRadius + lookAhead + margin;
+        if (other.position.distanceToSquared(ship.position) > reach * reach) continue;
+        const distance = other.solidDistance(ship.position, margin, scratchAway);
+        if (distance < margin) desired.addScaledVector(scratchAway, (1 - Math.max(0, distance) / margin) * 3);
+        if (!looking || other === attacking) continue;
+        const met = other.solidSweep(ship.position, scratchAhead, size + PASSING_ROOM, scratchAway);
+        if (met < ahead.met) {
+            ahead.met = met;
+            ahead.normal.copy(scratchAway);
+            ahead.hull = other;
+        }
+    }
+    if (looking && ahead.hull) {
+        // The hull ahead: if the way the pilot wants to go meets it too, a way past it near that.
+        scratchAhead.copy(ship.position).addScaledVector(desired, lookAhead);
+        const blocked = ahead.hull.solidSweep(ship.position, scratchAhead, size + PASSING_ROOM, scratchAway) < 1;
+        ahead.detoured = blocked && detourRound(ship, ahead.hull, desired, lookAhead, size + PASSING_ROOM, ahead.detour);
+        if (!blocked) {
+            ahead.detour.copy(desired);
+            ahead.detoured = true;
+        }
+    }
+    if (ahead.met >= 1) return;
+    if (ahead.detoured) desired.lerp(ahead.detour, Math.min(1, (1 - ahead.met) * 2)).normalize();
+    else steerAlong(ship, desired, ahead.normal, 1 - ahead.met);
+}
+
+/**
+ * Bends `desired` - the way a pilot wants to go - round great hulls (avoidHulls) and rocks:
+ * rocks close by push it away. Past the sector's edge it is turned back.
  */
 export function avoidObstacles(world, ship, desired) {
-    for (const other of world.ships) {
-        if (other === ship || !other.alive || other.arriving || !SOLID_KINDS.has(other.cls.kind)) continue;
-        const margin = AVOID_MARGIN + ship.boundingRadius;
-        const distance = other.distanceToPoint(ship.position, margin);
-        if (distance > margin) continue;
-        other.closestPoint(ship.position, scratchAxisPoint);
-        scratchAway.copy(ship.position).sub(scratchAxisPoint).normalize();
-        desired.addScaledVector(scratchAway, (1 - Math.max(0, distance) / margin) * 3);
-    }
+    avoidHulls(world, ship, desired);
     for (const obstacle of world.obstacles) {
         if (!obstacle.alive) continue;
         const margin = obstacle.radius + 50;
@@ -154,7 +283,8 @@ function updateFighter(world, ship, dt) {
         return;
     }
 
-    if (distance < config.breakDistance) {
+    // (Too close is too close to the hull as its model shows it, too: a great hull's reaches past its hit boxes.)
+    if (Math.min(distance, target.solidDistance(ship.position, config.breakDistance)) < config.breakDistance) {
         ai.state = 'break';
         ai.stateTimer = randomRange(world.rng, 1.8, 3.4);
         pickBreakDirection(world, ship, target);

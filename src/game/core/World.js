@@ -8,7 +8,7 @@ import { createRng, lookRotation } from './math.js';
 import { upgradedClass } from './refit.js';
 import { updateAbility } from './systems/abilities.js';
 import { updateAI } from './systems/aiPilot.js';
-import { resolvePlayerCollisions } from './systems/collisions.js';
+import { resolveCollisions } from './systems/collisions.js';
 import { regenerateShield } from './systems/damage.js';
 import { MeteorShower, updateMeteors } from './systems/meteors.js';
 import { generateAsteroids, updateObstacles } from './systems/obstacles.js';
@@ -460,7 +460,7 @@ export class World {
         updateObstacles(this, step);
         updateMeteors(this, step);
         this.updateScriptedBeams(step);
-        resolvePlayerCollisions(this);
+        resolveCollisions(this, step);
         this.removeDeparted(step);
         this.prune();
         this.keepPlayerTargetValid();

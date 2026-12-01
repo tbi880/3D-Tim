@@ -41,8 +41,12 @@ function planet(seed, sides, onGuard) {
     return { world: zone.world, station, step };
 }
 
-/** Battles between the two garrisons: how many each side wins outright in `seconds`. */
-function battles(dawn, umbra, seeds = 12, seconds = 300) {
+/**
+ * Battles between the two garrisons: how many each side wins outright in `seconds`. Two dozen of
+ * them: a battle turns on small things (who a pilot picks first, which way it breaks), and a
+ * dozen was too few to tell a lean from luck.
+ */
+function battles(dawn, umbra, seeds = 24, seconds = 300) {
     const wins = { [DAWN]: 0, [UMBRA]: 0 };
     for (let seed = 1; seed <= seeds; seed++) {
         const { world, step } = planet(seed, { [DAWN]: dawn, [UMBRA]: umbra }, false);

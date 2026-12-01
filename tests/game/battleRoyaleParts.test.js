@@ -11,6 +11,7 @@ import { World } from '../../src/game/core/World.js';
 import { LOYALTY, LoyaltyRecord, dealFactions, dealSides } from '../../src/game/modes/battleRoyale/allegiance.js';
 import { dockBusyText, isBattle, jumpChoice, jumpStatusText, rankPlayers, rankWinners, sanitizeBattleRoyaleState, upgradesText, watchedPilot } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
 import { chooseArrival, scatterAround } from '../../src/game/modes/battleRoyale/arrival.js';
+import { berthCarrier } from '../../src/game/modes/battleRoyale/carriers.js';
 import { CollapseClock, PLANET_STATUS } from '../../src/game/modes/battleRoyale/collapse.js';
 import { EQUIPMENT, EQUIPMENT_ORDER, Inventory, isEquipment } from '../../src/game/modes/battleRoyale/equipment.js';
 import { planGarrisons, stationGarrison } from '../../src/game/modes/battleRoyale/garrisons.js';
@@ -648,7 +649,13 @@ test('a garrison waits inside the ring, out of the hull, and far enough from whe
     for (const planet of STAR_SYSTEM.planets) {
         const zone = zoneAt(planet.sectorId);
         const station = buildStation(zone, BATTLE_ROYALE.station);
-        const guards = NPC_FACTIONS.flatMap((faction) => stationGarrison(zone, station, faction, BATTLE_ROYALE.garrisons.gate[faction], layout, true));
+        // As a match does it (BattleRoyaleMode `setup`): a mothership is far too big for the
+        // ring and holds station outside it (carriers.js); the rest of the garrison waits in the ring.
+        const isCarrier = ([classId]) => classId === BATTLE_ROYALE.carrier.classId;
+        const guards = NPC_FACTIONS.flatMap((faction) => stationGarrison(zone, station, faction, BATTLE_ROYALE.garrisons.gate[faction].filter((entry) => !isCarrier(entry)), layout, true));
+        NPC_FACTIONS.forEach((faction, id) => {
+            if (BATTLE_ROYALE.garrisons.gate[faction].some(isCarrier)) berthCarrier(zone, station, faction, BATTLE_ROYALE.carrier, id);
+        });
         for (const ship of guards) {
             assert.equal(ship.ai.engageRange, layout.guardRange);
             assert.ok(station.ship.distanceToPoint(ship.position) > 30, `${planet.id}: ${ship.classId} in the hull`);

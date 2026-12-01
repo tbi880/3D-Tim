@@ -59,13 +59,14 @@ export function arrivalSpot(station, layout, rng, out = new Vector3()) {
 
 /**
  * Metres of open space round `point`: to the nearest hull (any ship's, a station's or the
- * stargate's) or rock. Nothing further off than `limit` is measured exactly.
+ * stargate's - a great hull's as its model shows it: Ship.solidDistance) or rock. Nothing
+ * further off than `limit` is measured exactly.
  * @param {import('../../core/World.js').World} world
  */
 export function roomAt(world, point, limit = Infinity) {
     let room = Infinity;
     for (const ship of world.ships) {
-        if (ship.alive) room = Math.min(room, ship.distanceToPoint(point, limit));
+        if (ship.alive) room = Math.min(room, ship.solidDistance(point, limit));
     }
     for (const rock of world.obstacles) {
         if (rock.alive) room = Math.min(room, rock.position.distanceTo(point) - rock.radius);
@@ -104,10 +105,10 @@ export function isClearRun(world, from, to, margin) {
         if (!ship.alive || !SOLID_KINDS.has(ship.cls.kind)) continue;
         // (Only the stretch of the line that passes the hull's whole bulk needs a close look.)
         const nearest = Math.min(length, Math.max(0, scratchPoint.copy(ship.position).sub(from).dot(scratchRun)));
-        const reach = ship.boundingRadius + margin;
+        const reach = ship.solidRadius + margin;
         if (scratchPoint.copy(from).addScaledVector(scratchRun, nearest).distanceTo(ship.position) > reach) continue;
         for (let along = Math.max(0, nearest - reach); along <= Math.min(length, nearest + reach); along += RUN_STEP) {
-            if (ship.distanceToPoint(scratchPoint.copy(from).addScaledVector(scratchRun, along), margin) < margin) return false;
+            if (ship.solidDistance(scratchPoint.copy(from).addScaledVector(scratchRun, along), margin) < margin) return false;
         }
     }
     return true;
