@@ -500,7 +500,7 @@ export class BattleRoyalePresenter {
                 session.showToast(`mp.dock.refused.${String(data?.reason)}`);
                 break;
             case BR_EVENT.STATION_ALARM:
-                session.showToast('mp.station.alarm', { planet: planetName(data?.planet), faction: factionName(data?.faction) });
+                // (No toast: the warning stays up in the alert stack while the station is being taken - stationAlarms.)
                 session.playCue('alarm');
                 break;
             case BR_EVENT.STATION_LOST:

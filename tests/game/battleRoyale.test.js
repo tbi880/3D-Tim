@@ -17,7 +17,7 @@ import { playerTorpedoRange } from '../../src/game/core/systems/weapons.js';
 import { LOYALTY } from '../../src/game/modes/battleRoyale/allegiance.js';
 import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, JUMP_REFUSAL, RESPAWN_REFUSAL } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
 import { MATCH_ACTION, MATCH_PANEL } from '../../src/game/modes/battleRoyale/BattleRoyalePresenter.js';
-import { jumpChoice, rosterBySide, sanitizeBattleRoyaleState, watchedPilot } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
+import { jumpChoice, rosterBySide, sanitizeBattleRoyaleState, stationAlarms, watchedPilot } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../src/game/modes/battleRoyale/collapse.js';
 import { EQUIPMENT } from '../../src/game/modes/battleRoyale/equipment.js';
 import { GATE_TAG, STATION_TAG } from '../../src/game/modes/battleRoyale/station.js';
@@ -504,6 +504,46 @@ test('a station another side holds takes fifteen seconds, and that side hears th
     assert.equal(game.place(THIRD).owner, DAWN);
     for (const name of ['bo', 'bex']) assert.deepEqual(game.told(name, BR_EVENT.STATION_LOST), [{ planet: THIRD, faction: DAWN }]);
     assert.deepEqual(game.told('ann', BR_EVENT.STATION_LOST), []);
+});
+
+test('while a held station is being taken its side is warned on every screen, counting down, until the ship lets go', () => {
+    const game = arrange({ ann: [DAWN, THIRD], bo: [UMBRA, SECOND], pip: [PIRATE, THIRD] });
+    game.empty(THIRD);
+    game.place(THIRD).owner = UMBRA;
+    const t = (key, params) => (params ? `${key} ${params.planet}/${params.faction}/${params.seconds}` : key);
+    const seen = (name) => sanitizeBattleRoyaleState(game.state(name));
+    const alarms = (name) => stationAlarms(t, seen(name));
+    assert.deepEqual(alarms('bo'), [], 'nobody is docked yet');
+
+    game.dock('ann');
+    assert.equal(seen('bo').planets.find((planet) => planet.id === THIRD).takenIn, STATION.heldSeconds);
+    assert.deepEqual(alarms('bo'), [{ planet: THIRD, text: `mp.alert.stationTakingIn mp.planet.${THIRD}/mp.faction.${DAWN}/${STATION.heldSeconds}` }]);
+    assert.deepEqual(alarms('pip'), [], 'not the pirates\' station');
+    assert.deepEqual(alarms('ann'), [], 'nor the taker\'s');
+    game.run(5.5);
+    assert.equal(seen('bo').planets.find((planet) => planet.id === THIRD).takenIn, STATION.heldSeconds - 5, 'in whole seconds, rounded up');
+
+    // Shot down while the side is warned: still warned.
+    game.who('bo').alive = false;
+    assert.equal(alarms('bo').length, 1);
+    game.who('bo').alive = true;
+
+    game.ask('ann', BR_REQUEST.UNDOCK);
+    assert.deepEqual(alarms('bo'), [], 'gone once the ship has let go');
+
+    // Taken: the station is no longer the side's to lose.
+    game.take('ann');
+    assert.equal(game.place(THIRD).owner, DAWN);
+    assert.deepEqual(alarms('bo'), []);
+
+    // A host that does not say the seconds: the warning all the same, without them.
+    const raw = game.state('ann');
+    raw.planets.find((planet) => planet.id === THIRD).docking = PIRATE;
+    for (const planet of raw.planets) delete planet.takenIn;
+    assert.deepEqual(stationAlarms(t, sanitizeBattleRoyaleState(raw)), [{ planet: THIRD, text: `mp.alert.stationTaking mp.planet.${THIRD}/mp.faction.${PIRATE}/null` }]);
+    // A side that is out holds nothing and hears nothing.
+    raw.you.out = true;
+    assert.deepEqual(stationAlarms(t, sanitizeBattleRoyaleState(raw)), []);
 });
 
 test('nobody docks at a station their own side holds', () => {

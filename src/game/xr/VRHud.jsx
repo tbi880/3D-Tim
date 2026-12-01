@@ -7,7 +7,7 @@ import { CHARACTERS } from '../config/characters.js';
 import { TIDE_ALERTS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { translate } from '../i18n/index.js';
-import { EVENT_TONE, HEAD_UP_EFFECTS, clockText, conquestStandings, describeLoadout, eventAlerts, introWords, isConquest, jumpStatusText, oreRateText, planetStateText, reentryText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
+import { EVENT_TONE, HEAD_UP_EFFECTS, clockText, conquestStandings, describeLoadout, eventAlerts, introWords, stationAlarms, isConquest, jumpStatusText, oreRateText, planetStateText, reentryText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
 import { CABIN_SCALE } from '../scene/CockpitCabin.jsx';
 import layout from '../scene/cockpitLayout.json';
 import { isHullHitOnPlayer, playerFeedback } from '../scene/effects/playerFeedback.js';
@@ -482,7 +482,9 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
             if (watched) toastY += 16;
         }
         const warnings = [];
-        const warn = (text, color = '#ffb648') => warnings.push({ text, color });
+        const warn = (text, color = '#ffb648', blinks = false) => warnings.push({ text, color, blinks });
+        // A station of the side's is being taken, wherever the pilot is: first, red and blinking like a lost shield.
+        for (const { text } of stationAlarms(t, state.match)) warn(text, '#ff6b6b', true);
         // (Holding the planet's station is no shelter: the collapse is everybody's.)
         if ((you.alive || watched) && here) {
             if (here.status === 'collapsing') warn(t('mp.alert.collapsing', { seconds: here.changesIn ?? 0 }));
@@ -497,7 +499,12 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         // (A conquest match has its count over them: one line fewer fits. The line that goes is the last - that a side is
         // protected, which the count marks too.)
         const room = isConquest(state.match) ? MAX_CONQUEST_WARNINGS : MAX_WARNINGS;
-        warnings.slice(0, room).forEach(({ text, color }, index) => drawShadowedText(ctx, text, centre, height / 2 - 104 - index * 17, color));
+        const blink = Math.floor(now * 2.5) % 2 === 0 ? 1 : 0.55;
+        warnings.slice(0, room).forEach(({ text, color, blinks }, index) => {
+            ctx.globalAlpha = blinks ? blink : 1;
+            drawShadowedText(ctx, text, centre, height / 2 - 104 - index * 17, color);
+        });
+        ctx.globalAlpha = 1;
 
         // The comrades, always (top left, clear of the objective and the alerts).
         drawTeam(ctx, state.match, t);

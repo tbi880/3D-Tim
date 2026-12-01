@@ -2096,6 +2096,7 @@ export class BattleRoyaleMode {
             owner: null,
             forces: null,
             docking: null,
+            takenIn: null,
             comrades,
         };
         if (!known) return description;
@@ -2104,6 +2105,9 @@ export class BattleRoyaleMode {
         for (const ship of place.zone.world.ships) {
             if (ship.alive && ship.faction in forces) forces[ship.faction] += 1;
         }
-        return { ...description, owner: place.owner, forces, docking: this.occupantOf(place)?.faction ?? null };
+        const occupant = this.occupantOf(place);
+        // A ship docked at a held station is taking it: how long until it has (the holders' alarm counts it down).
+        const takenIn = occupant && place.owner ? Math.ceil(Math.max(0, occupant.dock.left)) : null;
+        return { ...description, owner: place.owner, forces, docking: occupant?.faction ?? null, takenIn };
     }
 }

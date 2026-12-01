@@ -109,6 +109,7 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *     owner,              the side that holds its station (in conquest known of every planet: it is what the score comes from)
  *     forces,             { dawn, umbra, pirate }: ships there, players' included
  *     docking,            a side whose ship is docked at the station right now
+ *     takenIn,            while that ship is taking a station some side holds: seconds until it has it (else null)
  *     beacon,             whether a beacon of theirs watches it
  *     comrades: [name],
  *   }],
@@ -321,6 +322,7 @@ export function sanitizeBattleRoyaleState(raw) {
             owner: planet.known || conquest ? sideOrNull(planet.owner) : null,
             forces: planet.known ? Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, count(planet.forces?.[faction])])) : null,
             docking: planet.known ? sideOrNull(planet.docking) : null,
+            takenIn: planet.known && sideOrNull(planet.docking) && planet.owner ? seconds(planet.takenIn) : null,
             comrades: Array.isArray(planet.comrades) ? planet.comrades.slice(0, 16).map((name) => String(name).slice(0, 40)) : [],
         })),
         players: raw.players.slice(0, 32).map((player) => ({
@@ -488,6 +490,24 @@ export function meteorMapText(t, meteors) {
 export function protectionText(t, protection, faction) {
     if (protection.faction === faction) return t('mp.protection.alert.yours', { seconds: protection.left });
     return t('mp.protection.alert.other', { faction: t(`mp.faction.${protection.faction}`), seconds: protection.left });
+}
+
+/**
+ * The stations the player's side holds that another side's ship is docked at, taking them, as
+ * lines for a HUD's warnings in the words of `t`: `[{ planet, text }]`, innermost planet first.
+ * The same warning as a ship's own lost shield, for as long as it lasts: it goes once the ship
+ * has let go, been shot off the dock or taken the station. With the seconds until it has, where
+ * the host says them (`takenIn`). Nothing once the player's side is out: it holds nothing.
+ */
+export function stationAlarms(t, match) {
+    const you = match?.you;
+    if (!you || you.out) return [];
+    return match.planets
+        .filter((planet) => planet.owner === you.faction && planet.docking && planet.docking !== you.faction)
+        .map((planet) => {
+            const params = { planet: t(`mp.planet.${planet.id}`), faction: t(`mp.faction.${planet.docking}`), seconds: planet.takenIn };
+            return { planet: planet.id, text: t(planet.takenIn == null ? 'mp.alert.stationTaking' : 'mp.alert.stationTakingIn', params) };
+        });
 }
 
 /**

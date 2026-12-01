@@ -1,7 +1,7 @@
 import { CONQUEST } from '../../config/conquest.js';
 import { LOYALTY } from '../../modes/battleRoyale/allegiance.js';
 import { MATCH_ACTION } from '../../modes/battleRoyale/BattleRoyalePresenter.js';
-import { GEAR_STATE, clockText, conquestStandings, describeLoadout, dockBusyText, eventAlerts, gearStateText, isConquest, jumpStatusText, oreRateText, protectionText, reentryText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { GEAR_STATE, clockText, conquestStandings, describeLoadout, dockBusyText, eventAlerts, gearStateText, stationAlarms, isConquest, jumpStatusText, oreRateText, protectionText, reentryText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT_ORDER } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -294,9 +294,9 @@ export function DockPrompt({ session }) {
 }
 
 /**
- * The collapse and the pilot's own side shouting at them, and what is happening to the whole
- * system - a solar flare, a supply pod (battleRoyaleState.js eventAlerts), each in a colour of
- * its own: lines for GameHud's alert stack.
+ * A station of the pilot's side being taken (battleRoyaleState.js stationAlarms), the collapse
+ * and the pilot's own side shouting at them, and what is happening to the whole system - a solar
+ * flare, a supply pod (eventAlerts), each in a colour of its own: lines for GameHud's alert stack.
  */
 export function MatchAlerts() {
     const match = useGameStore((state) => state.match);
@@ -316,8 +316,12 @@ export function MatchAlerts() {
     // (Shot down, the choice of where to come back says so: RespawnPrompt.)
     if (!you.alive && !you.respawn) alerts.push(t('mp.hud.dead'));
     const events = eventAlerts(t, match, flying?.planet ?? null);
-    if (alerts.length === 0 && events.length === 0) return null;
+    // A station of the side's is being taken - wherever the pilot is, alive or down: first, and like a lost shield.
+    const stations = stationAlarms(t, match);
+    if (alerts.length === 0 && events.length === 0 && stations.length === 0) return null;
     return [
+        // (Keyed by the planet: the seconds in the line count down, and it is the same line.)
+        ...stations.map(({ planet, text }) => <span key={`station-${planet}`} className="eod-alert">{text}</span>),
         ...alerts.map((text) => <span key={text} className="eod-alert">{text}</span>),
         // (Keyed by its kind, not its words: the seconds in it count down, and the line is the same line.)
         ...events.map(({ text, tone }) => <span key={tone} className={`eod-alert eod-alert--${tone}`}>{text}</span>),
