@@ -6,7 +6,7 @@ build_models.py lists them in its MODELS table and builds them like every other 
     blender -b -P tools/game-models/build_models.py -- jackal marauder
 
 Nothing here was drawn to be handsome. The pirates build nothing: a Jackal is a racing frame
-with a gun pod and a tank strapped to it, and the Marauder is an ore hauler - a spine, a hold
+with a gun pod and a tank strapped to it, and the Marauder is a bulk ore hauler - a spine, a hold
 of container racks, a block of engines - with armour hung on its bow, guns bolted wherever
 there was deck to bolt them to, and a boarding collar where a hauler has its mooring ring.
 Dark iron and rust, lit in the pirates' amber.
@@ -80,11 +80,12 @@ def build_jackal(b):
 
 def build_marauder(b):
     """
-    Pirate battleship (640 m). From the bow: the boarding collar on a ram of hung armour; the
+    Pirate battleship (1200 m: more than twice a cruiser's length, a little short of the Federation's
+    flagship). From the bow: the boarding collar on a ram of hung armour; the
     fore hull with its gun decks; the hold - a bare spine carrying three bays of containers a
     side, fuel spheres under it, gantries over it; the engine block with the bridge tower on
     its back, four main engines and two radiators that stand out from its flanks.
-    One unit is ten metres.
+    One unit is 18.75 metres.
     """
     # ---- The ram and the fore hull -------------------------------------------------------
     fore = b.loft([

@@ -81,9 +81,14 @@ const smooth = (value) => {
     return t * t * (3 - 2 * t);
 };
 
-/** Seconds from death to the great explosion: by the hull's size, unless a staged ending has set its own (`ship.breakupSeconds`). */
+/**
+ * Seconds from death to the great explosion: by the hull's size, unless a staged ending has set
+ * its own (`ship.breakupSeconds`) or its class has (`breakupSeconds` in config/shipClasses.js: a
+ * hull that is long in dying, like the pirates' battleship).
+ */
 export function breakupSeconds(ship) {
     if (ship.breakupSeconds > 0) return ship.breakupSeconds;
+    if (ship.cls.breakupSeconds > 0) return ship.cls.breakupSeconds;
     return isHuge(ship) ? EFFECTS.hugeBreakupSeconds : EFFECTS.breakupSeconds;
 }
 

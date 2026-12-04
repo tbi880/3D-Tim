@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Vector3 } from 'three';
 import { BATTLE_ROYALE, STAR_SYSTEM } from '../../src/game/config/battleRoyale.js';
-import { EFFECTS, FACTION, PLAYER } from '../../src/game/config/gameConfig.js';
+import { FACTION, PLAYER } from '../../src/game/config/gameConfig.js';
 import { SHIP_CLASSES } from '../../src/game/config/shipClasses.js';
 import { SPOIL, SPOILS, SPOIL_BIT, SPOIL_ORDER, WEAPONS, spoilsMask, spoilsOf } from '../../src/game/config/weapons.js';
 import { GAME_EVENTS } from '../../src/game/core/EventBus.js';
@@ -35,6 +35,8 @@ const PLANETS = STAR_SYSTEM.planets.map((planet) => planet.id);
 const [, , THIRD, FOURTH] = PLANETS;
 const ALL = spoilsMask(SPOIL_ORDER);
 const FRAME = 1 / 30;
+/** Seconds a battleship's end takes, from its death to the great explosion: its own, longer than any other hull's. */
+const WRECK_SECONDS = SHIP_CLASSES.marauder.breakupSeconds;
 
 /**
  * A match with every pilot put on a chosen side at a chosen planet, engines stopped, and no
@@ -328,7 +330,8 @@ test('the battleship reaches the dock in about a minute, clamps on, and five sec
     assert.ok(Math.abs(run - RAID.flagship.run) < 6, `at the dock after ${run.toFixed(1)} s`);
     assert.equal(raid.stage, RAID_STAGE.DOCKING);
     // Its bow stands short of the dock's mouth: the dock itself stays free.
-    const halfLength = 320;
+    const halfLength = Math.max(...SHIP_CLASSES.marauder.hitBoxes.map(([, , cz, , , hz]) => Math.abs(cz) + hz));
+    assert.equal(halfLength, 600, 'a 1200 m hull');
     const gap = place.station.mouth.distanceTo(raid.ship.position) - halfLength;
     assert.ok(Math.abs(gap - RAID.flagship.standoff) < 12, `bow ${gap.toFixed(0)} m short of the mouth`);
     assert.ok(raid.ship.speed < 2, 'stopped');
@@ -438,7 +441,7 @@ test('a battleship shot down by another side leaves one of the spoils in its wre
     assert.ok(SPOIL_ORDER.includes(loot.item));
     // Not before the hull's end has played out: the great explosion comes first.
     game.ship('ann').position.copy(where);
-    game.run(EFFECTS.breakupSeconds - 1, FRAME);
+    game.run(WRECK_SECONDS - 1, FRAME);
     assert.equal(ann.spoils, 0);
     assert.equal(game.state('ann').planets.find((planet) => planet.id === THIRD).loot, null);
     game.ship('ann').position.copy(where).add(new Vector3(0, 0, 3000));
@@ -473,7 +476,7 @@ test('a garrison\'s kill leaves loot too; a pirate\'s own guns and the black hol
     const dart = world.spawnShip('dart', { faction: DAWN, position: [0, 9000, 0] });
     destroyShip(world, raid.ship, dart);
     assert.equal(game.mode.loot.length, 1, 'shot down by the fleet');
-    game.run(EFFECTS.breakupSeconds + RAID.loot.seconds - 1, FRAME);
+    game.run(WRECK_SECONDS + RAID.loot.seconds - 1, FRAME);
     assert.equal(game.mode.loot.length, 1);
     game.run(2, FRAME);
     assert.equal(game.mode.loot.length, 0, 'gone');

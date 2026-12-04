@@ -6,7 +6,7 @@ import { FACTION } from './gameConfig.js';
  * its name in both i18n files.
  *
  * Sizes follow EVE-style tiers, in metres: fighters ~15-30, corvette 130, frigate 280,
- * cruiser 520, the Dawnbreaker 1400, the Eclipse 3400.
+ * cruiser 520, the pirates' battleship 1200, the Dawnbreaker 1400, the Eclipse 3400.
  *
  * behavior:
  *   'player'  - flown by the human (systems/playerFlight.js)
@@ -204,18 +204,22 @@ export const SHIP_CLASSES = Object.freeze({
         ai: { attackRange: 780, breakDistance: 130, prefers: ['player', 'fighter', 'capital'] },
     },
     marauder: {
-        // The pirates' battleship: a 640 m ore hauler armoured, gunned and given a boarding
-        // prow. Slow - it flies one straight course, to a station's dock (BattleRoyaleMode,
+        // The pirates' battleship: a 1200 m bulk ore hauler armoured, gunned and given a boarding
+        // prow - a great hull of the largest kind, which dies as those do (config/gameConfig.js
+        // EFFECTS `hugeExplosionSize`: longer adrift and burning, more pieces, a longer end). Slow - it flies one straight course, to a station's dock (BattleRoyaleMode,
         // modes/battleRoyale/raids.js: `ai.mode` 'course') - and takes a great deal of killing.
         // Nose towards -z: the ram and boarding collar, the hold's container racks amidships,
         // the engine block and the bridge tower aft (tools/game-models/pirate_fleet.py).
         nameKey: 'ship.marauder', faction: FACTION.PIRATE, behavior: 'capital', kind: 'capital',
-        model: 'marauder', radius: 330,
-        hitBoxes: [[0, -4, -205, 52, 44, 115], [0, -8, 15, 84, 50, 108], [0, 0, 222, 68, 58, 98], [0, 82, 170, 24, 28, 48]],
+        model: 'marauder', radius: 620,
+        hitBoxes: [[0, -8, -384, 98, 83, 216], [0, -15, 28, 158, 94, 203], [0, 0, 416, 128, 109, 184], [0, 154, 319, 45, 53, 90]],
         // A minute and five seconds is all anybody has to stop it in: it takes about three pilots'
         // whole fire for most of that (one pilot's torpedoes and beams come to some 3000 of this in
         // the time), or two with a garrison's guns behind them.
         hull: 5200, shield: 2200, shieldRegen: 10, shieldDelay: 7,
+        // Seconds from its death to its great explosion (scene/effects/breakup.js): longer than any
+        // other hull's - adrift and burning for nearly ten of them before the first piece comes away.
+        breakupSeconds: 17.5,
         maxSpeed: 40, turnRate: 0.1, acceleration: 10,
         weapons: ['marauderBattery', 'marauderBattery', 'marauderBattery', 'marauderBeam', 'marauderTorpedo'],
         ai: { standoff: 1500, prefers: ['capital', 'player'] },

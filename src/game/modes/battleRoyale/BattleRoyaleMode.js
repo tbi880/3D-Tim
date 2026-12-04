@@ -2033,8 +2033,9 @@ export class BattleRoyaleMode {
         const loot = raid.threatening && Boolean(killer) && !isPirate(killer.faction) && place.status !== PLANET_STATUS.SWALLOWED;
         if (loot) {
             const { time } = this.server;
+            // (As long as its end takes on every screen: scene/effects/breakup.js `breakupSeconds`.)
             const huge = ship.boundingRadius * 1.3 > EFFECTS.hugeExplosionSize;
-            const appearsAt = time + (huge ? EFFECTS.hugeBreakupSeconds : EFFECTS.breakupSeconds);
+            const appearsAt = time + (ship.cls.breakupSeconds ?? (huge ? EFFECTS.hugeBreakupSeconds : EFFECTS.breakupSeconds));
             this.lootSerial += 1;
             this.loot.push({
                 id: this.lootSerial, place, at: ship.position.clone(), item: SPOIL_ORDER[Math.floor(this.rng() * SPOIL_ORDER.length)],

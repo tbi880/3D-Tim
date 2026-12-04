@@ -555,7 +555,7 @@ MODELS = {
     "stargate": (build_stargate, gate_palette, None, 28, 150),
     # The pirates' raiding party (pirate_fleet.py): a multiplayer match's, called by a pirate pilot.
     "jackal": (pirate_fleet.build_jackal, pirate_fleet.pirate_palette, 17, 31, 8),
-    "marauder": (pirate_fleet.build_marauder, pirate_fleet.pirate_palette, 640, 32, 64),
+    "marauder": (pirate_fleet.build_marauder, pirate_fleet.pirate_palette, 1200, 32, 110),
 }
 
 # How each model is dressed once its builder is done (ShipBuilder.dress). The great hulls are cut into armour
