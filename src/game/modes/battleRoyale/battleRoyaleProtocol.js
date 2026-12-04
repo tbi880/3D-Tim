@@ -43,7 +43,10 @@ export const BR_EVENT = Object.freeze({
     COLLAPSE: 'collapse',
     /** { planet, faction } - a side took the planet the player is at */
     CAPTURED: 'captured',
-    /** { points, summons, share } - `share`: how many times the usual pay this was (2 while the player's side is protected in conquest, else 1) */
+    /**
+     * { points, summons, share, plundered } - `share`: how many times the usual pay this was (2 while the player's side is protected in conquest,
+     * else 1); `plundered`: nothing was paid at all - a pirate battleship had emptied the station's stores before it was taken
+     */
     REWARD: 'reward',
     /** { planet } - the player's side took a planet and brought them back there */
     REVIVED: 'revived',

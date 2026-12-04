@@ -81,6 +81,7 @@ function PlanetCard({ planet, you, presenter, drop, meteors, conquest }) {
             {drop && <span className="eod-map-pod">{dropMapText(t, drop)}</span>}
             {/* So is a meteor shower: a pilot looks at the map before jumping into one. */}
             {meteors && <span className="eod-map-meteors">{meteorMapText(t, meteors)}</span>}
+            {planet.plundered && <span className="eod-map-raid">{t('mp.map.plundered')}</span>}
             {/* A pirate battleship that has come for the station there (known only to a side with eyes on the planet). */}
             {planet.raid && raidMapText(t, planet.raid) && <span className="eod-map-raid">{raidMapText(t, planet.raid)}</span>}
             {planet.beacon && <span className="eod-map-watched">{EQUIPMENT_ICONS[EQUIPMENT.BEACON]} {t('mp.map.watched')}</span>}

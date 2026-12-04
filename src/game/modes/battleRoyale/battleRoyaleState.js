@@ -119,6 +119,7 @@ import { RAID_STAGE } from './raids.js';
  *     forces,             { dawn, umbra, pirate }: ships there, players' included
  *     docking,            a side whose ship is docked at the station right now
  *     takenIn,            while that ship is taking a station some side holds: seconds until it has it (else null)
+ *     plundered,          whether a pirate battleship has plundered the station: taking it pays nothing any more
  *     raid,               a pirate battleship that has come for its station (raids.js): { faction, stage, in, dock } -
  *                         RAID_STAGE; seconds until it is at the dock (0: it is); seconds until the station is
  *                         plundered while it is clamped on (else null). Null when there is none
@@ -374,6 +375,7 @@ export function sanitizeBattleRoyaleState(raw) {
             forces: planet.known ? Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, count(planet.forces?.[faction])])) : null,
             docking: planet.known ? sideOrNull(planet.docking) : null,
             takenIn: planet.known && sideOrNull(planet.docking) && planet.owner ? seconds(planet.takenIn) : null,
+            plundered: Boolean(planet.known) && planet.plundered === true,
             raid: planet.known ? cleanRaid(planet.raid) : null,
             loot: planet.known ? cleanLoot(planet.loot) : null,
             comrades: Array.isArray(planet.comrades) ? planet.comrades.slice(0, 16).map((name) => String(name).slice(0, 40)) : [],

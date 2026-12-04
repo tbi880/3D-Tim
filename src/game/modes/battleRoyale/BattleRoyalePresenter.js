@@ -485,7 +485,8 @@ export class BattleRoyalePresenter {
                 break;
             case BR_EVENT.REWARD:
                 // (Paid more than the usual: the pilot's side is protected, and is told that this is why.)
-                session.showToast(data?.share > 1 ? 'mp.reward.protected' : 'mp.reward', { points: Number(data?.points) || 0, summons: Number(data?.summons) || 0 });
+                // (...or nothing at all: the station had been plundered.)
+                session.showToast(data?.plundered ? 'mp.reward.plundered' : data?.share > 1 ? 'mp.reward.protected' : 'mp.reward', { points: Number(data?.points) || 0, summons: Number(data?.summons) || 0 });
                 break;
             case BR_EVENT.REVIVED:
                 session.showToast('mp.revived', { planet: planetName(data?.planet) });

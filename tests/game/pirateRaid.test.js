@@ -376,6 +376,44 @@ test('the battleship reaches the dock in about a minute, clamps on, and five sec
     assert.equal(game.mode.loot.length, 0);
 });
 
+test('a station the battleship has plundered pays nothing to whoever takes it afterwards', () => {
+    const game = arrange({ pip: [PIRATE, THIRD], ann: [DAWN, THIRD], bo: [UMBRA, FOURTH] });
+    const { mode } = game;
+    const place = game.place(THIRD);
+    const other = game.place(FOURTH);
+    const raid = game.call('pip');
+    raid.ship.position.copy(raid.ship.ai.course.to);
+    game.until(() => raid.stage === RAID_STAGE.DONE, 12);
+    assert.equal(place.owner, PIRATE);
+    assert.equal(place.plundered, true);
+    assert.equal(game.state('ann').planets.find((planet) => planet.id === THIRD).plundered, true);
+    assert.equal(sanitizeBattleRoyaleState(game.state('ann')).planets.find((planet) => planet.id === THIRD).plundered, true);
+
+    // Another side takes it from the pirates: the station is theirs - and that is all.
+    const ann = game.who('ann');
+    const before = { points: ann.points, summons: ann.summons, picks: ann.inventory.picks, score: ann.score };
+    mode.capture(place, DAWN);
+    assert.equal(place.owner, DAWN);
+    assert.deepEqual({ points: ann.points, summons: ann.summons, picks: ann.inventory.picks, score: ann.score }, before);
+    assert.deepEqual(game.told('ann', BR_EVENT.REWARD), [{ points: 0, summons: 0, share: 1, plundered: true }]);
+    assert.deepEqual(game.told('ann', BR_EVENT.PICKS), []);
+    // Nor does it pay the pirates if they take it back; and it is so for good - through a change of host too.
+    const pip = game.who('pip');
+    const points = pip.points;
+    mode.capture(place, PIRATE);
+    assert.equal(pip.points, points);
+    const checkpoint = JSON.parse(JSON.stringify(game.server.capture()));
+    const next = new MatchServer({ info: game.info, mode: gameModeOf(game.info).createRules(game.info), hostPlayerId: 'ann', checkpoint, term: 1, now: () => 0 });
+    next.start();
+    assert.equal(next.mode.places.get(THIRD).plundered, true);
+    assert.equal(next.mode.places.get(FOURTH).plundered, false);
+
+    // A station nobody has plundered pays as ever.
+    mode.capture(other, UMBRA);
+    assert.equal(game.who('bo').points, BATTLE_ROYALE.capture.points);
+    assert.deepEqual(game.told('bo', BR_EVENT.REWARD), [{ points: BATTLE_ROYALE.capture.points, summons: BATTLE_ROYALE.capture.summons, share: 1 }]);
+});
+
 test('a pirate pilot who is down comes back at the station the battleship takes', () => {
     const game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, THIRD], ann: [DAWN, FOURTH] });
     const raid = game.call('pip');

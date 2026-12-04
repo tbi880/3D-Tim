@@ -126,6 +126,8 @@ class Place {
         this.station = station;
         /** The side that holds the station, or null. Holding it is no shelter from the collapse. */
         this.owner = null;
+        /** True once a pirate battleship has plundered the station (raids.js): its stores are empty, and taking it pays nobody anything any more. */
+        this.plundered = false;
         /** The sides whose beacons watch the planet: what one pilot's beacon sees, their whole side sees. */
         this.scouts = new Set();
         this.status = PLANET_STATUS.SAFE;
@@ -459,6 +461,7 @@ export class BattleRoyaleMode {
             places: [...this.places.values()].map((place) => ({
                 id: place.planet.id,
                 owner: place.owner,
+                plundered: place.plundered,
                 scouts: [...place.scouts],
                 hangars: place.hangars.filter((hangar) => hangar.alive).map((hangar) => hangar.save()),
             })),
@@ -550,6 +553,7 @@ export class BattleRoyaleMode {
             place.status = this.clock.statusOf(orbit);
             // (A checkpoint from just before the planet was swallowed: its station has fallen in since.)
             place.owner = place.status === PLANET_STATUS.SWALLOWED ? null : side(saved.owner);
+            place.plundered = saved.plundered === true;
             place.scouts = new Set((Array.isArray(saved.scouts) ? saved.scouts : []).map(side).filter(Boolean));
             // The motherships are found again by the tags on their hulls.
             place.hangars = restoreHangars(zone.world, station, saved.hangars, BATTLE_ROYALE.carrier);
@@ -1291,7 +1295,10 @@ export class BattleRoyaleMode {
         if (former) this.tellSide(former, BR_EVENT.STATION_LOST, { planet: place.planet.id, faction });
 
         // (`pay` false: a station a pirate battleship took - what that brings is paid to the whole side, by `plunder`.)
-        const members = pay ? this.membersAt(place, faction) : [];
+        // A station that has been plundered has nothing left to pay with: whoever takes it after that is told so.
+        const there = pay ? this.membersAt(place, faction) : [];
+        const members = place.plundered ? [] : there;
+        if (place.plundered) for (const member of there) this.tellMode(member.pilot, BR_EVENT.REWARD, { points: 0, summons: 0, share: 1, plundered: true });
         const share = this.captureShare(faction);
         for (const member of members) {
             member.score += BATTLE_ROYALE.capture.score * share;
@@ -1989,7 +1996,8 @@ export class BattleRoyaleMode {
      * pilot who flies as a pirate, wherever they are, has a share - refit points, a piece more of
      * everything the stores offer (as far as they can carry it) and the spoils, all of them - and
      * whoever called the battleship the points for it. That is all the taking pays: nobody is
-     * paid for the station a second time.
+     * paid for the station a second time - not then, and not later: a plundered station pays
+     * nothing to whoever takes it afterwards (`Place.plundered`).
      */
     plunder(raid) {
         const { points, pieces, score } = BATTLE_ROYALE.raid.plunder;
@@ -2012,6 +2020,8 @@ export class BattleRoyaleMode {
         // (Told before the station changes hands: `owner` is the side it is taken from.)
         this.tellOfRaid(raid, BR_EVENT.RAIDED);
         this.capture(raid.place, raid.faction, { pay: false });
+        // Its stores are gone for good: whoever takes this station from here on is paid nothing for it.
+        raid.place.plundered = true;
     }
 
     /** Gives a pilot spoils (bits: config/weapons.js SPOIL_BIT): fitted to the ship they fly, or to their next one. */
@@ -2603,6 +2613,7 @@ export class BattleRoyaleMode {
             forces: null,
             docking: null,
             takenIn: null,
+            plundered: false,
             raid: null,
             loot: null,
             comrades,
@@ -2621,6 +2632,7 @@ export class BattleRoyaleMode {
         const loot = this.lootAt(place);
         return {
             ...description, owner: place.owner, forces, docking: occupant?.faction ?? null, takenIn,
+            plundered: place.plundered,
             raid: raid ? raid.describe() : null,
             loot: loot ? { item: loot.item, at: loot.at.toArray().map(Math.round), left: Math.max(0, Math.ceil(loot.leavesAt - this.server.time)) } : null,
         };
