@@ -1952,8 +1952,8 @@ export class BattleRoyaleMode {
     }
 
     /**
-     * Tells of a turn in a raid: everybody at its planet, and the side that holds the station
-     * there, wherever its pilots are - each once. `data` goes with where, whose and whose station.
+     * Tells of a turn in a raid: everybody at its planet, the side that holds the station there
+     * and the raid's own side, wherever their pilots are - each once. `data` goes with where, whose and whose station.
      * `caller`: the pilot who is told it is theirs (`you`).
      */
     tellOfRaid(raid, name, data = {}, caller = null) {
@@ -1961,7 +1961,7 @@ export class BattleRoyaleMode {
         const owner = place.owner && place.owner !== faction ? place.owner : null;
         for (const contestant of this.contestants.values()) {
             const { pilot } = contestant;
-            if (pilot.gone || (pilot.zone !== place.zone && contestant.faction !== owner)) continue;
+            if (pilot.gone || (pilot.zone !== place.zone && contestant.faction !== owner && contestant.faction !== faction)) continue;
             this.tellMode(pilot, name, { planet: place.planet.id, faction, owner, ...data, ...(caller ? { you: pilot === caller } : {}) });
         }
     }

@@ -114,11 +114,13 @@ const MAX_CONQUEST_WARNINGS = 2;
 /** The colours of a match's event lines (battleRoyaleState.js eventAlerts), as ui/hud.css has them. */
 const EVENT_COLORS = Object.freeze({ [EVENT_TONE.FLARE]: '#ffb347', [EVENT_TONE.SUPPLY]: '#d6ff7d', [EVENT_TONE.PROTECTION]: '#8ff0d0', [EVENT_TONE.METEORS]: '#ff8a5c', [EVENT_TONE.RAID]: '#ffae42' });
 /**
- * Where the note about spoils just given stands on the pane (the UI's `spoilsNote`): to the right
- * and below the reticle - clear of the score's lines beside it, the news above and the hint
- * below - its lines this far apart and no wider than this (logical px).
+ * Where the note about spoils just given stands on the pane (the UI's `spoilsNote`): in the
+ * middle, under the toast's line - where a pilot reads without looking away, clear of the
+ * comrades on the left and of the score's lines and the news on the right - its first line this
+ * far under the toast's, its lines this far apart and no wider than this (logical px). (Seven
+ * lines of it reach the pane's foot: three spoils at once, the middle one on two lines.)
  */
-const SPOILS_NOTE = Object.freeze({ x: 404, y: 302, pitch: 15, width: 226 });
+const SPOILS_NOTE = Object.freeze({ under: 19, pitch: 15, width: 470 });
 const MAX_SCORE_POPUPS = 3;
 const SCORE_FEED_OFFSET = 54;
 const SCORE_ROW_HEIGHT = 22;
@@ -554,21 +556,18 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         drawShadowedText(ctx, label, centre, toastY, '#9dffb0');
     }
 
-    // Spoils just given: which, and what each does - a few lines beside the view for a few seconds, in nobody's way.
+    // Spoils just given: which, and what each does - a few lines under the toast's for a few seconds, in nobody's way.
     if (state.spoilsNote) {
-        const { x, y, pitch, width } = SPOILS_NOTE;
-        ctx.textAlign = 'left';
+        const { under, pitch, width } = SPOILS_NOTE;
+        ctx.textAlign = 'center';
         ctx.font = `700 12px ${FONT}`;
-        let line = y - pitch;
-        for (const text of wrapText(ctx, t(`mp.spoils.note.${state.spoilsNote.reason}`), width).slice(0, 2)) {
-            line += pitch;
-            drawShadowedText(ctx, text, x, line, '#ffae42');
-        }
+        let line = toastY + under;
+        drawShadowedText(ctx, t(`mp.spoils.note.${state.spoilsNote.reason}`), centre, line, '#ffae42');
         ctx.font = `600 11px ${FONT}`;
         for (const item of state.spoilsNote.spoils) {
-            for (const text of wrapText(ctx, `${t(`mp.equipment.${item}.name`)} · ${t(`mp.equipment.${item}.effect`, SPOILS_TEXT_PARAMS)}`, width).slice(0, 3)) {
+            for (const text of wrapText(ctx, `${t(`mp.equipment.${item}.name`)} · ${t(`mp.equipment.${item}.effect`, SPOILS_TEXT_PARAMS)}`, width).slice(0, 2)) {
                 line += pitch;
-                drawShadowedText(ctx, text, x, line, '#ffe6bd');
+                drawShadowedText(ctx, text, centre, line, '#ffe6bd');
             }
         }
     }

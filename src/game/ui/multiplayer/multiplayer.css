@@ -168,7 +168,7 @@
 .eod-match-vote-buttons { display: flex; gap: 10px; }
 .eod-hud--touch .eod-match-vote { gap: 4px; padding: 6px 10px; font-size: 11px; }
 .eod-hud--touch .eod-match-vote strong { font-size: 12px; }
-.eod-hud--touch .eod-match-vote .eod-button { padding: 6px 16px; }
+.eod-hud--touch .eod-match-vote .eod-button { padding: 9px 22px; }
 .eod-hud--touch .eod-match-vote kbd { display: none; }
 .eod-match-dock--busy strong { color: #9fb4c8; }
 .eod-match-dock--watched { pointer-events: none; border-color: var(--eod-cyan); }

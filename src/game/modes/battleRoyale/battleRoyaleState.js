@@ -548,8 +548,8 @@ export function raidText(t, raid, faction, planetId, where = 'here') {
 
 /**
  * The pirates' raids as lines for a HUD's warnings, in the words of `t`: `[{ key, text, tone, urgent }]`.
- * The battleship at the planet the pilot flies at (`planetId`; or the pilot they watch), and
- * those at stations the pilot's side holds elsewhere (`urgent`: it is their station that is
+ * The battleship at the planet the pilot flies at (`planetId`; or the pilot they watch), a
+ * pirate's own side's wherever they are, and those at stations the pilot's side holds elsewhere (`urgent`: it is their station that is
  * about to be plundered - shown like a station being taken). Then what a battleship's wreck
  * has left here, for a pilot who may take it (not a pirate).
  */
@@ -559,7 +559,9 @@ export function raidAlerts(t, match, planetId) {
     const lines = [];
     for (const planet of match.planets) {
         const here = planet.id === planetId;
-        if (planet.raid && (here || (planet.owner === you.faction && !you.out))) {
+        // (A pirate is told of every battleship of their side's, wherever it is: it is theirs to see to the dock.)
+        const ours = Boolean(planet.raid) && planet.raid.faction === you.faction;
+        if (planet.raid && (here || ours || (planet.owner === you.faction && !you.out))) {
             const text = raidText(t, planet.raid, you.faction, planet.id, here ? 'here' : 'there');
             const mine = planet.owner === you.faction && !isPirate(you.faction);
             if (text) lines.push({ key: `raid-${planet.id}`, text, tone: EVENT_TONE.RAID, urgent: mine });
