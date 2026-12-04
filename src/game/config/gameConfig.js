@@ -173,12 +173,16 @@ export const METEORS = Object.freeze({
 
 /** Timing shared by the pieces of a big ship's death (explosions and the hull that stays visible). */
 export const EFFECTS = Object.freeze({
-    /** Seconds a destroyed capital ship's hull stays on screen, breaking up, before the main blast. */
-    breakupSeconds: 6,
+    /**
+     * Seconds from a capital ship's death to the great explosion that ends it. For the first
+     * half and more of them the hull is whole - adrift, turning over, on fire - and then it
+     * breaks up a piece at a time (scene/effects/breakup.js `HULL_END`).
+     */
+    breakupSeconds: 11.5,
     /** The same for the very largest hulls (dreadnought, shipyard). */
-    hugeBreakupSeconds: 10,
+    hugeBreakupSeconds: 15,
     /** How far (radians) a dying hull has rolled by the time it finally explodes. */
-    breakupTumble: 0.85,
+    breakupTumble: 1.5,
     /** Explosion size (metres) above which a hull counts as "very largest". */
     hugeExplosionSize: 600,
 });

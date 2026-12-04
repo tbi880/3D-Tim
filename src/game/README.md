@@ -354,9 +354,18 @@ and react to `world.events` (explosions, hits...).
   (`DebrisSystem`, shapes in `wreckageShapes.js`: torn plating, hull sections, frame and
   machinery, textured and painted like the ship they came from; small pieces fly far,
   large ones barely drift), flashes, shock rings and two point lights that are always
-  mounted. A destroyed capital ship does not vanish: for `EFFECTS.breakupSeconds` its
-  powerless hull drifts, burns and starts to tumble (`effects/breakup.js` gives both the
-  hull and the fires their pose), then the main explosion replaces it with wreckage.
+  mounted. A destroyed capital ship or station does not vanish, and its model is never
+  swapped for something else. Its end has three parts (`effects/breakup.js` holds every
+  rule and number, `HULL_END`): for the first half and more of `EFFECTS.breakupSeconds`
+  (`hugeBreakupSeconds` for the largest) the powerless hull stays whole - on fire, turning
+  over out of control, its lights failing, small explosions on it; then heavier explosions
+  break it, a great piece at a time; then the great explosion at its heart, with its wave,
+  throws every piece out to tumble away, full size, smouldering, until it fades. The pieces
+  are solid (`effects/hullFracture.js`: the model cut into cells, each closed by a break
+  face that shows decks, bulkheads and fire - `models/wreckMaterials.js`), set together
+  they are the model exactly, and they are made ahead of time, a little each frame
+  (`models/BrokenHull.jsx`, `WreckReadier`). `ShipsLayer` draws the hull, `ExplosionsLayer`
+  its fires and explosions; they agree through `wreckPlans`.
 * **Shields** (`effects/ShieldShell.js`) are invisible until hit, then glow around the
   point of impact only; the pilot's own is also seen from inside it, from the cockpit.
   **Exhaust** for every ship but the player's is a shader-drawn plume, one mesh per ship

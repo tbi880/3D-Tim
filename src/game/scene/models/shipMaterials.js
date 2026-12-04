@@ -125,12 +125,14 @@ function createGlowMaterial() {
 
 /**
  * Builds the material set for one set of loaded textures.
- * @returns {{ resolve(original: THREE.Material): THREE.Material, setLightTime(seconds: number): void, dispose(): void }}
+ * @returns {{ resolve(original: THREE.Material, solid?: boolean): THREE.Material, setLightTime(seconds: number): void, dispose(): void }}
  */
 export function createShipMaterials(textures) {
     const hullVariants = new Map();
     const glow = createGlowMaterial();
     const guideLights = createGuideLightMaterial();
+    /** Models' own materials that are drawn solid instead of blended (see `resolve`), by the material they stand in for. */
+    const solids = new Map();
 
     /** Factions differ only in finish (how metallic / rough), so variants are keyed by that. */
     const hull = (metalness, roughness) => {
@@ -162,10 +164,22 @@ export function createShipMaterials(textures) {
 
     return {
         /** The game material to use in place of a model's own (by the generator's naming convention). */
-        resolve(original) {
+        resolve(original, solid = false) {
             if (original.name === 'glow') return glow;
             if (original.name === 'guideLight') return guideLights;
             if (original.name === 'hull') return hull(original.metalness ?? 0.75, original.roughness ?? 1);
+            // A model whose file calls its hull "blended" though none of it is see-through (`solid`: the Dawnbreaker).
+            // Drawn as glass, its far side shows through its near side, the fire inside a dying hull would be seen
+            // whole, and the pieces of a wreck would not hide one another. It is drawn solid - alive and destroyed alike.
+            if (solid && original.transparent && original.opacity === 1) {
+                if (!solids.has(original)) {
+                    const copy = original.clone();
+                    copy.transparent = false;
+                    copy.depthWrite = true;
+                    solids.set(original, copy);
+                }
+                return solids.get(original);
+            }
             return original;
         },
         /** Advances the station guide lights' blinking (seconds); see guideLightMaterial.js. */
@@ -176,6 +190,7 @@ export function createShipMaterials(textures) {
             glow.dispose();
             guideLights.dispose();
             for (const material of hullVariants.values()) material.dispose();
+            for (const material of solids.values()) material.dispose();
         },
     };
 }

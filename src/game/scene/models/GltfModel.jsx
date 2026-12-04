@@ -36,13 +36,13 @@ import { bucketURL } from '../../../Settings';
 const EXHAUST_LEVELS = [['Exhaust_Idle', 0.15], ['Exhaust_Cruise', 0.575], ['Exhaust_Full', 1], ['Exhaust_Boost', 1.6]];
 const EXHAUST_CRUISE = 0.575;
 
-export default function GltfModel({ url, animation = null, animationSpeed = 1, brightness = 1, distant = false, materials = null, getThrust = null, ...groupProps }) {
+export default function GltfModel({ url, animation = null, animationSpeed = 1, brightness = 1, distant = false, materials = null, solid = false, getThrust = null, ...groupProps }) {
     const gltf = useGLTF(bucketURL + url, true, true);
     const object = useMemo(() => {
         const clone = cloneWithSkeletons(gltf.scene);
         if (materials) {
             clone.traverse((node) => {
-                if (node.isMesh) node.material = materials.resolve(node.material);
+                if (node.isMesh) node.material = materials.resolve(node.material, solid);
             });
         }
         if (brightness !== 1) dimMaterials(clone, brightness);
@@ -52,7 +52,7 @@ export default function GltfModel({ url, animation = null, animationSpeed = 1, b
             if (node.isSkinnedMesh) node.frustumCulled = false;
         });
         return clone;
-    }, [gltf.scene, brightness, distant, materials]);
+    }, [gltf.scene, brightness, distant, materials, solid]);
     const root = useMemo(() => ({ current: object }), [object]);
     const { actions } = useAnimations(gltf.animations, root);
 

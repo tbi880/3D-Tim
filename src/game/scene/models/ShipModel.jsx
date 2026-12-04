@@ -30,6 +30,7 @@ import { HULL_TEXTURE_FILES, ROCK_TEXTURE_FILES, configureSurfaceTextures, creat
  *   exhaust  - the file carries its own engine flames, animated by thrust (see GltfModel)
  *   guideLights - the file has blinking beacons (material "guideLight", guideLightMaterial.js)
  *   dockGates - hangar doors drawn over the dock mouths (DockGates.jsx), in metres
+ *   solid    - the file marks its hull "blended" though none of it is see-through: it is drawn solid (shipMaterials.js `resolve`)
  */
 const MODEL_OVERRIDES = Object.freeze({
     // Captain Tim's ship is the upgraded ship from the site's Project Dawn scene:
@@ -41,6 +42,7 @@ const MODEL_OVERRIDES = Object.freeze({
         size: [510, 190, 1400],
         // No exhaust plumes: the model has its own engine glow.
         engines: [],
+        solid: true,
     },
 
     // Lantern Station, a model from the web with the circling ships and asteroids removed, the
@@ -217,6 +219,7 @@ function TexturedShip({ info, getThrust }) {
                 rotation={info.rotation ?? [0, 0, 0]}
                 position={info.position ?? [0, 0, 0]}
                 materials={materials}
+                solid={Boolean(info.solid)}
                 getThrust={info.exhaust ? getThrust : null}
             />
         </>

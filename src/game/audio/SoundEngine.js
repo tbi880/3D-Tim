@@ -470,11 +470,15 @@ export class SoundEngine {
         this.tone({ from: 1000, to: 280, duration: 0.11, gain: 0.07 * this.attenuation(ship.position), type: 'square' });
     }
 
-    onExplosion({ position, size, capital }) {
-        const loudness = this.attenuation(position) * (capital ? 1.6 : 1);
-        const scale = Math.min(1, size / 80);
+    onExplosion({ position, size, capital, ship }) {
+        // A great hull's death blow is not yet its end: that comes later, at the heart of the wreck (no `ship` with it), and is the loudest thing there is.
+        const dying = Boolean(capital && ship);
+        const loudness = this.attenuation(position) * (dying ? 0.8 : capital ? 1.7 : 1);
+        const scale = Math.min(1, size / 80) * (dying ? 0.55 : 1);
         this.noise({ duration: 0.5 + scale * 2, frequency: 900 - scale * 500, gain: (0.35 + scale * 0.5) * loudness });
         this.tone({ from: 110, to: 30, duration: 0.5 + scale, gain: 0.3 * loudness });
+        // The end of a great hull rolls on: a long low rumble under the crack of it.
+        if (capital && !ship) this.noise({ duration: 4.5, frequency: 150, gain: 0.5 * loudness });
     }
 
     /**

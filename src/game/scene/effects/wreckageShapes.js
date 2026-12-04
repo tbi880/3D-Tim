@@ -17,7 +17,7 @@ function createRandom(seed) {
     };
 }
 
-/** A flat-ish armour plate with a ragged outline, slightly buckled. */
+/** A slab of armour plate with a ragged outline, buckled: as thick as armour is - seen edge on it is still a thing, not a sheet of paper. */
 function createPlate(seed) {
     const random = createRandom(seed);
     const outline = new THREE.Shape();
@@ -31,7 +31,7 @@ function createPlate(seed) {
         if (i === 0) outline.moveTo(x, y);
         else outline.lineTo(x, y);
     }
-    const geometry = new THREE.ExtrudeGeometry(outline, { depth: 0.07, bevelEnabled: false, curveSegments: 1 });
+    const geometry = new THREE.ExtrudeGeometry(outline, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.035, bevelSize: 0.05, bevelSegments: 1, curveSegments: 1 });
     const positions = geometry.attributes.position;
     for (let i = 0; i < positions.count; i++) {
         const x = positions.getX(i);
@@ -42,14 +42,36 @@ function createPlate(seed) {
     return geometry;
 }
 
-/** A curved slab of hull: part of a cylinder wall, with thickness. */
+/** A curved slab of hull: part of a cylinder wall, solid through its thickness, its ends torn unevenly. */
 function createHullSection() {
-    const outer = new THREE.CylinderGeometry(0.62, 0.62, 1.5, 7, 2, true, 0, 1.7);
-    const inner = new THREE.CylinderGeometry(0.55, 0.55, 1.5, 7, 2, true, 0, 1.7);
-    // The inside wall faces the axis.
-    inner.scale(-1, 1, 1).rotateY(Math.PI - 1.7);
-    const geometry = mergeGeometries([outer.toNonIndexed(), inner.toNonIndexed()]);
-    geometry.translate(-0.3, 0, -0.45).rotateX(Math.PI / 2);
+    const random = createRandom(5);
+    const sweep = 1.7;
+    const steps = 7;
+    const outline = new THREE.Shape();
+    for (let i = 0; i <= steps; i++) {
+        const angle = (i / steps) * sweep;
+        const radius = 0.62;
+        if (i === 0) outline.moveTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+        else outline.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    }
+    for (let i = steps; i >= 0; i--) {
+        const angle = (i / steps) * sweep;
+        // (Frames stand in from the inner wall here and there.)
+        const radius = i % 3 === 1 ? 0.44 : 0.5;
+        outline.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    }
+    const geometry = new THREE.ExtrudeGeometry(outline, { depth: 1.5, steps: 2, bevelEnabled: false, curveSegments: 1 });
+    geometry.center();
+    const positions = geometry.attributes.position;
+    const torn = new Map();
+    for (let i = 0; i < positions.count; i++) {
+        const z = positions.getZ(i);
+        if (Math.abs(z) < 0.7) continue;
+        const key = `${positions.getX(i).toFixed(2)},${positions.getY(i).toFixed(2)},${Math.sign(z)}`;
+        if (!torn.has(key)) torn.set(key, random() * 0.34);
+        positions.setZ(i, z - Math.sign(z) * torn.get(key));
+    }
+    geometry.computeVertexNormals();
     return geometry;
 }
 
@@ -108,6 +130,8 @@ export const SHIP_WRECKAGE = Object.freeze([
 ]);
 /** The big pieces of a broken capital ship: plating and hull sections only. */
 export const HULL_WRECKAGE = Object.freeze([WRECKAGE.PLATE_A, WRECKAGE.PLATE_B, WRECKAGE.HULL_SECTION, WRECKAGE.HULL_SECTION]);
+/** What is torn loose besides plating: structure and machinery, nothing flat. */
+export const SCRAP_WRECKAGE = Object.freeze([WRECKAGE.HULL_SECTION, WRECKAGE.GIRDER, WRECKAGE.GIRDER, WRECKAGE.HOUSING]);
 export const ROCK_WRECKAGE = Object.freeze([WRECKAGE.ROCK]);
 
 export function createWreckageGeometries() {

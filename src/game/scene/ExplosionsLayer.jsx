@@ -7,7 +7,7 @@ import { TIDE_STRESS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { areHostile } from '../core/systems/damage.js';
 import { burnsInPull, burningPlaces } from '../core/systems/tidalStress.js';
-import { breakupPose, breakupSeconds, breaksApartAt } from './effects/breakup.js';
+import { HULL_END, breakupPose, breakupSeconds, breaksApartAt, wreckPlans } from './effects/breakup.js';
 import { DebrisSystem } from './effects/DebrisSystem.js';
 import { FireballSystem } from './effects/FireballSystem.js';
 import { Flare } from './effects/Flare.js';
@@ -15,8 +15,9 @@ import { FlameWave, wavePlane } from './effects/FlameWave.js';
 import { shownImpact } from './effects/impactPoint.js';
 import { ParticleSystem, randomDirection } from './effects/ParticleSystem.js';
 import { StreakSystem } from './effects/StreakSystem.js';
-import { HULL_WRECKAGE, ROCK_WRECKAGE, SHIP_WRECKAGE } from './effects/wreckageShapes.js';
+import { HULL_WRECKAGE, ROCK_WRECKAGE, SCRAP_WRECKAGE, SHIP_WRECKAGE } from './effects/wreckageShapes.js';
 import { ModelErrorBoundary, useHullTextures } from './models/ShipModel.jsx';
+import { WRECK_FIRES } from './models/wreckMaterials.js';
 import { viewPose } from './viewPose.js';
 
 /**
@@ -33,9 +34,9 @@ import { viewPose } from './viewPose.js';
  *   waves     - the wave of fire that runs out from a great explosion (effects/FlameWave.js)
  *   lights    - real point lights that briefly illuminate nearby hulls and rocks
  *
- * A fighter dies in one blast. A capital ship breaks up first: its hull stays on screen for
- * a few seconds (ShipsLayer keeps it) while blasts walk along it, then the main explosion
- * replaces it with wreckage.
+ * A fighter dies in one blast. A capital ship or station takes many seconds over it
+ * (`breakUp` below): it burns adrift, then breaks up piece by piece, then ends in a great
+ * explosion that throws its pieces out. The hull and its pieces are ShipsLayer's to draw.
  */
 
 const MAX_SPARKS = 2400;
@@ -71,6 +72,12 @@ const MAX_FLASH = 520;
  */
 const GREAT_FIREBALL_SHARE = 0.3;
 const GREAT_FIREBALL = 1900;
+/** A dying hull's fires get this many new flames between them every 0.09 s, however many places on it burn. */
+const FLAMES_A_TICK = 9;
+/** A fire on a dying hull lights its skin out to this many times the flame's own size. */
+const FIRE_REACH = 5.5;
+/** Seconds after the great explosion for which a wreck's flying pieces still trail fire. */
+const WRECK_TRAILS = 6.5;
 /** Largest flash (metres) a ship leaves when it drops out of warp; the ring still scales with the hull. */
 const MAX_WARP_FLASH = 220;
 
@@ -168,6 +175,20 @@ function randomHullPoint(ship, out) {
     const box = ship.boxes[Math.floor(Math.random() * ship.boxes.length)];
     return out.set((Math.random() * 2 - 1) * box.half.x, (Math.random() * 2 - 1) * box.half.y, (Math.random() * 2 - 1) * box.half.z)
         .multiplyScalar(0.85).add(box.centre);
+}
+
+/**
+ * How thick a hull is where it is thinnest (metres). Its fires and lesser explosions are no
+ * bigger than suits that: a long thin ship, or a station that is all arms and rings, is not
+ * to be lost behind them.
+ */
+function hullThickness(ship) {
+    const least = (half) => 2 * Math.min(half.x, half.y, half.z);
+    if (ship.boxes?.length > 6) {
+        const all = ship.boxes.map((box) => least(box.half)).sort((first, second) => first - second);
+        return all[Math.floor(all.length / 2)];
+    }
+    return ship.halfExtents ? least(ship.halfExtents) : ship.boundingRadius;
 }
 
 function Effects({ session, textures }) {
@@ -308,78 +329,200 @@ function Effects({ session, textures }) {
         };
 
         /**
-         * The slow death of a capital ship. For a few seconds the powerless hull drifts and
-         * starts to tumble (see effects/breakup.js) while it burns: fires that stay with the
-         * hull, blasts that walk along it, showers of sparks. Part of the way through it comes
-         * apart (ShipsLayer draws the pieces): a blast at its heart and along the breaks. Then
-         * the main explosion, big enough to take the whole hull, and wreckage.
+         * The end of a capital ship or station, in three parts (effects/breakup.js `HULL_END`;
+         * ShipsLayer draws the hull and its pieces by the same rules).
+         *
+         *  1. Adrift and burning: fires take hold in more and more places and stay with the hull
+         *     as it turns over; small explosions here and there. Nothing comes off but sparks and scraps.
+         *  2. Breaking up: each great piece comes away with a heavy explosion on the line where it
+         *     breaks (sparks jet from that line while it gives), fire in the torn ends, and
+         *     middling explosions between.
+         *  3. The great explosion, at the heart of the wreck: flare, fireball, the wave of fire,
+         *     and the hull's pieces thrown out of it trailing flame.
          */
         const breakUp = (ship, size) => {
             const huge = size > EFFECTS.hugeExplosionSize;
             const seconds = breakupSeconds(ship);
-            const fires = Array.from({ length: huge ? 9 : 6 }, () => ({
-                local: randomHullPoint(ship, new THREE.Vector3()), size: size * (0.035 + Math.random() * 0.035), startsAt: Math.random() * seconds * 0.6,
+            const breaksAt = breaksApartAt(ship);
+            // (A staged ending may give a hull two seconds for all of it: fewer of everything then.)
+            const fullness = Math.min(1, seconds / 8);
+            const thick = hullThickness(ship);
+            const fireCount = Math.max(3, Math.round((huge ? 13 : 9) * fullness));
+            const fires = Array.from({ length: fireCount }, (_, index) => ({
+                local: randomHullPoint(ship, new THREE.Vector3()), size: Math.min(size * 0.034, thick * 0.12) * (1 + Math.random()),
+                // Two from the first moment (what killed it), the rest taking hold one after another until the hull breaks.
+                startsAt: index < 2 ? index * 0.35 : (index / fireCount) ** 1.2 * breaksAt * 0.95,
             }));
-            const blastCount = huge ? 18 : 10;
-            // Sparse at first, then faster and bigger as the hull gives way.
-            const blasts = Array.from({ length: blastCount }, (_, index) => ({
-                at: (index / blastCount) ** 0.8 * seconds * 0.96 + Math.random() * 0.15,
-                local: randomHullPoint(ship, new THREE.Vector3()), size: size * (0.09 + Math.random() * 0.13) * (0.7 + 0.6 * index / blastCount),
-            }));
-            breakups.current.push({ ship, size, huge, seconds, elapsed: 0, fires, blasts, nextFlame: 0, colors: wreckageColors(ship), breaksAt: breaksApartAt(ship), broken: false });
+            const blasts = [];
+            // Small ones while it is whole...
+            const small = Math.max(2, Math.round((huge ? 9 : 6) * fullness));
+            for (let i = 0; i < small; i++) {
+                blasts.push({
+                    at: 0.35 + ((i + Math.random() * 0.7) / small) * Math.max(0.2, breaksAt - 0.7),
+                    local: randomHullPoint(ship, new THREE.Vector3()), size: Math.min(size * 0.035, thick * 0.14) * (1 + Math.random() * 1.15), scraps: 3,
+                });
+            }
+            // ...and heavier ones between its breaks.
+            const middling = Math.max(2, Math.round((huge ? 10 : 6) * fullness));
+            for (let i = 0; i < middling; i++) {
+                blasts.push({
+                    at: breaksAt + ((i + Math.random()) / middling) * (seconds * 0.98 - breaksAt),
+                    local: randomHullPoint(ship, new THREE.Vector3()), size: Math.min(size * 0.08, thick * 0.32) * (1 + Math.random() * 0.9), scraps: 5,
+                });
+            }
+            blasts.sort((first, second) => first.at - second.at);
+            breakups.current.push({ ship, size, huge, seconds, breaksAt, thick, elapsed: 0, fires, blasts, nextFlame: 0, flameTurn: 0, brightest: [], trailing: null, nextTrail: 0, opened: 0, fellBack: false, ended: false, colors: wreckageColors(ship) });
         };
 
-        /** Runs one dying hull for a frame; returns false once it has exploded. */
+        /** A fire that stays where it is on the hull: one more flame of it. */
+        const flameAt = (position, size, drift) => {
+            randomDirection(scratchVelocity).multiplyScalar(size * 0.5).add(drift);
+            fire.spawn(position, scratchVelocity, { radius: size, growth: 2.6, life: 1.5 + Math.random() * 0.8, heat: 0.78 + Math.random() * 0.14 });
+            if (Math.random() < 0.3) sparks.emit(position, { count: 8, speed: size * 5, life: 0.9, size: THREE.MathUtils.clamp(size * 0.12, 0.8, 9), colors: SPARK_COLORS });
+        };
+
+        /** Runs one dying hull for a frame; returns false once the last of its fire is out. */
         const advanceBreakUp = (state, dt) => {
-            const { ship, size, huge, colors } = state;
+            const { ship, size, huge, colors, seconds } = state;
             state.elapsed += dt;
-            breakupPose(ship, state.elapsed, scratchHullPosition, scratchHullQuaternion);
+            const { elapsed } = state;
+            breakupPose(ship, elapsed, scratchHullPosition, scratchHullQuaternion);
             const toWorld = (local, out) => out.copy(local).applyQuaternion(scratchHullQuaternion).add(scratchHullPosition);
             const drift = ship.velocity;
+            // How the hull will break, once ShipsLayer knows (never, for a model that did not load).
+            const plan = wreckPlans.get(ship) ?? null;
 
-            if (state.elapsed < state.seconds) {
-                // The hull comes apart: a blast at its heart (heard, too), more along the breaks, and plating thrown off.
-                if (!state.broken && state.elapsed >= state.breaksAt) {
-                    state.broken = true;
-                    world.events.emit(GAME_EVENTS.EXPLOSION, { position: scratchHullPosition.clone(), size: size * 0.16, capital: false, color: '#ffb070' });
-                    for (let i = 0; i < (huge ? 5 : 3); i++) {
-                        const at = toWorld(randomHullPoint(ship, scratchVector), new THREE.Vector3());
-                        pending.current.push({ delay: 0.05 + i * 0.11, run: () => blast(at.addScaledVector(drift, 0.05 + i * 0.11), size * (0.1 + Math.random() * 0.08), { drift, lit: false }) });
+            if (elapsed < seconds) {
+                // A great piece comes away: a heavy explosion on the break (heard and felt), lesser ones along it, torn plating, and fire in the open ends.
+                const breakOpen = (place, along) => {
+                    const at = toWorld(place, new THREE.Vector3());
+                    world.events.emit(GAME_EVENTS.EXPLOSION, { position: at.clone(), size: size * 0.22, capital: false, drawn: true });
+                    blast(at, size * (0.19 + Math.random() * 0.06), {
+                        drift,
+                        chunks: { count: huge ? 9 : 6, size: Math.min(34, size * 0.03), speed: size * 0.13, life: 13, shapes: HULL_WRECKAGE, colors, heat: 0.8, spread: size * 0.08 },
+                    });
+                    along.forEach((each, index) => {
+                        const local = each.clone();
+                        const delay = 0.13 + index * 0.15 + Math.random() * 0.06;
+                        pending.current.push({
+                            delay,
+                            run: () => {
+                                breakupPose(ship, state.elapsed, scratchHullPosition, scratchHullQuaternion);
+                                plan?.carry(local);
+                                blast(local.applyQuaternion(scratchHullQuaternion).add(scratchHullPosition), size * (0.08 + Math.random() * 0.05), { drift, lit: false });
+                            },
+                        });
+                        if (index < 2) state.fires.push({ local: each.clone(), size: Math.min(size * 0.04, state.thick * 0.15) * (1 + Math.random() * 0.6), startsAt: 0 });
+                    });
+                };
+                if (plan) {
+                    while (state.opened < plan.breaks.length && plan.breaks[state.opened].at <= elapsed) {
+                        const next = plan.breaks[state.opened++];
+                        breakOpen(next.place, next.along);
                     }
-                    debris.emit(scratchHullPosition, { count: huge ? 16 : 10, size: Math.min(120, size * 0.06), speed: size * 0.07, life: 16, shapes: HULL_WRECKAGE, colors, heat: 0.7, spread: size * 0.3, drift });
+                } else if (!state.fellBack && elapsed >= state.breaksAt) {
+                    state.fellBack = true;
+                    breakOpen(randomHullPoint(ship, scratchVector).clone(), [randomHullPoint(ship, new THREE.Vector3()), randomHullPoint(ship, new THREE.Vector3())]);
+                    breakupPose(ship, elapsed, scratchHullPosition, scratchHullQuaternion);
                 }
-                // Fires: a steady stream of small flames from each burning point.
+
                 state.nextFlame -= dt;
                 if (state.nextFlame <= 0) {
                     state.nextFlame = 0.09;
-                    for (const flame of state.fires) {
-                        if (state.elapsed < flame.startsAt) continue;
-                        toWorld(flame.local, scratchVector);
-                        randomDirection(scratchVelocity).multiplyScalar(flame.size * 0.5).add(drift);
-                        fire.spawn(scratchVector, scratchVelocity, { radius: flame.size, growth: 2.6, life: 1.5 + Math.random() * 0.8, heat: 0.95 });
-                        if (Math.random() < 0.3) {
-                            sparks.emit(scratchVector, { count: 8, speed: flame.size * 5, life: 0.9, size: THREE.MathUtils.clamp(flame.size * 0.12, 0.8, 9), colors: SPARK_COLORS });
+                    // Fires: a steady stream of flame from each burning place, which goes where its piece of the hull goes.
+                    // (However many places burn, no more flames a second than the pool of fire can spare: they take turns.)
+                    const burning = state.fires.filter((flame) => elapsed >= flame.startsAt);
+                    state.brightest = [...burning].sort((first, second) => second.size - first.size).slice(0, WRECK_FIRES);
+                    for (let n = Math.min(burning.length, FLAMES_A_TICK); n > 0; n--) {
+                        const flame = burning[state.flameTurn++ % burning.length];
+                        scratchVector.copy(flame.local);
+                        if (plan && !plan.carry(scratchVector)) continue;
+                        // (They take hold: small at first.)
+                        const grown = Math.min(1, 0.45 + (elapsed - flame.startsAt) / 3);
+                        flameAt(scratchVector.applyQuaternion(scratchHullQuaternion).add(scratchHullPosition), flame.size * grown, drift);
+                    }
+                    // A break about to give: sparks jet from the line of it.
+                    if (plan) {
+                        for (let n = state.opened; n < plan.breaks.length; n++) {
+                            const next = plan.breaks[n];
+                            if (next.at - elapsed > HULL_END.crack) break;
+                            const place = next.along[Math.floor(Math.random() * next.along.length)];
+                            sparks.emit(toWorld(place, scratchVector), { count: 7, speed: size * 0.22, life: 0.8, size: THREE.MathUtils.clamp(size * 0.006, 0.8, 7), colors: SPARK_COLORS });
                         }
                     }
                 }
-                // Blasts walking along the hull, each throwing off a little wreckage.
-                while (state.blasts.length > 0 && state.blasts[0].at <= state.elapsed) {
+                // The hull's skin is lit by its greatest fires (models/wreckMaterials.js): told where they are now, and how far each one's light reaches.
+                if (plan) {
+                    const lights = plan.fireLights;
+                    for (let n = 0; n < WRECK_FIRES; n++) {
+                        const flame = state.brightest[n];
+                        lights[n * 4 + 3] = 0;
+                        if (!flame) continue;
+                        scratchVector.copy(flame.local);
+                        if (!plan.carry(scratchVector)) continue;
+                        scratchVector.applyQuaternion(scratchHullQuaternion).add(scratchHullPosition).toArray(lights, n * 4);
+                        const grown = Math.min(1, 0.45 + (elapsed - flame.startsAt) / 3);
+                        // (Firelight is never steady.)
+                        lights[n * 4 + 3] = flame.size * grown * FIRE_REACH * (0.86 + 0.14 * Math.sin(elapsed * (9 + n * 1.7) + n * 2.1));
+                    }
+                }
+                // Explosions here and there on the hull: small while it is whole, heavier once it is breaking.
+                while (state.blasts.length > 0 && state.blasts[0].at <= elapsed) {
                     const next = state.blasts.shift();
-                    blast(toWorld(next.local, new THREE.Vector3()), next.size, {
+                    scratchVector.copy(next.local);
+                    plan?.carry(scratchVector);
+                    blast(scratchVector.applyQuaternion(scratchHullQuaternion).add(scratchHullPosition).clone(), next.size, {
                         drift, lit: state.blasts.length % 3 === 0,
-                        chunks: { count: 6, size: Math.min(30, size * 0.028), speed: size * 0.16, life: 10, shapes: SHIP_WRECKAGE, colors, heat: 1, spread: next.size * 0.3 },
+                        chunks: { count: next.scraps, size: Math.min(12, size * 0.012), speed: size * 0.16, life: 9, shapes: SCRAP_WRECKAGE, colors, heat: 1, spread: next.size * 0.3 },
                     });
                 }
                 return true;
             }
 
-            // The end: the reactor goes. A flare that whites out the middle of the picture, the great
-            // blast, and - a beat apart, along what is left of the hull - the blasts it sets off.
-            const centre = scratchHullPosition.clone();
+            if (state.ended) {
+                // What is left: the pieces, flying, with fire still streaming from them for a few seconds.
+                const after = elapsed - seconds;
+                if (!plan) return false;
+                const trailOf = (cell) => Math.min(MAX_FIREBALL * 0.3, size * (0.04 + 0.07 * Math.sqrt(cell.weight)), state.thick * (0.22 + 0.5 * Math.sqrt(cell.weight)));
+                // Each of the greatest pieces is lit by the fire it trails, less and less.
+                const lights = plan.fireLights;
+                state.trailing ??= plan.flying.filter((cell) => !cell.burnt).sort((first, second) => second.weight - first.weight).slice(0, WRECK_FIRES);
+                for (let n = 0; n < WRECK_FIRES; n++) {
+                    const cell = state.trailing[n];
+                    lights[n * 4 + 3] = 0;
+                    if (!cell || cell.gone > 0.3 || after > WRECK_TRAILS) continue;
+                    toWorld(cell.position, scratchVector).toArray(lights, n * 4);
+                    lights[n * 4 + 3] = trailOf(cell) * FIRE_REACH * (1 - after / WRECK_TRAILS) * (0.86 + 0.14 * Math.sin(elapsed * (9 + n * 1.7) + n * 2.1));
+                }
+                if (after > WRECK_TRAILS) return false;
+                state.nextTrail -= dt;
+                if (state.nextTrail <= 0) {
+                    state.nextTrail = 0.14;
+                    const left = 1 - after / WRECK_TRAILS;
+                    state.turn = (state.turn ?? 0) + 1;
+                    plan.flying.forEach((cell, index) => {
+                        // (Half of them each time: no more fire than the pool can spare.)
+                        if ((index + state.turn) % 2 !== 0 || cell.burnt || cell.gone > 0.3) return;
+                        toWorld(cell.position, scratchVector);
+                        randomDirection(scratchVelocity).multiplyScalar(size * 0.012).add(drift);
+                        const radius = trailOf(cell) * (0.4 + 0.6 * left);
+                        fire.spawn(scratchVector, scratchVelocity, { radius, growth: 2.4, life: 1.1 + Math.random() * 0.8, heat: 0.6 + 0.4 * left });
+                        if (Math.random() < 0.25 * left) sparks.emit(scratchVector, { count: 6, speed: radius * 3, life: 0.9, size: THREE.MathUtils.clamp(radius * 0.1, 0.8, 8), colors: SPARK_COLORS });
+                    });
+                }
+                return true;
+            }
+            state.ended = true;
+
+            // The end: the reactor goes, at the heart of the wreck. A flare that whites out the middle of the
+            // picture, the great blast, and - a beat apart, along what is left of the hull - the blasts it sets off.
+            const centre = plan ? toWorld(plan.heart, new THREE.Vector3()) : scratchHullPosition.clone();
             const hull = scratchHullQuaternion.clone();
             /** Places all along the hull, for what a very large one leaves hanging. */
             const wide = huge ? Array.from({ length: 6 }, () => toWorld(randomHullPoint(ship, scratchVector), new THREE.Vector3())) : [];
             const carried = drift.clone();
+            // (Heard and felt as the greatest thing in the fight: `drawn` - the fire of it is made here.)
+            world.events.emit(GAME_EVENTS.EXPLOSION, { position: centre.clone(), size, capital: true, drawn: true });
             startFlare(centre, Math.min(size * 16, 5200), huge ? 1.1 : 0.8, 1.8);
             // The fire of it takes the whole hull, as far as the eye's distance lets it (`GREAT_FIREBALL_SHARE`).
             const largest = Math.max(MAX_FIREBALL, Math.min(GREAT_FIREBALL, centre.distanceTo(viewPose.position) * GREAT_FIREBALL_SHARE));
@@ -414,16 +557,17 @@ function Effects({ session, textures }) {
                     }
                 },
             });
-            // Plates and hull sections from all along the ship: big, slow, long-lived...
-            for (let i = 0; i < (huge ? 12 : 7); i++) {
-                debris.emit(toWorld(randomHullPoint(ship, scratchVector), scratchVector), {
-                    count: huge ? 7 : 6, size: Math.min(170, size * 0.085), speed: size * 0.05, life: 22, shapes: HULL_WRECKAGE, colors, heat: 0.6,
-                    spread: size * 0.06, drift,
-                });
+            // The hull's own pieces are the wreckage (ShipsLayer). With them go only what such an end tears loose besides:
+            // frames, machinery and lengths of hull from where it broke, and a cloud of small fragments blown far out.
+            if (!plan) {
+                // (No pieces - a model that never loaded: plating from all along the ship stands in for them.)
+                for (let i = 0; i < (huge ? 12 : 7); i++) {
+                    debris.emit(toWorld(randomHullPoint(ship, scratchVector), scratchVector), { count: huge ? 7 : 6, size: Math.min(170, size * 0.085), speed: size * 0.05, life: 22, shapes: HULL_WRECKAGE, colors, heat: 0.6, spread: size * 0.06, drift });
+                }
             }
-            // ...and a cloud of small fragments blown far out from the middle.
-            debris.emit(centre, { count: 70, size: Math.min(22, size * 0.018), speed: size * 0.4, life: 12, shapes: SHIP_WRECKAGE, colors, heat: 1, spread: size * 0.25, drift });
-            return false;
+            debris.emit(centre, { count: huge ? 26 : 16, size: Math.min(46, size * 0.036), speed: size * 0.2, life: 18, shapes: SCRAP_WRECKAGE, colors, heat: 0.8, spread: size * 0.3, drift });
+            debris.emit(centre, { count: 60, size: Math.min(16, size * 0.014), speed: size * 0.45, life: 12, shapes: SHIP_WRECKAGE, colors, heat: 1, spread: size * 0.25, drift });
+            return true;
         };
 
         advanceBreakUpRef.current = advanceBreakUp;
@@ -462,7 +606,9 @@ function Effects({ session, textures }) {
         burnHullsRef.current = burnHulls;
 
         const unsubscribe = [
-            world.events.on(GAME_EVENTS.EXPLOSION, ({ position, size, capital, color, ship }) => {
+            world.events.on(GAME_EVENTS.EXPLOSION, ({ position, size, capital, color, ship, drawn }) => {
+                // (One the breaking up of a great hull makes for itself, to be heard and felt: its fire is already there.)
+                if (drawn) return;
                 if (capital && ship) {
                     breakUp(ship, size);
                     return;

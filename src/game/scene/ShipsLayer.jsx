@@ -6,8 +6,9 @@ import { TIDE_STRESS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { forwardOf } from '../core/math.js';
 import { areHostile } from '../core/systems/damage.js';
-import { BREAK_APART, breakupPose, breakupSeconds, breaksApartAt, pieceCount, wreckTurn } from './effects/breakup.js';
+import { breakupPose, breakupSeconds, lightsLeft, lingerSeconds, wreckSpin, wreckTurn } from './effects/breakup.js';
 import { ExhaustPlume } from './effects/ExhaustPlume.js';
+import { workOnFractures } from './effects/hullFracture.js';
 import { seenFromInside } from './effects/impactPoint.js';
 import { leapDistance } from './effects/EquipmentEffects.js';
 import { INSIDE_SCALE, ShieldShell, shieldExtent, shieldShells } from './effects/ShieldShell.js';
@@ -15,7 +16,8 @@ import { EQUIPMENT_LOOK } from '../config/shipEffects.js';
 import { WARP_IN_DISTANCE, WARP_STRETCH, warpDisplacement } from './effects/warpPath.js';
 import { useGameStore } from '../state/gameStore.js';
 import GatePortal from './models/GatePortal.jsx';
-import BrokenHull from './models/BrokenHull.jsx';
+import BrokenHull, { WreckReadier } from './models/BrokenHull.jsx';
+import DockGates from './models/DockGates.jsx';
 import ShipModel, { ModelErrorBoundary, getModelInfo } from './models/ShipModel.jsx';
 import { cameraModeOf } from '../xr/vrState.js';
 
@@ -220,6 +222,9 @@ function pilotThrust(ship) {
     return ship.boosting ? 1.6 : Math.min(1.6, 0.15 + (ship.speed / ship.cls.maxSpeed) * 0.85);
 }
 
+/** The hulls whose end is drawn out (DyingHull): capital ships and stations that have a model. */
+const breaksUp = (ship) => Boolean(ship.cls.model) && (ship.cls.kind === 'capital' || ship.cls.kind === 'station');
+
 /** One ship: follows its simulation entity, with engine exhaust, shield and warp streak. */
 function ShipView({ ship, session }) {
     const world = session.world;
@@ -252,6 +257,14 @@ function ShipView({ ship, session }) {
             {ship.maxShield > 0 && <Shield ship={ship} session={session} />}
             {/* A stargate: the field across its opening. */}
             {ship.cls.portal && <GatePortal radius={ship.cls.portal} session={session} />}
+            {/* A great hull's pieces are got ready while it lives, so its end starts without a hitch. */}
+            {breaksUp(ship) && (
+                <ModelErrorBoundary fallback={null}>
+                    <Suspense fallback={null}>
+                        <WreckReadier ship={ship} />
+                    </Suspense>
+                </ModelErrorBoundary>
+            )}
             {/* Bright core of the warp streak; the stretched hull supplies the rest. */}
             <mesh ref={streakRef} scale={[streakWidth, streakWidth, ship.boundingRadius * 1.2]} visible={false}>
                 <sphereGeometry args={[1, 8, 6]} />
@@ -301,24 +314,27 @@ function PlayerShipView({ session }) {
 }
 
 /**
- * The hull of a capital ship that has just been destroyed. The simulation has already
- * removed it; the picture lingers - powerless, drifting, turning over - while ExplosionsLayer
- * sets it on fire. Part of the way to the main explosion it comes apart: its pieces go on
- * turning the same way, each at its own rate, and draw away from one another; in the main
- * explosion they are thrown out and burnt up, rather than gone in an instant
- * (effects/breakup.js, models/BrokenHull.jsx). Where a black hole is bearing down on the
- * place it is still drawn out towards it, as it was alive (`applyTide`): being destroyed does
- * not put a hull back in shape.
+ * The hull of a capital ship or station that has just been destroyed. The simulation has
+ * already removed it; the picture stays - powerless, drifting, turning over - while
+ * ExplosionsLayer sets it on fire. What is drawn is the hull as its pieces (models/BrokenHull.jsx),
+ * which set together are the model exactly: they take over from the whole model unseen, as
+ * soon as they are there. For the first half and more of its end the hull stays whole; then
+ * it breaks, a great piece at a time; and in the great explosion every piece is thrown out,
+ * as big as it ever was, to tumble away and fade a long while later (effects/breakup.js).
+ * Where a black hole is bearing down on the place it is still drawn out towards it, as it was
+ * alive (`applyTide`): being destroyed does not put a hull back in shape.
  */
 function DyingHull({ ship, session, onGone }) {
     const groupRef = useRef(null);
     const hullRef = useRef(null);
     const wholeRef = useRef(null);
+    const gatesRef = useRef(null);
     const elapsed = useRef(0);
-    /** What BrokenHull is told of the wreck each frame. */
-    const wreck = useRef({ apart: -1, after: 0, axis: new THREE.Vector3(0, 1, 0), ready: false });
+    /** What BrokenHull is told of the wreck each frame, and what it says back (`ready`, `drawn`). */
+    const wreck = useRef({ elapsed: 0, axis: new THREE.Vector3(0, 1, 0), spin: new THREE.Vector3(), ready: false, drawn: false });
     const seconds = breakupSeconds(ship);
-    const breaksAt = breaksApartAt(ship);
+    const linger = lingerSeconds(ship);
+    const info = getModelInfo(ship.cls.model);
 
     useFrame(() => {
         const group = groupRef.current;
@@ -326,8 +342,8 @@ function DyingHull({ ship, session, onGone }) {
         if (!group || dt <= 0) return;
         elapsed.current += dt;
         const state = wreck.current;
-        // In pieces it outlasts the explosion by a little: they are burnt up inside it.
-        if (elapsed.current >= seconds + (state.ready ? BREAK_APART.linger : 0)) {
+        // In pieces it long outlasts the great explosion: they fly from it. (Whole - a model that never loaded - it goes in it.)
+        if (elapsed.current >= seconds + (state.drawn ? linger : 0)) {
             group.visible = false;
             onGone(ship);
             return;
@@ -337,13 +353,15 @@ function DyingHull({ ship, session, onGone }) {
         group.scale.setScalar(1);
         applyTide(group, hullRef.current, ship, session.world, session.world.time, scratchQuaternion);
 
-        const inPieces = state.ready && elapsed.current >= breaksAt;
-        if (wholeRef.current) wholeRef.current.visible = !inPieces;
-        state.apart = inPieces ? elapsed.current - breaksAt : -1;
-        state.after = Math.max(0, elapsed.current - seconds);
-        // The pieces turn about the axis the hull was turning about: here, in the axes they are drawn in.
+        state.elapsed = elapsed.current;
+        if (wholeRef.current) wholeRef.current.visible = !state.drawn;
+        // The fields across a station's dock mouths go with its lights.
+        if (gatesRef.current) gatesRef.current.visible = state.drawn && lightsLeft(ship, elapsed.current) > 0.5;
+        // The pieces turn about the line the hull was turning about, and fly off with the turning it had: here, in the axes they are drawn in.
+        scratchInverse.copy(group.quaternion).multiply(hullRef.current.quaternion).invert();
         wreckTurn(ship, state.axis);
-        state.axis.applyQuaternion(scratchInverse.copy(group.quaternion).multiply(hullRef.current.quaternion).invert());
+        state.axis.applyQuaternion(scratchInverse);
+        wreckSpin(ship, elapsed.current, state.spin).applyQuaternion(scratchInverse);
     });
 
     return (
@@ -352,16 +370,20 @@ function DyingHull({ ship, session, onGone }) {
             <group ref={wholeRef}>
               <ShipModel modelId={ship.cls.model} faction={ship.faction} />
             </group>
+            {info?.dockGates && <group ref={gatesRef} visible={false}><DockGates gates={info.dockGates} /></group>}
             {/* (A model that never loaded has no pieces: its stand-in goes whole.) */}
             <ModelErrorBoundary fallback={null}>
               <Suspense fallback={null}>
-                <BrokenHull ship={ship} wreck={wreck} count={pieceCount(ship)} />
+                <BrokenHull ship={ship} wreck={wreck} />
               </Suspense>
             </ModelErrorBoundary>
           </group>
         </group>
     );
 }
+
+/** Milliseconds of each frame given to getting hulls' pieces ready before they are needed (effects/hullFracture.js). */
+const FRACTURE_BUDGET = 2;
 
 /** At most this many hulls are drawn leaping away at once (a squad jumping together); the rest go in their flash alone. */
 const MAX_LEAVING = 8;
@@ -417,8 +439,7 @@ export default function ShipsLayer({ session }) {
         const { events } = session.world;
         const unsubscribe = [
             events.on(GAME_EVENTS.SHIP_DESTROYED, ({ ship }) => {
-                const kind = ship.cls.kind;
-                if (!ship.cls.model || (kind !== 'capital' && kind !== 'station')) return;
+                if (!breaksUp(ship)) return;
                 setDying((list) => [...list, ship]);
             }),
             // Shields light up where they are struck.
@@ -439,6 +460,8 @@ export default function ShipsLayer({ session }) {
         ];
         return () => unsubscribe.forEach((off) => off());
     }, [session]);
+
+    useFrame(() => workOnFractures(FRACTURE_BUDGET));
 
     const removeDying = (ship) => setDying((list) => list.filter((entry) => entry !== ship));
     const removeLeaving = (ship) => setLeaving((list) => list.filter((entry) => entry !== ship));

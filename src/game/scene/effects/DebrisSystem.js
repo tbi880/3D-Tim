@@ -6,7 +6,8 @@ import { WRECKAGE, createWreckageGeometries } from './wreckageShapes.js';
  *
  * Every piece is an instance of one of a few shapes (see wreckageShapes.js), so the whole
  * field costs one draw call per shape. Ship wreckage wears the ships' own plating textures
- * and paint; freshly torn pieces also glow red-hot and cool over a few seconds. An
+ * and paint, burnt; freshly torn pieces also glow red-hot in patches and cool over a few
+ * seconds, and at the end of its time a piece fades from sight (it does not shrink). An
  * explosion pushes every piece equally hard, so small light pieces fly far and fast while
  * big heavy plates barely drift. Pieces are scenery only - nothing collides with them.
  */
@@ -16,21 +17,55 @@ const scratchSpin = new THREE.Quaternion();
 const scratchScale = new THREE.Vector3();
 const scratchAxis = new THREE.Vector3();
 const scratchColor = new THREE.Color();
-const SHRINK_SECONDS = 1.5;
+/** A piece fades from sight over the last of its life: this many seconds. It never shrinks - nothing real does. */
+const FADE_SECONDS = 2.5;
 /** A piece's speed falls with this power of its relative size: twice as long, less than half as fast. */
 const MASS_EXPONENT = 1.1;
 
-/** Adds the red-hot glow of a piece's `chunkHeat` on top of a standard material's lighting. */
+/**
+ * What a standard material needs to be a piece of wreckage's. `chunkHeat` (x: how hot, 0..1;
+ * y: how far faded from sight, 0..1): hot metal glows a dull red, in patches and not all
+ * over, and is burnt dark; a fading piece has more and more of its points not drawn, in a
+ * pattern too fine to follow (as a great hull's own pieces fade: models/wreckMaterials.js).
+ */
 function addHeatGlow(material) {
     material.onBeforeCompile = (shader) => {
         shader.vertexShader = shader.vertexShader
-            .replace('#include <common>', '#include <common>\nattribute float chunkHeat;\nvarying float vChunkHeat;')
-            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChunkHeat = chunkHeat;');
+            .replace('#include <common>', '#include <common>\nattribute vec2 chunkHeat;\nvarying vec2 vChunkHeat;\nvarying vec3 vChunkAt;')
+            .replace('#include <begin_vertex>', '#include <begin_vertex>\nvChunkHeat = chunkHeat;\nvChunkAt = position;');
         shader.fragmentShader = shader.fragmentShader
-            .replace('#include <common>', '#include <common>\nvarying float vChunkHeat;')
+            .replace('#include <common>', `#include <common>
+                varying vec2 vChunkHeat;
+                varying vec3 vChunkAt;
+                float chunkHash( vec3 p ) {
+                    p = fract( p * 0.3183099 + vec3( 0.71, 0.113, 0.419 ) );
+                    p *= 17.0;
+                    return fract( p.x * p.y * p.z * ( p.x + p.y + p.z ) );
+                }
+                float chunkNoise( vec3 x ) {
+                    vec3 i = floor( x );
+                    vec3 f = fract( x );
+                    f = f * f * ( 3.0 - 2.0 * f );
+                    return mix(
+                        mix( mix( chunkHash( i ), chunkHash( i + vec3( 1.0, 0.0, 0.0 ) ), f.x ), mix( chunkHash( i + vec3( 0.0, 1.0, 0.0 ) ), chunkHash( i + vec3( 1.0, 1.0, 0.0 ) ), f.x ), f.y ),
+                        mix( mix( chunkHash( i + vec3( 0.0, 0.0, 1.0 ) ), chunkHash( i + vec3( 1.0, 0.0, 1.0 ) ), f.x ), mix( chunkHash( i + vec3( 0.0, 1.0, 1.0 ) ), chunkHash( i + vec3( 1.0, 1.0, 1.0 ) ), f.x ), f.y ),
+                        f.z );
+                }
+            `)
+            .replace('#include <clipping_planes_fragment>', `
+                #include <clipping_planes_fragment>
+                if ( vChunkHeat.y > 0.0 && fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( 0.06711056, 0.00583715 ) ) ) ) < vChunkHeat.y ) discard;
+            `)
+            .replace('#include <map_fragment>', `
+                #include <map_fragment>
+                float chunkPatch = chunkNoise( vChunkAt * 3.1 ) * 0.65 + chunkNoise( vChunkAt * 9.7 + 4.0 ) * 0.35;
+                // Burnt: soot over the paint, heaviest where it was hottest.
+                diffuseColor.rgb *= mix( 0.3, 0.75, chunkPatch );
+            `)
             .replace('#include <emissivemap_fragment>', `
                 #include <emissivemap_fragment>
-                totalEmissiveRadiance += mix( vec3( 1.0, 0.16, 0.03 ), vec3( 1.0, 0.7, 0.3 ), vChunkHeat ) * vChunkHeat * vChunkHeat * 3.0;
+                float chunkHot = vChunkHeat.x * smoothstep( 0.25, 0.8, 1.0 - chunkPatch + vChunkHeat.x * 0.35 );
+                totalEmissiveRadiance += mix( vec3( 0.7, 0.07, 0.01 ), vec3( 1.0, 0.42, 0.1 ), chunkHot * chunkHot ) * chunkHot * chunkHot * 1.3;
             `);
     };
     return material;
@@ -64,7 +99,7 @@ export class DebrisSystem {
 
         this.geometries = createWreckageGeometries();
         this.meshes = this.geometries.map((geometry, shape) => {
-            const heat = new THREE.InstancedBufferAttribute(new Float32Array(capacity), 1);
+            const heat = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2);
             heat.setUsage(THREE.DynamicDrawUsage);
             geometry.setAttribute('chunkHeat', heat);
             const mesh = new THREE.InstancedMesh(geometry, shape === WRECKAGE.ROCK ? this.rockMaterial : this.hullMaterial, capacity);
@@ -146,13 +181,14 @@ export class DebrisSystem {
             piece.position.addScaledVector(piece.velocity, dt);
             piece.quaternion.premultiply(scratchSpin.setFromAxisAngle(piece.axis, piece.spin * dt));
             const remaining = piece.life - piece.age;
-            const shrink = remaining < SHRINK_SECONDS ? remaining / SHRINK_SECONDS : 1;
             const mesh = meshes[piece.shape];
             const slot = filled[piece.shape]++;
-            mesh.setMatrixAt(slot, scratchMatrix.compose(piece.position, piece.quaternion, scratchScale.copy(piece.scale).multiplyScalar(shrink)));
+            mesh.setMatrixAt(slot, scratchMatrix.compose(piece.position, piece.quaternion, piece.scale));
             mesh.setColorAt(slot, piece.color);
-            // Hot metal cools in the first few seconds.
-            mesh.geometry.attributes.chunkHeat.array[slot] = piece.heat * Math.max(0, 1 - piece.age / 5);
+            const state = mesh.geometry.attributes.chunkHeat.array;
+            // Hot metal cools in the first few seconds; at the end of its time a piece fades from sight, as big as it ever was.
+            state[slot * 2] = piece.heat * Math.max(0, 1 - piece.age / 5);
+            state[slot * 2 + 1] = remaining < FADE_SECONDS ? 1 - remaining / FADE_SECONDS : 0;
             i++;
         }
         for (let shape = 0; shape < meshes.length; shape++) {
