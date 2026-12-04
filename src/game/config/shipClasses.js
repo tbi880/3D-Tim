@@ -221,7 +221,25 @@ export const SHIP_CLASSES = Object.freeze({
         // other hull's - adrift and burning for nearly ten of them before the first piece comes away.
         breakupSeconds: 17.5,
         maxSpeed: 40, turnRate: 0.1, acceleration: 10,
-        weapons: ['marauderBattery', 'marauderBattery', 'marauderBattery', 'marauderBeam', 'marauderTorpedo'],
+        // Nine gun turrets round the hull (below), and for ships of the line a beam and a torpedo tube in the bow.
+        weapons: [
+            'marauderGatling', 'marauderGatling', 'marauderGatling', 'marauderGatling', 'marauderGatling',
+            'marauderGatling', 'marauderGatling', 'marauderGatling', 'marauderGatling', 'marauderBeam', 'marauderTorpedo',
+        ],
+        /**
+         * Where each gun turret stands and which way it looks, in the hull's own axes (metres;
+         * the k-th 'marauderGatling' above has the k-th entry): [x, y, z, then the middle of its
+         * arc as a direction]. Two on the fore deck, one under the bow, one amidships on the
+         * spine, one on each flank of the hold, two on the engine block, one under it - whichever
+         * way an enemy comes, two or three of them bear.
+         */
+        gunMounts: Object.freeze({
+            marauderGatling: Object.freeze([
+                [-49, 83, -431, -0.5, 1, -0.3], [49, 83, -431, 0.5, 1, -0.3], [0, -99, -375, 0, -1, -0.25],
+                [0, 54, 19, 0, 1, 0], [-169, -9, 22, -1, 0, 0], [169, -9, 22, 1, 0, 0],
+                [-64, 111, 459, -0.6, 1, 0.35], [64, 111, 459, 0.6, 1, 0.35], [0, -120, 413, 0, -1, 0.25],
+            ]),
+        }),
         ai: { standoff: 1500, prefers: ['capital', 'player'] },
     },
 

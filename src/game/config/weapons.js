@@ -5,7 +5,8 @@
  *   'beam'    - instant-hit energy beam (drawn from `mounts`, local offsets, if given). Tracks a target inside `arcDeg` (fixed mounts) or
  *               anywhere in range (`turret: true`). `duty: [on, off]` makes AI beams pulse.
  *   'bolt'    - travelling energy bolt. `burst` shots are fired `cooldown` apart, then the
- *               weapon rests for `burstPause`.
+ *               weapon rests for `burstPause`. `sweep: true`: a rapid-fire turret on a mount of
+ *               its own that hoses its target instead of aiming single shots (`marauderGatling`).
  *   'torpedo' - slow, homing, destructible warhead.
  *   'lance'   - capital "super weapon": a telegraphed charge followed by a sweeping beam.
  *
@@ -146,10 +147,20 @@ export const WEAPONS = Object.freeze({
         type: 'bolt', speed: 660, damage: 6, cooldown: 0.17, burst: 4, burstPause: 1.9,
         range: 950, spreadDeg: 1.5, color: PIRATE_BOLT,
     },
-    marauderBattery: {
-        // The battleship's gun turrets: salvaged batteries, many and none of them accurate.
-        type: 'bolt', turret: true, speed: 600, damage: 6, cooldown: 0.24, burst: 4,
-        burstPause: 2.4, range: 2100, spreadDeg: 2.2, radius: 1.8, color: PIRATE_BOLT,
+    marauderGatling: {
+        // The battleship's gun turrets: rapid-fire cannon bolted on all round the hull, each with
+        // a side of the sky of its own (config/shipClasses.js `gunMounts`: where it stands and
+        // which way it looks; it fires at nothing more than `arcDeg` off that). A turret picks its
+        // own small craft - never a great hull: those are the beam's and the torpedoes' - and
+        // hoses it: it swings on to the target no faster than `slewDeg` a second, and what leaves
+        // its barrels is no aimed shot but a stream that wanders round the mark (`sweepDeg` either
+        // way, `sweepRate` times a second, and `spreadDeg` of scatter on top). So a bolt does
+        // little and most of them miss - but there are a dozen a second from every turret that
+        // bears, for seconds on end, and a ship that flies straight down the stream is cut up.
+        // They reach 1500 m: a pilot's beams and torpedoes reach further.
+        type: 'bolt', turret: true, sweep: true, rapid: true, targets: 'small',
+        speed: 900, damage: 3, cooldown: 0.12, burst: 40, burstPause: 1.8,
+        range: 1500, arcDeg: 100, slewDeg: 55, sweepDeg: 1.2, sweepRate: 0.8, spreadDeg: 0.7, radius: 1.2, color: PIRATE_BOLT,
     },
     marauderBeam: {
         type: 'beam', turret: true, range: 1900, dps: 14, duty: [1.8, 3],

@@ -17,6 +17,9 @@ const scratchAim = new Vector3();
 const scratchImpact = new Vector3();
 const scratchDirection = new Vector3();
 const scratchLead = new Vector3();
+const scratchAxis = new Vector3();
+const scratchSweepU = new Vector3();
+const scratchSweepV = new Vector3();
 const scratchSample = new Vector3();
 const scratchLanceOrigin = new Vector3();
 
@@ -449,8 +452,99 @@ function aiWeaponTarget(world, ship, weapon, dt) {
     return weapon.target;
 }
 
+/**
+ * Where a ship's gun turret of a kind that has mounts stands and looks (config/shipClasses.js
+ * `gunMounts`: the k-th weapon of its kind has the k-th mount), in the hull's own axes:
+ * `{ at, axis }`, or null for a weapon without one. Looked up once for each weapon.
+ */
+function gunMountOf(ship, weapon) {
+    if (weapon.mount !== undefined) return weapon.mount;
+    let index = 0;
+    for (const other of ship.weapons) {
+        if (other === weapon) break;
+        if (other.id === weapon.id) index += 1;
+    }
+    const entry = ship.cls.gunMounts?.[weapon.id]?.[index];
+    weapon.mount = entry ? { at: new Vector3(entry[0], entry[1], entry[2]), axis: new Vector3(entry[3], entry[4], entry[5]).normalize() } : null;
+    return weapon.mount;
+}
+
+/** True when a sweeping turret at `origin`, looking along `axis`, can fire on `target`: something small and hostile, in reach and inside its arc. */
+function inGunArc(world, ship, target, origin, axis, def) {
+    if (!isValidTarget(target) || target.invulnerable || !areHostile(ship, target)) return false;
+    if (def.targets === 'small' && !isSmall(target)) return false;
+    scratchAim.copy(target.position).sub(origin);
+    const distance = scratchAim.length();
+    if (distance > Math.min(def.range, world.flare.sensorRange) + (target.boundingRadius ?? 0)) return false;
+    return scratchAim.dot(axis) >= distance * Math.cos(degToRad(def.arcDeg ?? 180));
+}
+
+/**
+ * A rapid-fire turret that hoses its target (`sweep` in config/weapons.js): it stands on a
+ * mount of its own and looks one way, picks the nearest small craft inside its arc and reach
+ * for itself, swings on to where that will be - no faster than its slew, starting from where
+ * it was last pointing - and fires a stream that wanders round its aim. Nothing about it is a
+ * sure hit; all of it together is a wall.
+ */
+function updateSweepGun(world, ship, weapon, dt) {
+    const def = weapon.def;
+    const mount = gunMountOf(ship, weapon);
+    if (mount) {
+        scratchOrigin.copy(mount.at).applyQuaternion(ship.quaternion).add(ship.position);
+        scratchAxis.copy(mount.axis).applyQuaternion(ship.quaternion);
+    } else {
+        scratchOrigin.copy(ship.position);
+        forwardOf(ship.quaternion, scratchAxis);
+    }
+    weapon.retargetTimer -= dt;
+    if (!inGunArc(world, ship, weapon.target, scratchOrigin, scratchAxis, def) || weapon.retargetTimer <= 0) {
+        let best = null;
+        let nearest = Infinity;
+        for (const other of world.ships) {
+            if (!inGunArc(world, ship, other, scratchOrigin, scratchAxis, def)) continue;
+            const distance = other.position.distanceToSquared(scratchOrigin);
+            if (distance < nearest) {
+                nearest = distance;
+                best = other;
+            }
+        }
+        weapon.target = best;
+        weapon.retargetTimer = TURRET_RETARGET_INTERVAL;
+    }
+    const { target } = weapon;
+    weapon.firing = Boolean(target);
+    if (!target) return;
+    // The barrels swing towards where the target will be, at their own pace: what crosses close and fast outruns them.
+    leadPoint(scratchOrigin, target, def.speed, scratchLead);
+    scratchDirection.copy(scratchLead).sub(scratchOrigin).normalize();
+    weapon.aim ??= scratchAxis.clone();
+    const off = weapon.aim.angleTo(scratchDirection);
+    const swing = degToRad(def.slewDeg ?? 360) * dt;
+    if (off <= swing) weapon.aim.copy(scratchDirection);
+    else weapon.aim.lerp(scratchDirection, swing / off).normalize();
+    if (weapon.cooldown > 0) return;
+    // The stream wanders round the aim: two slow swings across it, out of step with each other (and each turret's with the next one's).
+    weapon.sweepPhase ??= world.rng() * Math.PI * 2;
+    const turn = world.time * (def.sweepRate ?? 1) * Math.PI * 2 + weapon.sweepPhase;
+    const reach = Math.tan(degToRad(def.sweepDeg ?? 0));
+    scratchSweepU.set(weapon.aim.y, -weapon.aim.x, 0);
+    if (scratchSweepU.lengthSq() < 1e-6) scratchSweepU.set(1, 0, 0);
+    scratchSweepU.normalize();
+    scratchSweepV.crossVectors(weapon.aim, scratchSweepU);
+    scratchDirection.copy(weapon.aim)
+        .addScaledVector(scratchSweepU, reach * Math.sin(turn))
+        .addScaledVector(scratchSweepV, reach * Math.sin(turn * 0.63 + 1.7))
+        .normalize();
+    spawnBolt(world, ship, weapon, scratchOrigin, scratchDirection);
+    consumeBurstShot(weapon);
+}
+
 function updateAiBolt(world, ship, weapon, dt) {
     const def = weapon.def;
+    if (def.sweep) {
+        updateSweepGun(world, ship, weapon, dt);
+        return;
+    }
     const target = aiWeaponTarget(world, ship, weapon, dt);
     if (def.lockTime && !trackTarget(world, weapon, target, dt)) return;
     if (!target || weapon.cooldown > 0) return;

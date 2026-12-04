@@ -420,6 +420,86 @@ test('a battleship nobody is watching comes down the lane all the same', () => {
     assert.equal(pip.spoils, ALL);
 });
 
+// ---- Its guns ----------------------------------------------------------------------------------
+
+/** A world with the battleship at rest in the middle of it, nose to -z, and a way to count what its turrets fire. */
+function gunnery() {
+    const world = new World({ seed: 9 });
+    world.difficulty = BATTLE_ROYALE.difficulty;
+    const flagship = world.spawnShip('marauder', { faction: PIRATE, position: [0, 0, 0], facing: [0, 0, -1] });
+    flagship.ai.mode = 'course';
+    flagship.ai.course = { to: flagship.position.clone(), facing: null };
+    const count = { fired: 0, hits: 0 };
+    world.events.on(GAME_EVENTS.WEAPON_FIRED, ({ weapon }) => { if (weapon.id === 'marauderGatling') count.fired += 1; });
+    world.events.on(GAME_EVENTS.HIT, ({ weapon }) => { if (weapon === WEAPONS.marauderGatling) count.hits += 1; });
+    const turrets = flagship.weapons.filter((weapon) => weapon.id === 'marauderGatling');
+    const run = (seconds, each = () => {}) => {
+        for (let elapsed = 0; elapsed < seconds; elapsed += 1 / 60) {
+            each(elapsed);
+            world.update(1 / 60, null);
+        }
+    };
+    /** A pilot's ship that stays wherever `at(seconds)` puts it, and cannot be lost. */
+    const mark = (at) => {
+        const ship = world.spawnShip('kestrel', { faction: DAWN, position: at(0), facing: [0, 0, 1], pilotId: 'ann', local: false });
+        ship.maxHull = 1e6;
+        ship.hull = 1e6;
+        return (seconds) => { ship.position.fromArray(at(seconds)); ship.velocity.set(0, 0, 0); };
+    };
+    return { world, flagship, turrets, count, run, mark };
+}
+
+test('the battleship has nine gun turrets round its hull, each firing only into its own side of the sky', () => {
+    const { flagship, turrets, run, mark } = gunnery();
+    assert.equal(turrets.length, 9);
+    assert.equal(SHIP_CLASSES.marauder.gunMounts.marauderGatling.length, 9);
+    // Something straight over the middle of the hull: the turrets on its back fire, those under it and the one on the far flank do not.
+    const hold = mark(() => [-300, 800, 0]);
+    run(3, hold);
+    const firing = turrets.map((turret) => turret.firing);
+    const [forePort, foreStarboard, bowBelly, spine, flankPort, flankStarboard, aftPort, aftStarboard, sternBelly] = firing;
+    assert.deepEqual([bowBelly, sternBelly, flankStarboard], [false, false, false], 'they cannot see it');
+    assert.deepEqual([forePort, spine, aftPort], [true, true, true], 'these can');
+    assert.ok(firing.filter(Boolean).length >= 4 && firing.filter(Boolean).length <= 7, `${firing.filter(Boolean).length} of nine bear`);
+    assert.equal(typeof foreStarboard, 'boolean');
+    assert.equal(typeof aftStarboard, 'boolean');
+    assert.equal(typeof flankPort, 'boolean');
+    assert.ok(flagship.alive);
+});
+
+test('they hose a small craft with a stream that mostly misses - still, a ship that sits in it is cut up, and one that keeps moving hardly touched', () => {
+    const still = gunnery();
+    const sit = still.mark(() => [600, 0, 0]);
+    still.run(10, sit);
+    const rate = still.count.fired / 10;
+    const share = still.count.hits / still.count.fired;
+    assert.ok(rate > 20, `${rate.toFixed(1)} bolts a second: a wall of fire`);
+    assert.ok(share > 0.12 && share < 0.6, `${(share * 100).toFixed(0)}% of them hit a ship 400 m off the beam that holds still`);
+    assert.ok(WEAPONS.marauderGatling.damage <= 4, 'each of them does little');
+
+    const weaving = gunnery();
+    const weave = weaving.mark((t) => [900, 220 * Math.sin(t * 1.3), 320 * Math.sin(t * 0.9)]);
+    weaving.run(10, weave);
+    assert.ok(weaving.count.fired / 10 > 20, 'they fire on it all the same');
+    assert.ok(weaving.count.hits / weaving.count.fired < share / 3, `${weaving.count.hits} of ${weaving.count.fired} hit a ship that weaves`);
+});
+
+test('the turrets leave great hulls to the beam and the torpedoes, and reach no further than 1500 m', () => {
+    const far = gunnery();
+    far.run(4, far.mark(() => [1700 + 158, 0, 0]));
+    assert.equal(far.count.fired, 0, 'out of their reach');
+    assert.equal(WEAPONS.marauderGatling.range, 1500);
+    assert.ok(WEAPONS.marauderGatling.range < WEAPONS.playerBeam.range && WEAPONS.marauderGatling.range < 420 * 4.3, 'a pilot\'s beams and torpedoes reach further');
+
+    const { world, flagship, count, run } = gunnery();
+    const frigate = world.spawnShip('harrier', { faction: DAWN, position: [900, 0, 0], facing: [0, 0, -1] });
+    frigate.ai.mode = 'hold';
+    run(6);
+    assert.equal(count.fired, 0, 'not a shot at a frigate');
+    assert.ok(frigate.shield < frigate.maxShield, 'which the beam and the torpedo tube see to');
+    assert.ok(flagship.alive);
+});
+
 // ---- Its wreck -----------------------------------------------------------------------------------
 
 test('a battleship shot down by another side leaves one of the spoils in its wreck, for the first of them to reach it', () => {

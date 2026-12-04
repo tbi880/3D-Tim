@@ -460,7 +460,16 @@ export class SoundEngine {
         return Boolean(ship) && ship === this.session?.world.player;
     }
 
-    onWeaponFired({ ship, kind }) {
+    onWeaponFired({ ship, kind, weapon }) {
+        // A rapid-fire turret (config/weapons.js `rapid`) is heard as a rattle, not shot by shot: however many
+        // of them are firing, one short knock at a time, a dozen a second at the most.
+        if (weapon?.def?.rapid) {
+            const now = this.context?.currentTime ?? 0;
+            if (now < (this.rattleAt ?? 0)) return;
+            this.rattleAt = now + 0.075;
+            this.tone({ from: 620, to: 330, duration: 0.05, gain: 0.06 * this.attenuation(ship.position), type: 'square' });
+            return;
+        }
         if (kind === 'torpedo') {
             const loudness = this.isOwnShip(ship) ? 1 : this.attenuation(ship.position);
             this.tone({ from: 240, to: 70, duration: 0.5, gain: 0.3 * loudness });

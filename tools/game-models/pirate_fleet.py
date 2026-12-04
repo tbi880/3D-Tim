@@ -183,6 +183,13 @@ def build_marauder(b):
         b.turret((0, 2.3, z), 0.7)
     b.turret((3.4, 5.25, 24.5), 0.8, mirror=True)
     b.turret((0, -5.75, 22.0), 0.9, up=-1)
+    # One more on each flank of the hold, on a sponson between the racks: a ball mount with twin barrels
+    # looking straight out (the game fires the hull's gun turrets from these: shipClasses.js `gunMounts`).
+    for side in (1, -1):
+        b.ball((side * 8.75, -0.5, 1.2), 0.8, PANEL, 1)
+        b.box((side * 8.3, -0.5, 1.2), (0.9, 1.5, 1.5), DARK, bevel=0.08)
+    for dz in (-0.28, 0.28):
+        b.tube((9.2, -0.5, 1.2 + dz), (10.5, -0.5, 1.2 + dz), 0.13, 0.11, 6, DARK, mirror=True)
     # The beam projector on the ram's upper lip, and the torpedo tubes in its chin.
     b.tube((0, 2.95, -28.6), (0, 3.1, -31.2), 0.5, 0.36, 8, PANEL, (GLOW, DARK))
     for x in (1.1, 2.3):
