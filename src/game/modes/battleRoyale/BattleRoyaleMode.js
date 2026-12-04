@@ -17,7 +17,7 @@ import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { WORLD_EVENT } from '../../net/protocol.js';
 import { LOYALTY, LoyaltyRecord, dealSides, dockTimesOf, grantSide, isPirate, jumpCooldownOf } from './allegiance.js';
 import { chooseArrival, scatterAround, threatAt } from './arrival.js';
-import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, DROP_END, JUMP_REFUSAL, RESPAWN_REFUSAL, SUMMON_REFUSAL } from './battleRoyaleProtocol.js';
+import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, DROP_END, JUMP_REFUSAL, RAID_VOTE_RESULT, RESPAWN_REFUSAL, SUMMON_REFUSAL } from './battleRoyaleProtocol.js';
 import { cleanMatchRecord } from './battleRoyaleState.js';
 import { BotPilot, seatBots } from './bots.js';
 import { Hangar, berthCarrier, restoreHangars } from './carriers.js';
@@ -218,6 +218,12 @@ export class BattleRoyaleMode {
         this.raidSerial = 0;
         /** How many of the moments at which the pirates are given a call have passed (BATTLE_ROYALE.raid.marks). */
         this.raidMarks = 0;
+        /** The pirates' calls for reinforcements not yet used: the side's, shared by its pilots. */
+        this.raidCalls = 0;
+        /** While the pirates vote on a call: { by (player id), place, endsAt (match time), agreed: Set of player ids }. Null while they do not. */
+        this.raidVote = null;
+        /** Match time from which a pirate may put a call to the vote again (after a vote that was lost). */
+        this.raidVoteReadyAt = 0;
         /** What battleships' wrecks have left to be taken: [{ id, place, at, item, appearsAt, leavesAt, shown }] (match times). */
         this.loot = [];
         this.lootSerial = 0;
@@ -488,6 +494,7 @@ export class BattleRoyaleMode {
             squads: this.squads.filter((squad) => squad.alive).map((squad) => squad.save(time)),
             raids: this.raids.filter((raid) => raid.alive).map((raid) => raid.save()),
             raidMarks: this.raidMarks,
+            raidCalls: this.raidCalls,
             raidSerial: this.raidSerial,
             loot: this.loot.map((loot) => ({
                 id: loot.id, place: loot.place.planet.id, at: loot.at.toArray(), item: loot.item, appearsIn: loot.appearsAt - time, leavesIn: loot.leavesAt - time, shown: loot.shown,
@@ -610,6 +617,8 @@ export class BattleRoyaleMode {
         this.raidSerial = Math.max(this.raids.reduce((most, raid) => Math.max(most, raid.id), 0), count(data.raidSerial));
         // (A checkpoint from before there were raids: the calls that are past are not handed out late.)
         this.raidMarks = Number.isInteger(data.raidMarks) && data.raidMarks >= 0 ? data.raidMarks : this.raidMarksPassed();
+        // (A vote that was on when the match changed hands is not carried over: whoever put it puts it again.)
+        this.raidCalls = count(data.raidCalls);
         this.loot = (Array.isArray(data.loot) ? data.loot : []).slice(0, 16).flatMap((entry) => {
             const place = this.places.get(planetId(entry?.place));
             const point = Array.isArray(entry?.at) && entry.at.length === 3 && entry.at.every(Number.isFinite);
@@ -1270,9 +1279,9 @@ export class BattleRoyaleMode {
 
     /**
      * A side's ship has stayed docked long enough: the station, and the planet with it, is that
-     * side's. Its pilots there are paid, and every pilot of the side who is down comes back here.
+     * side's. Its pilots there are paid (`pay`), and every pilot of the side who is down comes back here.
      */
-    capture(place, faction) {
+    capture(place, faction, { pay = true } = {}) {
         const former = place.owner;
         place.owner = faction;
         // The station has changed hands: the clamps let go, and the dock is free for the next ship.
@@ -1281,7 +1290,8 @@ export class BattleRoyaleMode {
         place.zone.share(WORLD_EVENT.MODE, BR_EVENT.CAPTURED, { planet: place.planet.id, faction });
         if (former) this.tellSide(former, BR_EVENT.STATION_LOST, { planet: place.planet.id, faction });
 
-        const members = this.membersAt(place, faction);
+        // (`pay` false: a station a pirate battleship took - what that brings is paid to the whole side, by `plunder`.)
+        const members = pay ? this.membersAt(place, faction) : [];
         const share = this.captureShare(faction);
         for (const member of members) {
             member.score += BATTLE_ROYALE.capture.score * share;
@@ -1559,6 +1569,7 @@ export class BattleRoyaleMode {
             case BR_REQUEST.JUMP: this.requestJump(contestant, data.to); break;
             case BR_REQUEST.REFIT: this.spendPoints(contestant, data.added); break;
             case BR_REQUEST.SUMMON: this.summon(contestant); break;
+            case BR_REQUEST.SUMMON_VOTE: this.voteOnRaid(contestant, data.agree === true); break;
             case BR_REQUEST.RESPAWN: this.requestRespawn(contestant, data.at); break;
             case BR_REQUEST.WATCH: this.requestWatch(contestant, data.id); break;
             case BR_REQUEST.DOCK: this.requestDock(contestant); break;
@@ -1712,12 +1723,12 @@ export class BattleRoyaleMode {
 
     /**
      * A pilot calls for reinforcements: a flight of their side's fighters, in front of them - or,
-     * for a pirate, a raiding party (`callRaid`).
+     * for a pirate, a raiding party, which is the whole side's to call (`proposeRaid`).
      */
     summon(contestant) {
         const { pilot } = contestant;
         if (isPirate(contestant.faction)) {
-            this.callRaid(contestant);
+            this.proposeRaid(contestant);
             return;
         }
         const classId = BATTLE_ROYALE.summon.ships[contestant.faction];
@@ -1754,24 +1765,126 @@ export class BattleRoyaleMode {
         return BATTLE_ROYALE.raid.marks.filter((mark) => elapsed >= mark * this.pace.timeScale).length;
     }
 
+    /** The pilots who fly as pirates and are still in the match - in the air or waiting to come back: who shares the side's calls, and votes on them. */
+    pirateCrew() {
+        return [...this.contestants.values()].filter((contestant) => isPirate(contestant.faction) && !contestant.pilot.gone);
+    }
+
     /**
-     * The clock hands the pirates their calls for reinforcements: one to every pilot who flies as
-     * a pirate at each of the moments (BATTLE_ROYALE.raid.marks) - in the air or waiting to come
-     * back - unless their side is out. A call not used is kept.
+     * The clock hands the pirates their calls for reinforcements: one for the side at each of the
+     * moments (BATTLE_ROYALE.raid.marks), shared by its pilots - unless the side is out, or has
+     * nobody left in the match. A call not used is kept.
      */
     updateRaidMarks() {
         const passed = this.raidMarksPassed();
         if (passed <= this.raidMarks) return;
         const added = passed - this.raidMarks;
         this.raidMarks = passed;
-        let given = false;
-        for (const contestant of this.contestants.values()) {
-            if (!isPirate(contestant.faction) || contestant.pilot.gone || this.outSides.has(contestant.faction)) continue;
-            contestant.summons += added;
-            given = true;
-            this.tellMode(contestant.pilot, BR_EVENT.SUMMONS, { added, summons: contestant.summons, fighters: BATTLE_ROYALE.raid.fighters.count });
+        const crew = this.pirateCrew();
+        if (crew.length === 0 || this.outSides.has(FACTION.PIRATE)) return;
+        this.raidCalls += added;
+        for (const contestant of crew) {
+            this.tellMode(contestant.pilot, BR_EVENT.SUMMONS, { added, summons: this.raidCalls, fighters: BATTLE_ROYALE.raid.fighters.count });
         }
-        if (given) this.server.publishState();
+        this.server.publishState();
+    }
+
+    /**
+     * A pirate asks for the side's reinforcements where they are. The call is everybody's, so it is
+     * put to the vote: every pirate pilot in the match must agree (BATTLE_ROYALE.raid.vote) - the
+     * one who asks has, and the computer-flown ones do at once. While a vote is on, asking is
+     * saying yes to it. With nobody else to ask, the call is made there and then.
+     */
+    proposeRaid(contestant) {
+        const { pilot } = contestant;
+        if (this.raidVote) {
+            this.voteOnRaid(contestant, true);
+            return;
+        }
+        if (!contestant.alive || !pilot.ship?.alive || pilot.ship.arriving) return;
+        const { time } = this.server;
+        const refusal = this.raidCalls <= 0 ? SUMMON_REFUSAL.NONE : time < this.raidVoteReadyAt ? SUMMON_REFUSAL.VOTED : this.raidRefusal(contestant);
+        if (refusal) {
+            this.tellMode(pilot, BR_EVENT.SUMMON_REFUSED, { reason: refusal });
+            return;
+        }
+        const place = this.placeOf(contestant);
+        this.raidVote = { by: pilot.id, place, endsAt: time + BATTLE_ROYALE.raid.vote.seconds, agreed: new Set([pilot.id]) };
+        if (this.settleRaidVote()) return;
+        for (const other of this.pirateCrew()) {
+            this.tellMode(other.pilot, BR_EVENT.RAID_VOTE, { name: pilot.name, planet: place.planet.id, seconds: BATTLE_ROYALE.raid.vote.seconds, you: other === contestant });
+        }
+        this.server.publishState();
+    }
+
+    /** A pirate answers the vote that is on: yes, or no - and one no is the end of it. */
+    voteOnRaid(contestant, agree) {
+        const vote = this.raidVote;
+        if (!vote || !isPirate(contestant.faction) || contestant.pilot.gone) return;
+        if (!agree) {
+            // (Whoever put it cannot take it back by voting against it: they let it run out.)
+            if (contestant.pilot.id !== vote.by) this.endRaidVote(RAID_VOTE_RESULT.REFUSED, contestant.pilot.name);
+            return;
+        }
+        if (vote.agreed.has(contestant.pilot.id)) return;
+        vote.agreed.add(contestant.pilot.id);
+        if (!this.settleRaidVote()) this.server.publishState();
+    }
+
+    /**
+     * Makes the call if everybody has agreed by now (the computer-flown pirates always have):
+     * where it was asked for, by the pilot who asked - who must still be flying there, and the
+     * place still be one a battleship can come to. True when the vote is over, either way.
+     */
+    settleRaidVote() {
+        const vote = this.raidVote;
+        if (!vote) return true;
+        const crew = this.pirateCrew();
+        if (!crew.every((contestant) => contestant.pilot.bot || vote.agreed.has(contestant.pilot.id))) return false;
+        const caller = this.contestants.get(vote.by);
+        const there = Boolean(caller) && isPirate(caller.faction) && caller.alive && Boolean(caller.pilot.ship?.alive) && !caller.pilot.ship.arriving
+            && this.placeOf(caller) === vote.place && this.raidCalls > 0 && this.raidRefusal(caller) === null;
+        if (!there) {
+            this.endRaidVote(RAID_VOTE_RESULT.VOID);
+            return true;
+        }
+        this.endRaidVote(RAID_VOTE_RESULT.PASSED);
+        this.callRaid(caller);
+        return true;
+    }
+
+    /** The vote is over: every pirate is told how it went. One that was lost keeps the next from being put for a while. */
+    endRaidVote(result, name = null) {
+        if (!this.raidVote) return;
+        this.raidVote = null;
+        if (result !== RAID_VOTE_RESULT.PASSED) this.raidVoteReadyAt = this.server.time + BATTLE_ROYALE.raid.vote.cooldown;
+        for (const contestant of this.pirateCrew()) this.tellMode(contestant.pilot, BR_EVENT.RAID_VOTE_ENDED, { result, name });
+        this.server.publishState();
+    }
+
+    /** A vote that is on: over when its time is up, or when whoever put it is no longer a pirate in the match; made good the moment the last no-sayer is gone. */
+    updateRaidVote() {
+        const vote = this.raidVote;
+        if (!vote) return;
+        const caller = this.contestants.get(vote.by);
+        if (!caller || caller.pilot.gone || !isPirate(caller.faction)) this.endRaidVote(RAID_VOTE_RESULT.VOID);
+        else if (this.server.time >= vote.endsAt) this.endRaidVote(RAID_VOTE_RESULT.TIMEOUT);
+        else this.settleRaidVote();
+    }
+
+    /** The vote as a pirate's HUD shows it: who put it and where, the seconds left, how many have agreed of how many, and whether this pilot has. Null while there is none, or for anybody else. */
+    describeRaidVote(you) {
+        const vote = this.raidVote;
+        if (!vote || !isPirate(you.faction)) return null;
+        const crew = this.pirateCrew();
+        return {
+            by: this.contestants.get(vote.by)?.pilot.name ?? '',
+            planet: vote.place.planet.id,
+            left: Math.max(0, Math.ceil(vote.endsAt - this.server.time)),
+            agreed: crew.filter((contestant) => contestant.pilot.bot || vote.agreed.has(contestant.pilot.id)).length,
+            voters: crew.length,
+            you: vote.agreed.has(you.pilot.id),
+        };
     }
 
     /** The raid whose battleship is at a planet (there is one at a time), or null. */
@@ -1791,18 +1904,21 @@ export class BattleRoyaleMode {
         if (!here || here.status === PLANET_STATUS.SWALLOWED || !here.station.ship.alive) return SUMMON_REFUSAL.NO_STATION;
         const wait = this.clock.secondsToChange(here.orbit);
         if (here.status !== PLANET_STATUS.SAFE || (wait !== null && wait < BATTLE_ROYALE.raid.safeFor)) return SUMMON_REFUSAL.FALLING;
+        // The pirates hold this station: there is nothing here for a battleship to take.
+        if (here.owner === contestant.faction) return SUMMON_REFUSAL.OWN;
         if (this.raidAt(here)) return SUMMON_REFUSAL.BUSY;
         return null;
     }
 
     /**
-     * A pirate's call: a squadron of fighters in front of them, as any side's reinforcements
-     * come, and a battleship on the lane to the station's dock (raids.js). Everybody at the
-     * planet is told, and so is the side that holds the station, wherever its pilots are.
+     * The pirates' call is made (they have voted for it: `proposeRaid`), where one of them is: a
+     * squadron of fighters in front of that pilot, as any side's reinforcements come, and a
+     * battleship on the lane to the station's dock (raids.js). Everybody at the planet is told,
+     * and so is the side that holds the station, wherever its pilots are.
      */
     callRaid(contestant) {
         const { pilot } = contestant;
-        if (contestant.summons <= 0 || !contestant.alive || !pilot.ship?.alive || pilot.ship.arriving) return;
+        if (this.raidCalls <= 0 || !contestant.alive || !pilot.ship?.alive || pilot.ship.arriving) return;
         const refusal = this.raidRefusal(contestant);
         if (refusal) {
             this.tellMode(pilot, BR_EVENT.SUMMON_REFUSED, { reason: refusal });
@@ -1811,7 +1927,7 @@ export class BattleRoyaleMode {
         const { fighters, flagship } = BATTLE_ROYALE.raid;
         const place = this.placeOf(contestant);
         const { faction } = contestant;
-        contestant.summons -= 1;
+        this.raidCalls -= 1;
         // The squadron stays with the battleship's run at the least.
         this.musterSquad(contestant, fighters.classId, { ...fighters.layout, count: fighters.count }, Math.max(BATTLE_ROYALE.strategy.summonCommit, flagship.run + flagship.dock));
 
@@ -1853,6 +1969,7 @@ export class BattleRoyaleMode {
     /** Moves every raid on, and does what comes of it; hands out the calls that are due; minds what the wrecks left. */
     updateRaids(dt) {
         this.updateRaidMarks();
+        this.updateRaidVote();
         const layout = BATTLE_ROYALE.raid.flagship;
         let turned = false;
         for (const raid of this.raids) {
@@ -1867,10 +1984,12 @@ export class BattleRoyaleMode {
     }
 
     /**
-     * A battleship has stayed clamped on long enough: the station is plundered. Every pilot who
-     * flies as a pirate, wherever they are, has a share - refit points, a piece more of everything
-     * the stores offer (as far as they can carry it) and the spoils, all of them - and whoever
-     * called the battleship the points for it. Who holds the station does not change.
+     * A battleship has stayed clamped on long enough: the station is the pirates', as if one of
+     * their pilots had taken it (`capture` - their fallen come back there), and plundered. Every
+     * pilot who flies as a pirate, wherever they are, has a share - refit points, a piece more of
+     * everything the stores offer (as far as they can carry it) and the spoils, all of them - and
+     * whoever called the battleship the points for it. That is all the taking pays: nobody is
+     * paid for the station a second time.
      */
     plunder(raid) {
         const { points, pieces, score } = BATTLE_ROYALE.raid.plunder;
@@ -1890,7 +2009,9 @@ export class BattleRoyaleMode {
             }
             this.tellMode(contestant.pilot, BR_EVENT.PLUNDER, { planet: raid.place.planet.id, points, pieces, spoils: [...SPOIL_ORDER], called });
         }
+        // (Told before the station changes hands: `owner` is the side it is taken from.)
         this.tellOfRaid(raid, BR_EVENT.RAIDED);
+        this.capture(raid.place, raid.faction, { pay: false });
     }
 
     /** Gives a pilot spoils (bits: config/weapons.js SPOIL_BIT): fitted to the ship they fly, or to their next one. */
@@ -1900,15 +2021,16 @@ export class BattleRoyaleMode {
     }
 
     /**
-     * A raid's battleship is destroyed. Shot down by anybody but a pirate - a pilot, or a
-     * garrison's guns - it leaves one of the spoils in its wreck, there once the hull's end has
-     * played out. (The black hole leaves nothing, nor does a pirate who shoots their own.)
+     * A raid's battleship is destroyed. Shot down before it has taken its station, by anybody
+     * but a pirate - a pilot, or a garrison's guns - it leaves one of the spoils in its wreck,
+     * there once the hull's end has played out. (One that has taken its station, and stayed to
+     * guard it, leaves nothing; nor does the black hole, nor a pirate who shoots their own.)
      */
     loseRaid(raid, killer) {
         const { place, ship } = raid;
         this.raids = this.raids.filter((other) => other !== raid);
         const scorer = killer?.isPlayer ? this.contestants.get(killer.pilotId) : null;
-        const loot = Boolean(killer) && !isPirate(killer.faction) && place.status !== PLANET_STATUS.SWALLOWED;
+        const loot = raid.threatening && Boolean(killer) && !isPirate(killer.faction) && place.status !== PLANET_STATUS.SWALLOWED;
         if (loot) {
             const { time } = this.server;
             const huge = ship.boundingRadius * 1.3 > EFFECTS.hugeExplosionSize;
@@ -2308,7 +2430,9 @@ export class BattleRoyaleMode {
                 planet: here?.planet.id ?? null,
                 alive: you.alive,
                 points: you.points,
-                summons: you.summons,
+                // (The pirates' calls are their side's, shared: every pirate is shown the same count.)
+                summons: isPirate(you.faction) ? this.raidCalls : you.summons,
+                raidVote: this.describeRaidVote(you),
                 upgrades: pilot.upgrades,
                 loyalty: you.loyalty.status,
                 jump: this.describeJump(you, here),

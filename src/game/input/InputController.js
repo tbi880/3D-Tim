@@ -68,6 +68,7 @@ const ACTION_KEYS = Object.freeze({
     KeyG: 'match:map',
     KeyU: 'match:refit',
     KeyB: 'match:summon',
+    KeyN: 'match:summonNo',
     KeyE: 'match:dock',
     KeyI: 'match:equipment',
     KeyK: 'match:replay',

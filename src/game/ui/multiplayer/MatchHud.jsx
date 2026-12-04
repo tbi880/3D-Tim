@@ -215,8 +215,12 @@ export function MatchButtons({ session }) {
             <button type="button" className="eod-match-button" disabled={!you.alive || you.points === 0} onClick={act(MATCH_ACTION.REFIT)}>
                 <kbd>{t('mp.hud.keyRefit')}</kbd>{t('mp.hud.refit')}<b>{you.points}</b>
             </button>
-            <button type="button" className="eod-match-button" disabled={!you.alive || you.summons === 0} onClick={act(MATCH_ACTION.SUMMON)}>
-                <kbd>{t('mp.hud.keySummon')}</kbd>{t('mp.hud.summon')}<b>{you.summons}</b>
+            {/* (While the pirates vote on a call the same button says yes to it: RaidVotePrompt.) */}
+            <button
+                type="button" className={`eod-match-button ${you.raidVote && !you.raidVote.you ? 'eod-match-button--calling' : ''}`}
+                disabled={you.raidVote ? you.raidVote.you : !you.alive || you.summons === 0} onClick={act(MATCH_ACTION.SUMMON)}
+            >
+                <kbd>{t('mp.hud.keySummon')}</kbd>{t(you.raidVote ? 'mp.raid.vote.agree' : 'mp.hud.summon')}<b>{you.raidVote ? `${you.raidVote.agreed}/${you.raidVote.voters}` : you.summons}</b>
             </button>
             <ChatButton session={session} />
             <TalkButton session={session} />
@@ -333,6 +337,36 @@ export function MatchAlerts() {
         // (Keyed by its kind, not its words: the seconds in it count down, and the line is the same line.)
         ...events.map(({ text, tone }) => <span key={tone} className={`eod-alert eod-alert--${tone}`}>{text}</span>),
     ];
+}
+
+/**
+ * The pirates' vote on a call for reinforcements (`you.raidVote`: the call is their side's, and
+ * every pirate pilot must agree to it): who put it and where, how many have agreed, the seconds
+ * left - and, for a pilot who has not answered yet, the two buttons. Shown to a pilot who is down
+ * as well: their word counts.
+ */
+export function RaidVotePrompt({ session }) {
+    const match = useGameStore((state) => state.match);
+    const t = useT();
+    const vote = match?.you?.raidVote;
+    if (!vote) return null;
+    const params = { name: vote.by, planet: t(`mp.planet.${vote.planet}`), agreed: vote.agreed, voters: vote.voters, seconds: vote.left };
+    return (
+        <div className="eod-panel eod-match-dock eod-match-vote">
+            <strong>{t('mp.raid.vote.title')}</strong>
+            <span>{t(vote.you ? 'mp.raid.vote.waiting' : 'mp.raid.vote.question', params)}</span>
+            {!vote.you && (
+                <div className="eod-match-vote-buttons">
+                    <button type="button" className="eod-button eod-button--primary" onClick={() => session.handleAction(MATCH_ACTION.SUMMON)}>
+                        <kbd>{t('mp.hud.keySummon')}</kbd>{t('mp.raid.vote.agree')}
+                    </button>
+                    <button type="button" className="eod-button" onClick={() => session.handleAction(MATCH_ACTION.SUMMON_NO)}>
+                        <kbd>{t('mp.raid.vote.keyRefuse')}</kbd>{t('mp.raid.vote.refuse')}
+                    </button>
+                </div>
+            )}
+        </div>
+    );
 }
 
 /**

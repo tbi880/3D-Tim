@@ -56,7 +56,11 @@ import { RAID_STAGE } from './raids.js';
  *     faction,            the side this player is on now (it changes if they turn pirate)
  *     planet,             where they are
  *     alive,
- *     points, summons,    refit points and calls for reinforcements not yet used
+ *     points, summons,    refit points and calls for reinforcements not yet used (a pirate's calls are their
+ *                         side's, shared: every pirate is shown the same count)
+ *     raidVote,           while the pirates vote on a call (pirates only, else null): { by, planet, left, agreed,
+ *                         voters, you } - who put it and where, the seconds left, how many have agreed of how
+ *                         many, and whether this pilot has
  *     upgrades,           { rating: levels } installed on their ship
  *     loyalty,            LOYALTY
  *     jump: { cooldown, to, spool, trapped, reach },   seconds until the drive is charged; the jump in progress;
@@ -170,6 +174,14 @@ function cleanRaid(raw) {
     if (!raw || typeof raw !== 'object' || !sideOrNull(raw.faction) || !RAID_STAGES.includes(raw.stage)) return null;
     return { faction: raw.faction, stage: raw.stage, in: count(raw.in), dock: raw.stage === RAID_STAGE.DOCKING ? count(raw.dock) : null };
 }
+/** The pirates' vote on a call for reinforcements (`you.raidVote`), or null. */
+function cleanRaidVote(raw) {
+    if (!raw || typeof raw !== 'object' || !planetId(raw.planet)) return null;
+    return {
+        by: String(raw.by ?? '').slice(0, 40), planet: raw.planet, left: count(raw.left),
+        agreed: count(raw.agreed), voters: Math.max(1, count(raw.voters)), you: raw.you === true,
+    };
+}
 /** What a battleship's wreck has left at a planet (`loot` of a planet), or null. */
 function cleanLoot(raw) {
     const point = Array.isArray(raw?.at) && raw.at.length === 3 && raw.at.every(Number.isFinite);
@@ -259,6 +271,7 @@ function cleanYou(raw) {
         alive: Boolean(raw.alive),
         points: count(raw.points),
         summons: count(raw.summons),
+        raidVote: cleanRaidVote(raw.raidVote),
         upgrades,
         loyalty: oneOf(Object.values(LOYALTY), raw.loyalty, LOYALTY.TRUSTED),
         jump: cleanJump(raw.jump),

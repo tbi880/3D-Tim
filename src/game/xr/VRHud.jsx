@@ -476,6 +476,10 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         } else if (you.alive && you.dock?.busy) {
             // In the mouth of a dock another ship is clamped on to: one at a time.
             drawShadowedText(ctx, t('mp.vr.dockBusy', { name: you.dock.busy.name }), centre, height / 2 + 40, '#9fb4c8');
+        } else if (you.raidVote) {
+            // The pirates are voting on a call for reinforcements: what is asked, and where to answer (the map menu).
+            const params = { name: you.raidVote.by, planet: t(`mp.planet.${you.raidVote.planet}`), agreed: you.raidVote.agreed, voters: you.raidVote.voters, seconds: you.raidVote.left };
+            drawShadowedText(ctx, `${t(you.raidVote.you ? 'mp.raid.vote.waiting' : 'mp.raid.vote.question', params)}${you.raidVote.you ? '' : ` · ${t('mp.vr.mapHint')}`}`, centre, height / 2 + 40, '#ffae42');
         } else if (you.alive && (you.points > 0 || you.summons > 0 || you.picks > 0)) {
             const gear = you.picks > 0 ? ` · ${t('mp.vr.gear')} ${you.picks}` : '';
             drawShadowedText(ctx, `${t('mp.vr.spend', { points: you.points, summons: you.summons })}${gear} · ${t('mp.vr.mapHint')}`, centre, height / 2 + 40, '#ffb648');

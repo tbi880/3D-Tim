@@ -9,8 +9,13 @@ export const BR_REQUEST = Object.freeze({
     JUMP: 'jump',
     /** { added: { rating: levels } } - spend refit points */
     REFIT: 'refit',
-    /** {} - call reinforcements (a pirate's are a raiding party: fighters, and a battleship that goes for the station - raids.js) */
+    /**
+     * {} - call reinforcements. A pirate's are a raiding party - fighters, and a battleship that goes for the station (raids.js) -
+     * and the call is the whole side's: asking for it puts it to the vote of every pirate pilot (or, while a vote is on, says yes to it)
+     */
     SUMMON: 'summon',
+    /** { agree: boolean } - a pirate's answer to the vote on a call for reinforcements that another pirate has put */
+    SUMMON_VOTE: 'summonVote',
     /** { at: planetId } - come back, after being shot down, at the station of a planet the player's side holds */
     RESPAWN: 'respawn',
     /** { id: playerId | null } - shot down: watch that pilot fly (a comrade; anybody, once one's side is out), or stop */
@@ -98,15 +103,19 @@ export const BR_EVENT = Object.freeze({
     /** { planet } - and it has passed */
     METEOR_END: 'meteorEnd',
     // The pirates' raids (raids.js; config/battleRoyale.js `raid`) and their spoils (config/weapons.js SPOIL):
-    /** { added, summons, fighters } - the clock has given the player, a pirate, `added` more calls for reinforcements (they have `summons` now; a call brings `fighters` fighters and a battleship) */
+    /** { added, summons, fighters } - the clock has given the pirates `added` more calls for reinforcements (the side has `summons` now, shared by its pilots; a call brings `fighters` fighters and a battleship) */
     SUMMONS: 'summons',
     /** { reason: SUMMON_REFUSAL } - the player's call was not answered (and is not spent) */
     SUMMON_REFUSED: 'summonRefused',
+    /** { name, planet, seconds, you } - a pirate (`name`) has put a call for reinforcements at a planet to the vote: every pirate pilot has so many seconds to agree (`you`: the receiving player put it, and has agreed by that) */
+    RAID_VOTE: 'raidVote',
+    /** { result: RAID_VOTE_RESULT, name } - the vote is over; `name`: who said no, where somebody did */
+    RAID_VOTE_ENDED: 'raidVoteEnded',
     /** { planet, faction, name, seconds, owner, you } - a battleship has dropped out of warp at a planet and will be at its station's dock in so many seconds: told to everybody there, and to the side that holds the station (`owner`, or null) wherever its pilots are. `name`: who called it; `you`: the receiving player did */
     RAID: 'raid',
     /** { planet, faction, seconds, owner } - it has clamped on to the station: plundered in so many seconds */
     RAID_DOCKING: 'raidDocking',
-    /** { planet, faction, owner } - it has plundered the station (told to those there and to the station's side; the pirates hear `plunder`) */
+    /** { planet, faction, owner } - it has taken the station for its side and plundered it (told to those there and to the side that held it; the pirates hear `plunder`) */
     RAIDED: 'raided',
     /** { planet, points, pieces, spoils: [SPOIL], called } - the receiving player, a pirate, has their share of a plundered station: refit points, so many of every piece of equipment, and the spoils. `called`: it was their battleship */
     PLUNDER: 'plunder',
@@ -149,6 +158,24 @@ export const SUMMON_REFUSAL = Object.freeze({
     FALLING: 'falling',
     /** A battleship of the pirates' is here already: one at a planet at a time. */
     BUSY: 'busy',
+    /** The pirates hold this planet's station themselves: there is nothing here for a battleship to take. */
+    OWN: 'own',
+    /** The side has no call left to spend. */
+    NONE: 'none',
+    /** A vote on a call was lost a moment ago: the next can be put when the others have had a breath. */
+    VOTED: 'voted',
+});
+
+/** How a vote of the pirates on a call for reinforcements ended. */
+export const RAID_VOTE_RESULT = Object.freeze({
+    /** Every pirate pilot agreed: the call is made. */
+    PASSED: 'passed',
+    /** One of them said no. */
+    REFUSED: 'refused',
+    /** Not all of them had agreed when the time was up. */
+    TIMEOUT: 'timeout',
+    /** The call could no longer be made where it was asked for: its caller shot down or gone, the planet falling in... */
+    VOID: 'void',
 });
 
 export const JUMP_REFUSAL = Object.freeze({

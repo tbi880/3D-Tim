@@ -193,9 +193,9 @@ export class ConquestMode extends BattleRoyaleMode {
     }
 
     /** A planet changes hands: here the whole system hears of it, since that is the score. */
-    capture(place, faction) {
+    capture(place, faction, options) {
         const former = place.owner;
-        super.capture(place, faction);
+        super.capture(place, faction, options);
         for (const contestant of this.contestants.values()) {
             // (Whoever is there was told it was taken, and the side that lost it that it was lost.)
             if (contestant.pilot.gone || contestant.pilot.zone === place.zone || contestant.faction === former) continue;

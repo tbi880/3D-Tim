@@ -12,10 +12,11 @@ import { garrisonGroup } from './garrisons.js';
  * The battleship drops out of warp on the lane to the station's dock and flies straight down
  * it - nobody steers it (core/systems/aiPilot.js: `ai.mode` 'course'); its turrets fight for
  * themselves - to stop with its bow just short of the dock's mouth. There it clamps on, and
- * a few seconds later the station is plundered (the rules: BattleRoyaleMode `plunder`). A
- * station the pirates hold themselves it only guards - until another side takes it. One
- * battleship plunders one station once; after that it stays where it is, a fort by the dock,
- * for as long as it lasts.
+ * a few seconds later the station is the pirates', and plundered (the rules: BattleRoyaleMode
+ * `plunder`). No battleship is called to a station the pirates hold; one whose station they
+ * take themselves while it is on its way only guards it - until another side takes it. One
+ * battleship takes one station once; after that it stays where it is, a fort by the dock, for
+ * as long as it lasts - and its wreck is worth nothing to anybody any more.
  *
  * Its ship carries the raid's tag (`raid:<id>`), so a checkpoint's ship finds its raid again.
  */
@@ -36,11 +37,11 @@ export function raidIdOf(ship) {
 export const RAID_STAGE = Object.freeze({
     /** On its way down the lane. */
     RUN: 'run',
-    /** At the dock of a station its own side holds: nothing to plunder (yet). */
+    /** At the dock of a station its own side has taken meanwhile: nothing to take (yet). */
     GUARD: 'guard',
     /** Clamped on: the station is plundered when the seconds are up. */
     DOCKING: 'docking',
-    /** It has plundered the station (or the station is gone): it only fights now. */
+    /** It has taken the station and plundered it (or the station is gone): it only fights now. */
     DONE: 'done',
 });
 const STAGES = Object.freeze(Object.values(RAID_STAGE));
@@ -102,7 +103,12 @@ export class Raid {
         return this.stage === RAID_STAGE.RUN ? courseSeconds(this.ship) : 0;
     }
 
-    /** True while there is a station here for it to plunder, or to come to. */
+    /** True while it still means to take the station: on its way, or clamped on. (Shot down now, its wreck gives up one of the spoils.) */
+    get threatening() {
+        return this.stage === RAID_STAGE.RUN || this.stage === RAID_STAGE.DOCKING;
+    }
+
+    /** True while there is a station here for it to take, or to come to. */
     stationStands() {
         return this.place.status !== PLANET_STATUS.SWALLOWED && this.place.station.ship.alive;
     }

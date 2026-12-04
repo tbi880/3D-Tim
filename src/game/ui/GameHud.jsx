@@ -10,7 +10,7 @@ import CommsPanel from './CommsPanel.jsx';
 import MessageFeed from './MessageFeed.jsx';
 import ChatPanel from './multiplayer/ChatPanel.jsx';
 import { VoiceStrip } from './multiplayer/VoicePanel.jsx';
-import { ConquestScore, DockPrompt, GearStrip, MatchAlerts, MatchButtons, MatchStatus, RespawnPrompt, SpoilsNote, TeamPanel, WatchTag } from './multiplayer/MatchHud.jsx';
+import { ConquestScore, DockPrompt, GearStrip, MatchAlerts, MatchButtons, MatchStatus, RaidVotePrompt, RespawnPrompt, SpoilsNote, TeamPanel, WatchTag } from './multiplayer/MatchHud.jsx';
 
 /**
  * The in-flight HUD. Each panel subscribes to one slice of the game store (refreshed about
@@ -663,6 +663,7 @@ function TouchHud({ session, radarCanvasRef }) {
             <ScoreFeed session={session} />
             <div className="eod-centre-stack">
                 <RespawnPrompt session={session} />
+                <RaidVotePrompt session={session} />
                 <DockPrompt session={session} />
                 <CommsPanel session={session} />
                 <MatchButtons session={session} />
@@ -705,6 +706,7 @@ function DesktopHud({ session, radarCanvasRef }) {
             <TitleCard />
             <ScoreFeed session={session} />
             <div className="eod-centre-stack">
+                <RaidVotePrompt session={session} />
                 <DockPrompt session={session} />
                 <CommsPanel session={session} />
                 <canvas ref={radarCanvasRef} className="eod-radar" />

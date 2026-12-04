@@ -366,10 +366,17 @@ function starMap(session, presenter, match, t) {
             label: t('mp.hud.refit'), value: String(you.points), disabled: !you.alive || you.points === 0,
             select: () => { close(); session.handleAction(MATCH_ACTION.REFIT); },
         },
-        {
+        // (While the pirates vote on a call: yes and no in its place, for a pilot who has not answered.)
+        ...(you.raidVote ? [
+            {
+                label: t('mp.raid.vote.agree'), value: `${you.raidVote.agreed}/${you.raidVote.voters} · ${you.raidVote.left}s`, disabled: you.raidVote.you,
+                select: () => { close(); session.handleAction(MATCH_ACTION.SUMMON); },
+            },
+            { label: t('mp.raid.vote.refuse'), disabled: you.raidVote.you, select: () => { close(); session.handleAction(MATCH_ACTION.SUMMON_NO); } },
+        ] : [{
             label: t('mp.hud.summon'), value: String(you.summons), disabled: !you.alive || you.summons === 0,
             select: () => { close(); session.handleAction(MATCH_ACTION.SUMMON); },
-        },
+        }]),
         { label: t('mp.map.close'), select: close },
     );
     const lines = [`${t(`mp.faction.${you.faction}`)} · ${here ? `${t(`mp.planet.${here.id}`)} · ${planetLine(here, match, t)}` : ''}`];

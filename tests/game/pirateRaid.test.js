@@ -9,7 +9,7 @@ import { GAME_EVENTS } from '../../src/game/core/EventBus.js';
 import { World } from '../../src/game/core/World.js';
 import { destroyShip } from '../../src/game/core/systems/damage.js';
 import { IDLE_CONTROLS } from '../../src/game/core/systems/playerFlight.js';
-import { BR_EVENT, BR_REQUEST, SUMMON_REFUSAL } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
+import { BR_EVENT, BR_REQUEST, RAID_VOTE_RESULT, SUMMON_REFUSAL } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
 import { GEAR_STATE, describeLoadout, raidAlerts, sanitizeBattleRoyaleState } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../src/game/modes/battleRoyale/collapse.js';
 import { equipmentOffered } from '../../src/game/modes/battleRoyale/equipment.js';
@@ -23,8 +23,8 @@ import { createTestMatch, createTestServer, plainHolds, shipOf } from './support
 
 /**
  * The pirates' reinforcements (BATTLE_ROYALE.raid; modes/battleRoyale/raids.js): calls handed
- * out by the clock, a squadron of fighters and a battleship that flies to the station's dock
- * and plunders it; the spoils that brings (config/weapons.js SPOIL) and what each does; and what
+ * to the side by the clock and spent by a vote of its pilots, a squadron of fighters and a
+ * battleship that flies to the station's dock, takes the station and plunders it; the spoils that brings (config/weapons.js SPOIL) and what each does; and what
  * the wreck of a battleship leaves for the others. Played on a bare server, as the rules' own
  * tests are.
  */
@@ -77,10 +77,13 @@ function arrange(seats, start = {}) {
     game.ask = (name, request, data = {}) => mode.onRequest(server.pilots.get(name), request, data);
     game.state = (name) => mode.describeState(server.pilots.get(name));
     game.told = (name, event) => told.get(name).filter((entry) => entry[0] === WORLD_EVENT.MODE && entry[1] === event).map((entry) => entry[2]);
-    /** Gives a pirate a call and has them spend it; returns the raid it brought (or null). */
+    /** Gives the pirates a call and has a pirate spend it - every other pirate agreeing; returns the raid it brought (or null). */
     game.call = (name) => {
-        game.who(name).summons += 1;
+        mode.raidCalls += 1;
         game.ask(name, BR_REQUEST.SUMMON);
+        for (const other of mode.pirateCrew()) {
+            if (other.pilot.id !== name) game.ask(other.pilot.id, BR_REQUEST.SUMMON_VOTE, { agree: true });
+        }
         return mode.raidAt(mode.placeOf(game.who(name)));
     };
     /** Runs until `done()` or `seconds` have passed; returns the seconds it took. */
@@ -97,7 +100,7 @@ function arrange(seats, start = {}) {
 
 // ---- The calls ---------------------------------------------------------------------------------
 
-test('the clock gives every pirate a call at minutes 3, 7 and 12 - nobody else - and a call not used is kept', () => {
+test('the clock gives the pirates a call at minutes 3, 7 and 12 - one for the side, shared - and a call not used is kept', () => {
     // (Conquest: no planet falls in while the minutes pass.)
     const game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, FOURTH], ann: [DAWN, THIRD] }, { mode: 'conquest' });
     const { mode } = game;
@@ -105,27 +108,134 @@ test('the clock gives every pirate a call at minutes 3, 7 and 12 - nobody else -
     const at = (seconds) => {
         mode.startedAt = game.server.time - seconds;
         game.run(FRAME, FRAME);
-        return ['pip', 'pat', 'ann'].map((name) => game.who(name).summons);
+        return [mode.raidCalls, ...['pip', 'pat', 'ann'].map((name) => game.state(name).you.summons)];
     };
-    assert.deepEqual(at(179), [0, 0, 0]);
-    assert.deepEqual(at(181), [1, 1, 0], 'minute 3');
+    assert.deepEqual(at(179), [0, 0, 0, 0]);
+    assert.deepEqual(at(181), [1, 1, 1, 0], 'minute 3: one call, and both pirates see it');
     assert.deepEqual(game.told('pip', BR_EVENT.SUMMONS), [{ added: 1, summons: 1, fighters: RAID.fighters.count }]);
+    assert.deepEqual(game.told('pat', BR_EVENT.SUMMONS), [{ added: 1, summons: 1, fighters: RAID.fighters.count }]);
     assert.deepEqual(game.told('ann', BR_EVENT.SUMMONS), []);
-    assert.deepEqual(at(400), [1, 1, 0], 'nothing between the marks');
-    assert.deepEqual(at(421), [2, 2, 0], 'minute 7: kept and added to');
-    assert.deepEqual(at(721), [3, 3, 0], 'minute 12');
-    assert.deepEqual(at(800), [3, 3, 0], 'and that is all of them');
-    assert.equal(game.state('pip').you.summons, 3);
+    assert.deepEqual(at(400), [1, 1, 1, 0], 'nothing between the marks');
+    assert.deepEqual(at(421), [2, 2, 2, 0], 'minute 7: kept and added to');
+    assert.deepEqual(at(721), [3, 3, 3, 0], 'minute 12');
+    assert.deepEqual(at(800), [3, 3, 3, 0], 'and that is all of them');
 });
 
-test('a room\'s pace scales the marks, and a pilot who is down is given their call all the same', () => {
+test('a room\'s pace scales the marks, and a call spent by one pirate is spent for all of them', () => {
     const game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, THIRD], ann: [DAWN, THIRD] }, { mode: 'conquest', settings: { pace: 'quick' } });
     const { mode } = game;
     destroyShip(game.world(THIRD), game.ship('pat'), null);
     mode.startedAt = game.server.time - RAID.marks[0] * BATTLE_ROYALE.paces.quick.timeScale - 1;
     game.run(FRAME, FRAME);
-    assert.equal(game.who('pip').summons, 1);
-    assert.equal(game.who('pat').summons, 1, 'for when they are back');
+    assert.equal(mode.raidCalls, 1);
+    assert.equal(game.state('pat').you.summons, 1, 'a pilot who is down sees it too');
+    game.ask('pip', BR_REQUEST.SUMMON);
+    game.ask('pat', BR_REQUEST.SUMMON_VOTE, { agree: true });
+    assert.equal(mode.raids.length, 1);
+    assert.deepEqual([mode.raidCalls, game.state('pip').you.summons, game.state('pat').you.summons], [0, 0, 0]);
+});
+
+// ---- The vote ----------------------------------------------------------------------------------
+
+test('a pirate\'s call is put to the vote: nothing comes until every pirate pilot has agreed', () => {
+    const game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, FOURTH], ann: [DAWN, THIRD] });
+    const { mode } = game;
+    mode.raidCalls = 1;
+
+    game.ask('pip', BR_REQUEST.SUMMON);
+
+    assert.equal(mode.raids.length, 0, 'nothing yet');
+    assert.equal(mode.raidCalls, 1);
+    const word = { name: 'pip', planet: THIRD, seconds: RAID.vote.seconds };
+    assert.deepEqual(game.told('pip', BR_EVENT.RAID_VOTE), [{ ...word, you: true }]);
+    assert.deepEqual(game.told('pat', BR_EVENT.RAID_VOTE), [{ ...word, you: false }]);
+    assert.deepEqual(game.told('ann', BR_EVENT.RAID_VOTE), [], 'no business of another side');
+    assert.deepEqual(game.state('pip').you.raidVote, { by: 'pip', planet: THIRD, left: RAID.vote.seconds, agreed: 1, voters: 2, you: true });
+    assert.deepEqual(game.state('pat').you.raidVote, { by: 'pip', planet: THIRD, left: RAID.vote.seconds, agreed: 1, voters: 2, you: false });
+    assert.equal(game.state('ann').you.raidVote, null);
+    assert.deepEqual(sanitizeBattleRoyaleState(game.state('pat')).you.raidVote, game.state('pat').you.raidVote);
+
+    game.ask('pat', BR_REQUEST.SUMMON_VOTE, { agree: true });
+
+    // Where it was asked for: at the planet of the pilot who put it.
+    const raid = mode.raidAt(game.place(THIRD));
+    assert.ok(raid, 'the battleship comes');
+    assert.equal(raid.caller, 'pip');
+    assert.equal(mode.raidCalls, 0);
+    assert.deepEqual(game.told('pat', BR_EVENT.RAID_VOTE_ENDED), [{ result: RAID_VOTE_RESULT.PASSED, name: null }]);
+    assert.equal(game.state('pip').you.raidVote, null);
+});
+
+test('one no ends a vote, and so does the clock: the call is kept, and nobody can put another for a moment', () => {
+    const game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, FOURTH], ann: [DAWN, THIRD] });
+    const { mode } = game;
+    mode.raidCalls = 1;
+
+    game.ask('pip', BR_REQUEST.SUMMON);
+    game.ask('pat', BR_REQUEST.SUMMON_VOTE, { agree: false });
+    assert.deepEqual(game.told('pip', BR_EVENT.RAID_VOTE_ENDED), [{ result: RAID_VOTE_RESULT.REFUSED, name: 'pat' }]);
+    assert.deepEqual([mode.raids.length, mode.raidCalls, mode.raidVote], [0, 1, null]);
+    // Not again at once - by anybody.
+    game.ask('pat', BR_REQUEST.SUMMON);
+    assert.deepEqual(game.told('pat', BR_EVENT.SUMMON_REFUSED), [{ reason: SUMMON_REFUSAL.VOTED }]);
+    game.run(RAID.vote.cooldown + 0.5, FRAME);
+
+    // Asking while a vote is on is saying yes to it; the pilot who put it cannot vote it down.
+    game.ask('pat', BR_REQUEST.SUMMON);
+    assert.equal(mode.raidVote.by, 'pat');
+    game.ask('pat', BR_REQUEST.SUMMON_VOTE, { agree: false });
+    assert.ok(mode.raidVote, 'still on');
+    // Nobody answers: it runs out.
+    game.run(RAID.vote.seconds - 1, FRAME);
+    assert.ok(mode.raidVote);
+    assert.equal(game.state('pip').you.raidVote.left, 1);
+    game.run(1.5, FRAME);
+    assert.deepEqual(game.told('pip', BR_EVENT.RAID_VOTE_ENDED).at(-1), { result: RAID_VOTE_RESULT.TIMEOUT, name: null });
+    assert.deepEqual([mode.raids.length, mode.raidCalls], [0, 1]);
+
+    // Third time: the other pirate asks back with the call's own key, which is a yes.
+    game.run(RAID.vote.cooldown + 0.5, FRAME);
+    game.ask('pip', BR_REQUEST.SUMMON);
+    game.ask('pat', BR_REQUEST.SUMMON);
+    assert.equal(mode.raids.length, 1);
+    assert.equal(mode.raidAt(game.place(THIRD)).caller, 'pip');
+});
+
+test('who votes: every pirate still in the match - a pilot who is down too, the computer\'s at once, nobody who has left', () => {
+    // A pirate who is down has a vote.
+    let game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, THIRD], ann: [DAWN, FOURTH] });
+    destroyShip(game.world(THIRD), game.ship('pat'), null);
+    game.mode.raidCalls = 1;
+    game.ask('pip', BR_REQUEST.SUMMON);
+    assert.equal(game.mode.raids.length, 0, 'waited for');
+    game.ask('pat', BR_REQUEST.SUMMON_VOTE, { agree: true });
+    assert.equal(game.mode.raids.length, 1);
+
+    // A computer-flown pirate agrees at once; a pirate with nobody to ask calls there and then.
+    game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, FOURTH], ann: [DAWN, FOURTH] });
+    game.who('pat').pilot.bot = true;
+    game.mode.raidCalls = 1;
+    game.ask('pip', BR_REQUEST.SUMMON);
+    assert.equal(game.mode.raids.length, 1);
+    assert.deepEqual(game.told('pip', BR_EVENT.RAID_VOTE), [], 'no vote was needed');
+
+    // A pirate who leaves the match is no longer waited for.
+    game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, FOURTH], ann: [DAWN, FOURTH] });
+    game.mode.raidCalls = 1;
+    game.ask('pip', BR_REQUEST.SUMMON);
+    assert.equal(game.mode.raids.length, 0);
+    game.who('pat').pilot.gone = true;
+    game.run(FRAME, FRAME);
+    assert.equal(game.mode.raids.length, 1);
+
+    // The pilot who asked is shot down before the others have agreed: the vote is void, the call kept.
+    game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, FOURTH], ann: [DAWN, FOURTH] });
+    game.mode.raidCalls = 1;
+    game.ask('pip', BR_REQUEST.SUMMON);
+    destroyShip(game.world(THIRD), game.ship('pip'), null);
+    game.ask('pat', BR_REQUEST.SUMMON_VOTE, { agree: true });
+    assert.deepEqual(game.told('pat', BR_EVENT.RAID_VOTE_ENDED), [{ result: RAID_VOTE_RESULT.VOID, name: null }]);
+    assert.deepEqual([game.mode.raids.length, game.mode.raidCalls], [0, 1]);
 });
 
 test('a pirate\'s call brings nine fighters in front of them and a battleship on the lane to the dock', () => {
@@ -136,7 +246,7 @@ test('a pirate\'s call brings nine fighters in front of them and a battleship on
     const raid = game.call('pip');
 
     assert.ok(raid, 'a raid is on');
-    assert.equal(game.who('pip').summons, 0);
+    assert.equal(game.mode.raidCalls, 0);
     const fighters = game.npcs(THIRD, RAID.fighters.classId);
     assert.equal(fighters.length, 9);
     assert.ok(fighters.every((ship) => ship.faction === PIRATE && ship.arriving && squadIdOf(ship) !== null), 'a squad of the pirates\', dropping out of warp');
@@ -174,39 +284,43 @@ test('the other sides\' reinforcements are what they were: three of their fleet\
     assert.equal(game.mode.raids.length, 0);
 });
 
-test('a call is refused - and kept - where there is no station to go for, where the planet is falling in, and where a battleship is already', () => {
+test('a call is refused - and kept - with none to spend, where there is no station to go for, where the planet is falling in, at a station the pirates hold, and where a battleship is already', () => {
     const game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, THIRD] });
+    const { mode } = game;
     const place = game.place(THIRD);
-    const pip = game.who('pip');
-    pip.summons = 2;
 
+    game.ask('pip', BR_REQUEST.SUMMON);
+    mode.raidCalls = 2;
     place.status = PLANET_STATUS.COLLAPSING;
     game.ask('pip', BR_REQUEST.SUMMON);
     place.status = PLANET_STATUS.SWALLOWED;
     game.ask('pip', BR_REQUEST.SUMMON);
-    assert.deepEqual(game.told('pip', BR_EVENT.SUMMON_REFUSED), [{ reason: SUMMON_REFUSAL.FALLING }, { reason: SUMMON_REFUSAL.NO_STATION }]);
-    assert.equal(pip.summons, 2);
-    assert.equal(game.mode.raids.length, 0);
-
     place.status = PLANET_STATUS.SAFE;
+    place.owner = PIRATE;
     game.ask('pip', BR_REQUEST.SUMMON);
-    assert.equal(pip.summons, 1);
-    game.who('pat').summons = 1;
+    assert.deepEqual(game.told('pip', BR_EVENT.SUMMON_REFUSED).map(({ reason }) => reason),
+        [SUMMON_REFUSAL.NONE, SUMMON_REFUSAL.FALLING, SUMMON_REFUSAL.NO_STATION, SUMMON_REFUSAL.OWN]);
+    assert.deepEqual([mode.raidCalls, mode.raids.length, mode.raidVote], [2, 0, null], 'none of them was even put to the vote');
+
+    place.owner = UMBRA;
+    game.ask('pip', BR_REQUEST.SUMMON);
+    game.ask('pat', BR_REQUEST.SUMMON_VOTE, { agree: true });
+    assert.equal(mode.raidCalls, 1);
     game.ask('pat', BR_REQUEST.SUMMON);
     assert.deepEqual(game.told('pat', BR_EVENT.SUMMON_REFUSED), [{ reason: SUMMON_REFUSAL.BUSY }], 'one battleship at a planet at a time');
-    assert.equal(game.who('pat').summons, 1);
+    assert.equal(mode.raidCalls, 1);
     assert.equal(game.npcs(THIRD, RAID.flagship.classId).length, 1);
 });
 
 // ---- The battleship ----------------------------------------------------------------------------
 
-test('the battleship reaches the dock in about a minute, clamps on, and five seconds later the station is plundered', () => {
+test('the battleship reaches the dock in about a minute, clamps on, and five seconds later the station is the pirates\' - and plundered', () => {
     const game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, FOURTH], ann: [DAWN, FOURTH] });
     const place = game.place(THIRD);
     place.owner = DAWN;
     const pip = game.who('pip');
     const pat = game.who('pat');
-    const before = { points: pip.points, gear: pip.inventory.describe(), score: pip.score };
+    const before = { points: pip.points, gear: pip.inventory.describe(), score: pip.score, picks: pip.inventory.picks };
 
     const raid = game.call('pip');
     const run = game.until(() => raid.stage !== RAID_STAGE.RUN, 90);
@@ -224,7 +338,10 @@ test('the battleship reaches the dock in about a minute, clamps on, and five sec
 
     const docked = game.until(() => raid.stage === RAID_STAGE.DONE, 10);
 
-    assert.ok(Math.abs(docked - RAID.flagship.dock) < 0.2, `plundered after ${docked.toFixed(2)} s`);
+    assert.ok(Math.abs(docked - RAID.flagship.dock) < 0.2, `taken after ${docked.toFixed(2)} s`);
+    // The station is the pirates' now, as if one of their pilots had taken it - the side that held it hears so.
+    assert.equal(place.owner, PIRATE);
+    assert.deepEqual(game.told('ann', BR_EVENT.STATION_LOST), [{ planet: THIRD, faction: PIRATE }]);
     // Every pirate, wherever they are: the points, a piece more of everything, all three spoils.
     for (const pirate of [pip, pat]) {
         assert.equal(pirate.points, before.points + RAID.plunder.points);
@@ -239,19 +356,40 @@ test('the battleship reaches the dock in about a minute, clamps on, and five sec
     assert.equal(game.told('pip', BR_EVENT.PLUNDER)[0].called, true);
     assert.deepEqual(game.told('ann', BR_EVENT.RAIDED), [{ planet: THIRD, faction: PIRATE, owner: DAWN }], 'the station\'s side hears of it');
     assert.equal(game.who('ann').spoils, 0);
-    assert.equal(place.owner, DAWN, 'a plundered station is still whose it was');
     assert.deepEqual(game.state('pip').you.spoils, [...SPOIL_ORDER]);
-    // It has done what it came for: it stays, and plunders nothing again.
+    // (The battleship's taking pays what a plunder pays, and no more: nobody is paid for the station twice.)
+    assert.equal(pip.inventory.picks, before.picks);
+    assert.deepEqual(game.told('pip', BR_EVENT.REWARD), []);
+    // It has done what it came for: it stays at this planet for good, and takes nothing again - even a station taken back.
+    place.owner = DAWN;
     game.run(8, FRAME);
     assert.equal(pip.points, before.points + RAID.plunder.points);
+    assert.equal(place.owner, DAWN);
     assert.ok(raid.ship.alive);
+    assert.equal(raid.stage, RAID_STAGE.DONE);
+    assert.ok(raid.ship.position.distanceTo(raid.ship.ai.course.to) < 10, 'where it stopped');
+    // And shot down now, its wreck gives up nothing.
+    destroyShip(game.world(THIRD), raid.ship, game.ship('ann') ?? null);
+    assert.equal(game.mode.loot.length, 0);
 });
 
-test('at a station the pirates hold the battleship only stands guard - until somebody takes it from them', () => {
+test('a pirate pilot who is down comes back at the station the battleship takes', () => {
+    const game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, THIRD], ann: [DAWN, FOURTH] });
+    const raid = game.call('pip');
+    destroyShip(game.world(THIRD), game.ship('pat'), null);
+    assert.equal(game.who('pat').alive, false);
+    raid.ship.position.copy(raid.ship.ai.course.to);
+    game.until(() => raid.stage === RAID_STAGE.DONE, 12);
+    assert.equal(game.who('pat').alive, true);
+    assert.equal(game.mode.placeOf(game.who('pat')), game.place(THIRD));
+    assert.equal(game.ship('pat').spoils, ALL, 'in a ship fitted with the spoils');
+});
+
+test('a station the pirates take themselves while the battleship is on its way it only guards - until somebody takes it from them', () => {
     const game = arrange({ pip: [PIRATE, FOURTH], ann: [DAWN, THIRD] });
     const place = game.place(FOURTH);
-    place.owner = PIRATE;
     const raid = game.call('pip');
+    place.owner = PIRATE;
     game.until(() => raid.stage !== RAID_STAGE.RUN, 90);
     assert.equal(raid.stage, RAID_STAGE.GUARD);
     game.run(10, FRAME);
@@ -260,6 +398,7 @@ test('at a station the pirates hold the battleship only stands guard - until som
     place.owner = DAWN;
     game.until(() => raid.stage === RAID_STAGE.DONE, 10);
     assert.equal(game.who('pip').spoils, ALL);
+    assert.equal(place.owner, PIRATE);
 });
 
 test('a battleship nobody is watching comes down the lane all the same', () => {
@@ -507,7 +646,7 @@ test('a raid, its loot, the spoils and the calls go on where they were when the 
     game.place(THIRD).owner = DAWN;
     mode.startedAt = game.server.time - 200;
     game.run(FRAME, FRAME);
-    assert.equal(game.who('pip').summons, 1);
+    assert.equal(mode.raidCalls, 1);
     game.ask('pip', BR_REQUEST.SUMMON);
     mode.grantSpoils(game.who('ann'), SPOIL_BIT[SPOIL.EROSION_TORPEDO]);
     // (And what an earlier battleship's wreck left at another planet.)
@@ -528,7 +667,7 @@ test('a raid, its loot, the spoils and the calls go on where they were when the 
     assert.equal(again.ship.ai.mode, 'course');
     assert.equal(resumed.contestants.get('ann').spoils, SPOIL_BIT[SPOIL.EROSION_TORPEDO]);
     assert.equal(next.pilots.get('ann').ship.spoils, SPOIL_BIT[SPOIL.EROSION_TORPEDO]);
-    assert.equal(resumed.contestants.get('pip').summons, 0);
+    assert.equal(resumed.raidCalls, 0);
     assert.equal(resumed.raidMarks, 1, 'the call that was given is not given again');
     assert.equal(resumed.squads.length, 1, 'the squadron is a squad still');
     assert.equal(resumed.loot.length, 1);

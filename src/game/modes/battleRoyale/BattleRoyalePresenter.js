@@ -26,6 +26,8 @@ import { TrainingCoach } from './TrainingCoach.js';
 /** The mode's own keys and buttons (bound in input/InputController.js, shown by ui/multiplayer). */
 export const MATCH_ACTION = Object.freeze({
     MAP: 'match:map', REFIT: 'match:refit', SUMMON: 'match:summon', DOCK: 'match:dock', EQUIPMENT: 'match:equipment',
+    /** A pirate says no to the vote on a call for reinforcements (saying yes is SUMMON). */
+    SUMMON_NO: 'match:summonNo',
     /** Shot down: shows the end of the flight again, or stops showing it. */
     REPLAY: 'match:replay',
 });
@@ -543,6 +545,14 @@ export class BattleRoyalePresenter {
             case BR_EVENT.SUMMON_REFUSED:
                 session.showToast(`mp.raid.refused.${String(data?.reason)}`);
                 break;
+            case BR_EVENT.RAID_VOTE:
+                session.showToast(data?.you ? 'mp.raid.vote.put' : 'mp.raid.vote.asked', { name: String(data?.name ?? '').slice(0, 40), planet: planetName(data?.planet), seconds: Number(data?.seconds) || 0 });
+                if (!data?.you) session.playCue('power');
+                break;
+            case BR_EVENT.RAID_VOTE_ENDED:
+                // (A vote that passed is followed at once by the battleship: that says it.)
+                if (data?.result !== 'passed') session.showToast(`mp.raid.vote.${String(data?.result)}`, { name: String(data?.name ?? '').slice(0, 40) });
+                break;
             case BR_EVENT.RAID: {
                 const params = { planet: planetName(data?.planet), name: String(data?.name ?? '').slice(0, 40), seconds: Number(data?.seconds) || 0 };
                 const pirate = isPirate(this.client.state?.you?.faction);
@@ -701,7 +711,13 @@ export class BattleRoyalePresenter {
                 if (state?.you?.alive && state.you.points > 0) this.openRefit();
                 return true;
             case MATCH_ACTION.SUMMON:
-                if (state?.you?.alive && state.you.summons > 0) this.client.request(BR_REQUEST.SUMMON);
+                // While the pirates vote on a call, the same key says yes to it - from a pilot who is down, too.
+                if (state?.you?.raidVote) {
+                    if (!state.you.raidVote.you) this.client.request(BR_REQUEST.SUMMON_VOTE, { agree: true });
+                } else if (state?.you?.alive && state.you.summons > 0) this.client.request(BR_REQUEST.SUMMON);
+                return true;
+            case MATCH_ACTION.SUMMON_NO:
+                if (state?.you?.raidVote && !state.you.raidVote.you) this.client.request(BR_REQUEST.SUMMON_VOTE, { agree: false });
                 return true;
             case MATCH_ACTION.DOCK:
                 // One key clamps on and lets go; if the ship cannot dock here the host says why.

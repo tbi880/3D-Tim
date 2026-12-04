@@ -11,7 +11,6 @@ import { playerBeamRange, playerTorpedoRange } from '../../core/systems/weapons.
 import { isPirate } from './allegiance.js';
 import { PLANET_STATUS } from './collapse.js';
 import { EQUIPMENT } from './equipment.js';
-import { RAID_STAGE } from './raids.js';
 import { TASK, fightingStrength, stepToward } from './strategy.js';
 
 /**
@@ -235,7 +234,8 @@ export class BotPilot {
         const mine = place.owner === contestant.faction;
         // (A swallowed planet's station has gone down with it: there is nothing to dock at. Another
         // side's ship in the dock has to be shot off it first: `nearestHostile` puts it before all else.)
-        const dockable = !mine && !occupant && place.status !== PLANET_STATUS.SWALLOWED;
+        // (Nor does a pirate take a station its side's battleship is on its way to: what the battleship brings by taking it is worth far more.)
+        const dockable = !mine && !occupant && place.status !== PLANET_STATUS.SWALLOWED && !(tuning.callRaids && this.coversRaid(place));
         // The odds here, for a bot that counts them: everything of its side's at the planet against everything hostile.
         const countsOdds = Boolean(tuning.brazenDock) || tuning.engageOdds > 0;
         const odds = countsOdds ? mode.councilOf(contestant.faction).oddsAt(place) : null;
@@ -247,9 +247,9 @@ export class BotPilot {
             mode.requestJump(contestant, hop.to);
             return;
         }
-        // A pirate with a call for reinforcements spends it where there is something to plunder: at a station that is
-        // not its side's, on a planet that will stand long enough (the rules refuse it anywhere else, and the call is kept).
-        if (tuning.callRaids && contestant.summons > 0 && !mine && isPirate(contestant.faction) && mode.raidRefusal(contestant) === null) mode.summon(contestant);
+        // A pirate asks for its side's reinforcements where there is a station to take: one that is not its side's, on
+        // a planet that will stand long enough. (The side's people have to agree: BattleRoyaleMode `proposeRaid`.)
+        if (tuning.callRaids && mode.raidCalls > 0 && !mine && !mode.raidVote && isPirate(contestant.faction) && mode.server.time >= mode.raidVoteReadyAt && mode.raidRefusal(contestant) === null) mode.summon(contestant);
         // An emergency shield aboard (or holding the hull right now) keeps a clamped-on ship alive this long, whatever is thrown at it.
         const held = this.hullHeldFor();
         if (contestant.dock) {
@@ -396,7 +396,7 @@ export class BotPilot {
     /** True while a battleship of this bot's side is on its way to the dock here, or clamped on to the station (raids.js). */
     coversRaid(place) {
         const raid = this.mode.raidAt(place);
-        return Boolean(raid) && raid.faction === this.contestant.faction && (raid.stage === RAID_STAGE.RUN || raid.stage === RAID_STAGE.DOCKING);
+        return Boolean(raid) && raid.faction === this.contestant.faction && raid.threatening;
     }
 
     /**
@@ -476,7 +476,7 @@ export class BotPilot {
 
     /** True for a raid (raids.js) whose battleship is still on its way to plunder a station, or at it. */
     threatens(raid) {
-        return Boolean(raid) && (raid.stage === RAID_STAGE.RUN || raid.stage === RAID_STAGE.DOCKING);
+        return Boolean(raid) && raid.threatening;
     }
 
     // ---- Flying --------------------------------------------------------------------------------

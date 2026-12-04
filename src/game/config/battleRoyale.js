@@ -699,7 +699,13 @@ export const BATTLE_ROYALE = Object.freeze({
      * calls (`capture.summons`) - theirs come by the clock, and what answers is no flight of three
      * but a raiding party: a squadron of fighters and a battleship that goes for the station.
      *   marks      seconds after the ships enter the system (a room's pace scales them) at which
-     *              every pilot flying as a pirate is given one call. A call not used is kept.
+     *              the pirates are given one call - the side, not each pilot: its pilots share
+     *              them. A call not used is kept.
+     *   vote       a call is the whole side's to spend, so the pilot who asks for it puts it to
+     *              the vote: every pirate pilot in the match has `seconds` to agree (the one who
+     *              asked has; the computer-flown ones agree at once). All of them agree: the call
+     *              is made where it was asked for. One says no, or the time runs out: it is not,
+     *              the call is kept, and no pirate can put another for `cooldown` seconds.
      *   fighters   the squadron: `count` of `classId`, dropping out of warp in front of the caller
      *              as any side's reinforcements do (`layout`: `summon`'s, on a wider arc), and
      *              from then on a squad like any other (squads.js)
@@ -708,22 +714,25 @@ export const BATTLE_ROYALE = Object.freeze({
      *              to stop `run` seconds later with its bow `standoff` metres short of the dock's
      *              mouth (so the dock itself stays free for a pilot's ship). There it clamps on
      *              by its boarding tubes, and `dock` seconds later the station is plundered. It
-     *              plunders a station once; one the pirates hold themselves it only guards, until
-     *              somebody takes it from them. `clearance`: rocks this near its way are cleared.
-     *              One battleship at a planet at a time.
+     *              takes the station for the pirates and plunders it, once. No call is answered at
+     *              a planet whose station the pirates hold already. `clearance`: rocks this near
+     *              its way are cleared. One battleship at a planet at a time. Once it has taken
+     *              its station it stays at that planet for good, on guard by the dock.
      *   safeFor    a call is refused at a planet due to start falling in sooner than this (seconds):
      *              the battleship would not get there
      *   plunder    what a plundered station yields: to every pilot flying as a pirate, wherever
      *              they are - `points` refit points, `pieces` of every piece of equipment the
      *              stores offer, and all of the spoils (spoils.js) - and `score` to the caller
-     *   loot       a battleship shot down by anybody but a pirate leaves one of the spoils, by
-     *              chance, in its wreck: there once the hull's end has played out (config/gameConfig.js
+     *   loot       a battleship shot down before it has taken its station, by anybody but a
+     *              pirate, leaves one of the spoils, by chance, in its wreck (one that has taken
+     *              its station leaves nothing): there once the hull's end has played out (config/gameConfig.js
      *              EFFECTS `breakupSeconds`: after the great explosion), for `seconds`, and the first
      *              pilot of another side to come within `range` metres of it has it. `beam`,
      *              `size`: how it is drawn (as a supply pod is, `events.drop`).
      */
     raid: Object.freeze({
         marks: Object.freeze([180, 420, 720]),
+        vote: Object.freeze({ seconds: 20, cooldown: 15 }),
         fighters: Object.freeze({ classId: 'jackal', count: 9, layout: Object.freeze({ ahead: 780, ring: 300, arc: (7 * Math.PI) / 6, scatter: 150, clearance: 120 }) }),
         flagship: Object.freeze({ classId: 'marauder', run: 60, standoff: 230, dock: 5, clearance: 190 }),
         safeFor: 75,

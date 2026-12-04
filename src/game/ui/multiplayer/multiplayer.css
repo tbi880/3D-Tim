@@ -162,6 +162,14 @@
 /* A comrade's docking, watched: nothing to press, in the watching colour. */
 /* Another ship is clamped on: nothing to press until the dock is free. */
 .eod-match-dock--busy { pointer-events: none; border-color: var(--eod-border); }
+/* The pirates' vote on a call for reinforcements (MatchHud.jsx RaidVotePrompt): the dock prompt's box, with two buttons side by side. */
+.eod-match-vote { border-color: #ffae42; }
+.eod-match-vote strong { color: #ffae42; }
+.eod-match-vote-buttons { display: flex; gap: 10px; }
+.eod-hud--touch .eod-match-vote { gap: 4px; padding: 6px 10px; font-size: 11px; }
+.eod-hud--touch .eod-match-vote strong { font-size: 12px; }
+.eod-hud--touch .eod-match-vote .eod-button { padding: 6px 16px; }
+.eod-hud--touch .eod-match-vote kbd { display: none; }
 .eod-match-dock--busy strong { color: #9fb4c8; }
 .eod-match-dock--watched { pointer-events: none; border-color: var(--eod-cyan); }
 .eod-match-dock--watched strong { color: var(--eod-cyan); }
