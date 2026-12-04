@@ -118,7 +118,7 @@ const EVENT_COLORS = Object.freeze({ [EVENT_TONE.FLARE]: '#ffb347', [EVENT_TONE.
  * and below the reticle - clear of the score's lines beside it, the news above and the hint
  * below - its lines this far apart and no wider than this (logical px).
  */
-const SPOILS_NOTE = Object.freeze({ x: 404, y: 286, pitch: 15, width: 222 });
+const SPOILS_NOTE = Object.freeze({ x: 404, y: 302, pitch: 15, width: 226 });
 const MAX_SCORE_POPUPS = 3;
 const SCORE_FEED_OFFSET = 54;
 const SCORE_ROW_HEIGHT = 22;
@@ -555,17 +555,18 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         const { x, y, pitch, width } = SPOILS_NOTE;
         ctx.textAlign = 'left';
         ctx.font = `700 12px ${FONT}`;
-        drawShadowedText(ctx, t(`mp.spoils.note.${state.spoilsNote.reason}`), x, y, '#ffae42');
+        let line = y - pitch;
+        for (const text of wrapText(ctx, t(`mp.spoils.note.${state.spoilsNote.reason}`), width).slice(0, 2)) {
+            line += pitch;
+            drawShadowedText(ctx, text, x, line, '#ffae42');
+        }
         ctx.font = `600 11px ${FONT}`;
-        let line = y;
         for (const item of state.spoilsNote.spoils) {
-            for (const text of wrapText(ctx, `${t(`mp.equipment.${item}.name`)} · ${t(`mp.equipment.${item}.effect`, SPOILS_TEXT_PARAMS)}`, width).slice(0, 2)) {
+            for (const text of wrapText(ctx, `${t(`mp.equipment.${item}.name`)} · ${t(`mp.equipment.${item}.effect`, SPOILS_TEXT_PARAMS)}`, width).slice(0, 3)) {
                 line += pitch;
                 drawShadowedText(ctx, text, x, line, '#ffe6bd');
             }
         }
-        ctx.font = `500 10px ${FONT}`;
-        drawShadowedText(ctx, t('mp.spoils.note.until'), x, line + pitch, 'rgba(255, 220, 170, 0.75)');
     }
 
     // Bottom: the hint, then the comms line in a box.

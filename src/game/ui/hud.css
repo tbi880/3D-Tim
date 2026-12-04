@@ -326,11 +326,9 @@ html.eod-in-game .site-settings-toggle { display: none; }
 .eod-spoils-note span { display: block; }
 .eod-spoils-note i { margin-right: 6px; font-style: normal; }
 .eod-spoils-note b { margin-right: 8px; color: #fff3dc; }
-.eod-spoils-note em { font-style: normal; font-size: 10.5px; color: rgba(255, 220, 170, 0.7); }
 @keyframes eod-spoils-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
 .eod-hud--touch .eod-spoils-note { max-width: min(330px, 46vw); padding: 4px 9px 5px; gap: 1px; font-size: 10px; line-height: 1.3; }
 .eod-hud--touch .eod-spoils-note strong { font-size: 10px; }
-.eod-hud--touch .eod-spoils-note em { font-size: 9px; }
 
 /*
  * A recording being played back with the player at its helm (GameHud PlaybackTag / PlaybackFrame:

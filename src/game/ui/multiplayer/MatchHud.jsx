@@ -337,8 +337,8 @@ export function MatchAlerts() {
 
 /**
  * Spoils the pilot has just been given (the UI's `spoilsNote`: BattleRoyalePresenter `noteSpoils`):
- * a note with the warnings for a few seconds - which, and what each does - on every kind of
- * screen. It takes no click and stands in nobody's way; what the pilot has fitted stays on
+ * a note with the warnings for a few seconds - which, what each does, and that they go with
+ * the ship - on every kind of screen. It takes no click and stands in nobody's way; what the pilot has fitted stays on
  * show with their equipment after it is gone.
  */
 export function SpoilsNote() {
@@ -351,7 +351,6 @@ export function SpoilsNote() {
             {note.spoils.map((item) => (
                 <span key={item}><i aria-hidden="true">{EQUIPMENT_ICONS[item]}</i><b>{t(`mp.equipment.${item}.name`)}</b>{t(`mp.equipment.${item}.effect`, SPOILS_TEXT_PARAMS)}</span>
             ))}
-            <em>{t('mp.spoils.note.until')}</em>
         </div>
     );
 }
