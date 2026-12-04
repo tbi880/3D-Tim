@@ -55,6 +55,13 @@ export const HULL_END = Object.freeze({
     burnt: Object.freeze([0.1, 0.75]),
     /** The other cells are thrown out from it at between these shares of the hull's size a second (the lightest fastest)... */
     thrown: Object.freeze([0.05, 0.22]),
+    /**
+     * ...and the blast itself parts them at once: in its first moments each is flung as far ahead
+     * of that steady flight as it would otherwise take `lead` seconds to go (nine tenths of it
+     * within `within` x 2.3 seconds), so the wreck is seen to burst in the explosion, not to come
+     * apart at leisure seconds after it.
+     */
+    blast: Object.freeze({ lead: 1.7, within: 0.32 }),
     /** ...tumbling at between these radians a second, each about a line of its own. */
     tumble: Object.freeze([0.07, 0.34]),
     /** They are there for this long after the great explosion (a very large hull's for longer), and fade from sight over the last `fades` seconds of it. */
@@ -186,6 +193,17 @@ export function cellFlight(ship, index, count, weight, after, out, axis = null) 
     out.thrown = ship.boundingRadius * speed * (0.8 + 0.4 * own(ship, index * 3 + 1)) * after;
     out.tumble = (tumble[1] + (tumble[0] - tumble[1]) * heavy) * (0.7 + 0.6 * own(ship, index * 3 + 2)) * after;
     return out;
+}
+
+/**
+ * How many seconds of its steady flight (`cellFlight`) the blast has flung a cell ahead by,
+ * `after` seconds after the great explosion: nothing at the moment itself, all of
+ * `HULL_END.blast.lead` within a second or so. (Its speed in the long run is what it was.)
+ */
+export function blastLead(after) {
+    if (!(after > 0)) return 0;
+    const { lead, within } = HULL_END.blast;
+    return lead * (1 - Math.exp(-after / within));
 }
 
 /**

@@ -4,7 +4,7 @@ import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { bucketURL } from '../../../Settings';
 import {
-    HULL_END, breakHeat, breakTime, breakupSeconds, cellCount, cellFade, cellFlight, lightsLeft, lingerSeconds, pieceCount, pieceMotion, scorch, wreckPlans,
+    HULL_END, blastLead, breakHeat, breakTime, breakupSeconds, cellCount, cellFade, cellFlight, lightsLeft, lingerSeconds, pieceCount, pieceMotion, scorch, wreckPlans,
 } from '../effects/breakup.js';
 import { fractureOf } from '../effects/hullFracture.js';
 import { getModelInfo, useShipMaterials } from './ShipModel.jsx';
@@ -315,9 +315,12 @@ export default function BrokenHull({ ship, wreck }) {
                     scratchPoint.copy(cell.start).sub(heart);
                     if (scratchPoint.lengthSq() < 1e-6) scratchPoint.copy(cell.axis);
                     cell.velocity.addScaledVector(scratchPoint.normalize(), flight.thrown);
+                    // (The way the blast flings it, and how fast it then flies on that way: `blastLead`.)
+                    cell.blast = (cell.blast ?? new THREE.Vector3()).copy(scratchPoint).multiplyScalar(flight.thrown);
                     cell.tumble = flight.tumble;
                 }
-                pivot.position.copy(cell.start).addScaledVector(cell.velocity, after);
+                // Flung apart in the blast's first moments, then flying on steadily.
+                pivot.position.copy(cell.start).addScaledVector(cell.velocity, after).addScaledVector(cell.blast, blastLead(after));
                 // Still turning as its piece was and as the wreck was, and now tumbling too.
                 pivot.quaternion.setFromAxisAngle(cell.axis, cell.tumble * after).multiply(scratchTurn);
                 if (frameTurn > 1e-6) pivot.quaternion.premultiply(scratchTumble.setFromAxisAngle(scratchSwing.copy(spin).divideScalar(frameTurn), frameTurn * after));

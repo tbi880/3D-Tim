@@ -5,7 +5,7 @@ import { EFFECTS } from '../../src/game/config/gameConfig.js';
 import { SHIP_CLASSES } from '../../src/game/config/shipClasses.js';
 import { World } from '../../src/game/core/World.js';
 import {
-    HULL_END, breakHeat, breakTime, breakupPose, breakupSeconds, breaksApartAt, cellCount, cellFade, cellFlight, lightsLeft, lingerSeconds,
+    HULL_END, blastLead, breakHeat, breakTime, breakupPose, breakupSeconds, breaksApartAt, cellCount, cellFade, cellFlight, lightsLeft, lingerSeconds,
     pieceCount, pieceMotion, scorch, wreckSpin, wreckTurn,
 } from '../../src/game/scene/effects/breakup.js';
 import { fractureHull, fractureJob, fractureOf, workOnFractures } from '../../src/game/scene/effects/hullFracture.js';
@@ -266,6 +266,11 @@ test('the great explosion throws the pieces out - the light ones fastest - and t
     const R = ship.boundingRadius;
     assert.ok(heavy.thrown >= R * HULL_END.thrown[0] * 2 * 0.8 - 1e-6 && light.thrown <= R * HULL_END.thrown[1] * 2 * 1.2 + 1e-6);
     assert.ok(Math.abs(cellFlight(ship, 3, cells, 1 / cells, 6, {}).thrown - 3 * cellFlight(ship, 3, cells, 1 / cells, 2, {}).thrown) < 1e-6, 'steadily: nothing slows them');
+    // And the blast parts them at once: most of a second and a half's flight in the first half second, all of it soon after - and no more than that.
+    assert.equal(blastLead(0), 0);
+    assert.ok(blastLead(0.5) > 0.75 * HULL_END.blast.lead, `${blastLead(0.5)} s of flight ahead after half a second`);
+    assert.ok(blastLead(3) > 0.99 * HULL_END.blast.lead && blastLead(30) <= HULL_END.blast.lead);
+    assert.ok(HULL_END.blast.lead >= 1 && HULL_END.blast.lead <= 3);
 
     // What the explosion burns up is gone inside its fire; everything else is all there for many seconds, then fades.
     const linger = lingerSeconds(ship);
