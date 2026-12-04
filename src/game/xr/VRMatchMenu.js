@@ -2,7 +2,7 @@ import { BATTLE_ROYALE, MAX_PLAYERS, STAR_SYSTEM } from '../config/battleRoyale.
 import { GAME_MODE_ORDER, gameModeText, knownGameMode } from '../config/gameModes.js';
 import { PLAYER_SHIPS } from '../config/playerShips.js';
 import { MATCH_ACTION, MATCH_PANEL, OUTRO_ACT } from '../modes/battleRoyale/BattleRoyalePresenter.js';
-import { clockText, conquestScoreText, dropMapText, introWords, isConquest, jumpChoice, matchOutcome, meteorMapText, planetStateText, rankPlayers, reentryText, respawnBlockedKey, rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
+import { clockText, conquestScoreText, dropMapText, introWords, isConquest, jumpChoice, matchOutcome, meteorMapText, raidMapText, planetStateText, rankPlayers, reentryText, respawnBlockedKey, rosterBySide } from '../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../modes/battleRoyale/collapse.js';
 import { EQUIPMENT, EQUIPMENT_ORDER, EQUIPMENT_TEXT_PARAMS, equipmentOffered } from '../modes/battleRoyale/equipment.js';
 import { LAN_STATUS, LOBBY_SCOPE, ROOM_STATE, ROOM_VISIBILITY } from '../net/lobby/LanMultiplayer.js';
@@ -381,6 +381,9 @@ function starMap(session, presenter, match, t) {
     if (drop) lines.push(`${t(`mp.planet.${drop.planet}`)} · ${dropMapText(t, drop)}`);
     else if (meteors) lines.push(`${t(`mp.planet.${meteors.planet}`)} · ${meteorMapText(t, meteors)}`);
     else if (flare) lines.push(t(flare.in > 0 ? 'mp.flare.mapComing' : 'mp.flare.map', { seconds: flare.in > 0 ? flare.in : flare.left }));
+    // A pirate battleship that has come for a station the pilot's side has eyes on: the first there is.
+    const raided = match.planets.find((planet) => planet.raid && raidMapText(t, planet.raid));
+    if (raided) lines.push(`${t(`mp.planet.${raided.id}`)} · ${raidMapText(t, raided.raid)}`);
     return {
         key: 'match:map',
         title: t('mp.map.title'),

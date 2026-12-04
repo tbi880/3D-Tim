@@ -69,13 +69,15 @@ const CHIP_GAP = 7;
 const CHIP_PADDING = 8;
 
 /** Which chips go first when the rows are short of room: what is on, what is about to be, what waits its turn, what is gone. */
-const GEAR_RANK = Object.freeze([GEAR_STATE.ACTIVE, GEAR_STATE.WAITING, GEAR_STATE.READY, GEAR_STATE.SPENT]);
+const GEAR_RANK = Object.freeze([GEAR_STATE.ACTIVE, GEAR_STATE.WAITING, GEAR_STATE.FITTED, GEAR_STATE.READY, GEAR_STATE.SPENT]);
 
 const CHIP_LOOKS = Object.freeze({
     [GEAR_STATE.ACTIVE]: { fill: 'rgba(125, 255, 168, 0.2)', stroke: '#7dffa8', text: '#7dffa8' },
     [GEAR_STATE.WAITING]: { fill: 'rgba(255, 182, 72, 0.1)', stroke: 'rgba(255, 182, 72, 0.75)', text: '#ffb648' },
     [GEAR_STATE.READY]: { fill: 'rgba(89, 208, 255, 0.1)', stroke: 'rgba(89, 208, 255, 0.6)', text: '#d7eeff' },
     [GEAR_STATE.SPENT]: { fill: 'rgba(0, 0, 0, 0)', stroke: 'rgba(190, 225, 255, 0.28)', text: 'rgba(200, 215, 230, 0.6)' },
+    // The spoils of a plundered station, in the pirates' colour: at work for as long as the ship lasts.
+    [GEAR_STATE.FITTED]: { fill: 'rgba(255, 174, 66, 0.16)', stroke: '#ffae42', text: '#ffd28a' },
 });
 
 /** What a chip says: the piece's short name, how many are left when more than one, and what it is doing (a piece that is gone is struck out instead). */

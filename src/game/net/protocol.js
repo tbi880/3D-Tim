@@ -104,6 +104,12 @@ export const WORLD_EVENT = Object.freeze({
     FACTION: 'faction',
     /** A player ship was refitted: `[kind, shipId, upgrades]`. */
     REFIT: 'refit',
+    /**
+     * The spoils fitted to a player's ship changed (config/weapons.js SPOIL_BIT; multiplayer:
+     * modes/battleRoyale/spoils.js): `[kind, shipId, bits]`. The device that flies that ship
+     * flies it by them (the faster afterburner), and every device may show them.
+     */
+    SPOILS: 'spoils',
     /** A call on the client's stage (hint, music, cue...): `[kind, method, arg]`. */
     STAGE: 'stage',
     /** The match state for the receiving player: `[kind, matchState]`. */

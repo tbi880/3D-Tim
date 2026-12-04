@@ -192,6 +192,35 @@ export const SHIP_CLASSES = Object.freeze({
         weapons: [], invulnerable: true, targetable: false,
     },
 
+    // ---- Pirates (multiplayer only: the raiding party a pirate pilot calls, config/battleRoyale.js `raid`) ----
+    jackal: {
+        // A pirate cutter: a salvaged racing frame with a gun pod welded under it. Quick and
+        // thin-skinned; they come nine at a time.
+        nameKey: 'ship.jackal', faction: FACTION.PIRATE, behavior: 'fighter', kind: 'fighter',
+        model: 'jackal', radius: 8,
+        hull: 50, shield: 30, shieldRegen: 5, shieldDelay: 5,
+        maxSpeed: 146, turnRate: 1.5, acceleration: 88,
+        weapons: ['jackalBolt'],
+        ai: { attackRange: 780, breakDistance: 130, prefers: ['player', 'fighter', 'capital'] },
+    },
+    marauder: {
+        // The pirates' battleship: a 640 m ore hauler armoured, gunned and given a boarding
+        // prow. Slow - it flies one straight course, to a station's dock (BattleRoyaleMode,
+        // modes/battleRoyale/raids.js: `ai.mode` 'course') - and takes a great deal of killing.
+        // Nose towards -z: the ram and boarding collar, the hold's container racks amidships,
+        // the engine block and the bridge tower aft (tools/game-models/pirate_fleet.py).
+        nameKey: 'ship.marauder', faction: FACTION.PIRATE, behavior: 'capital', kind: 'capital',
+        model: 'marauder', radius: 330,
+        hitBoxes: [[0, -4, -205, 52, 44, 115], [0, -8, 15, 84, 50, 108], [0, 0, 222, 68, 58, 98], [0, 82, 170, 24, 28, 48]],
+        // A minute and five seconds is all anybody has to stop it in: it takes about three pilots'
+        // whole fire for most of that (one pilot's torpedoes and beams come to some 3000 of this in
+        // the time), or two with a garrison's guns behind them.
+        hull: 5200, shield: 2200, shieldRegen: 10, shieldDelay: 7,
+        maxSpeed: 40, turnRate: 0.1, acceleration: 10,
+        weapons: ['marauderBattery', 'marauderBattery', 'marauderBattery', 'marauderBeam', 'marauderTorpedo'],
+        ai: { standoff: 1500, prefers: ['capital', 'player'] },
+    },
+
     // ---- Umbra --------------------------------------------------------------------------
     drone: {
         nameKey: 'ship.drone', faction: FACTION.UMBRA, behavior: 'fighter', kind: 'fighter',

@@ -7,7 +7,7 @@ import { CHARACTERS } from '../config/characters.js';
 import { TIDE_ALERTS } from '../config/tidalStress.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
 import { translate } from '../i18n/index.js';
-import { EVENT_TONE, HEAD_UP_EFFECTS, clockText, conquestStandings, describeLoadout, eventAlerts, introWords, stationAlarms, isConquest, jumpStatusText, oreRateText, planetStateText, reentryText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
+import { EVENT_TONE, SPOILS_TEXT_PARAMS, HEAD_UP_EFFECTS, clockText, conquestStandings, describeLoadout, eventAlerts, introWords, raidAlerts, stationAlarms, isConquest, jumpStatusText, oreRateText, planetStateText, reentryText, watchedPilot } from '../modes/battleRoyale/battleRoyaleState.js';
 import { CABIN_SCALE } from '../scene/CockpitCabin.jsx';
 import layout from '../scene/cockpitLayout.json';
 import { isHullHitOnPlayer, playerFeedback } from '../scene/effects/playerFeedback.js';
@@ -112,7 +112,13 @@ const MAX_WARNINGS = 3;
 const CONQUEST_SCORE_Y = 100;
 const MAX_CONQUEST_WARNINGS = 2;
 /** The colours of a match's event lines (battleRoyaleState.js eventAlerts), as ui/hud.css has them. */
-const EVENT_COLORS = Object.freeze({ [EVENT_TONE.FLARE]: '#ffb347', [EVENT_TONE.SUPPLY]: '#d6ff7d', [EVENT_TONE.PROTECTION]: '#8ff0d0', [EVENT_TONE.METEORS]: '#ff8a5c' });
+const EVENT_COLORS = Object.freeze({ [EVENT_TONE.FLARE]: '#ffb347', [EVENT_TONE.SUPPLY]: '#d6ff7d', [EVENT_TONE.PROTECTION]: '#8ff0d0', [EVENT_TONE.METEORS]: '#ff8a5c', [EVENT_TONE.RAID]: '#ffae42' });
+/**
+ * Where the note about spoils just given stands on the pane (the UI's `spoilsNote`): to the right
+ * and below the reticle - clear of the score's lines beside it, the news above and the hint
+ * below - its lines this far apart and no wider than this (logical px).
+ */
+const SPOILS_NOTE = Object.freeze({ x: 404, y: 286, pitch: 15, width: 222 });
 const MAX_SCORE_POPUPS = 3;
 const SCORE_FEED_OFFSET = 54;
 const SCORE_ROW_HEIGHT = 22;
@@ -485,6 +491,9 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         const warn = (text, color = '#ffb648', blinks = false) => warnings.push({ text, color, blinks });
         // A station of the side's is being taken, wherever the pilot is: first, red and blinking like a lost shield.
         for (const { text } of stationAlarms(t, state.match)) warn(text, '#ff6b6b', true);
+        // A pirate battleship coming for a station: the side's own, anywhere, like a station being taken; the one here in the pirates' colour.
+        const raids = raidAlerts(t, state.match, you.alive || watched ? pilot.planet : null);
+        for (const { text } of raids.filter((line) => line.urgent)) warn(text, '#ff6b6b', true);
         // (Holding the planet's station is no shelter: the collapse is everybody's.)
         if ((you.alive || watched) && here) {
             if (here.status === 'collapsing') warn(t('mp.alert.collapsing', { seconds: here.changesIn ?? 0 }));
@@ -494,6 +503,7 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         if (!you.alive && !you.respawn) warn(t('mp.hud.dead'));
         // What is happening to the whole system - a solar flare, a supply pod - last: one short line each, in the
         // colours they have on a screen. (No glare is laid over the view in a headset: the line and the radar say it.)
+        for (const { text, tone } of raids.filter((line) => !line.urgent)) warn(text, EVENT_COLORS[tone]);
         for (const { text, tone } of eventAlerts(t, state.match, you.alive || watched ? pilot.planet : null)) warn(text, EVENT_COLORS[tone]);
         ctx.font = `700 12px ${FONT}`;
         // (A conquest match has its count over them: one line fewer fits. The line that goes is the last - that a side is
@@ -538,6 +548,24 @@ function drawPaneText(ctx, state, t, now, scoreFeed, feedTime) {
         ctx.font = `600 13px ${FONT}`;
         const label = state.toast.checkpointId ? `${t(state.toast.key)} · ${t(`checkpoint.${state.toast.checkpointId}`)}` : t(state.toast.key, state.toast.params ?? undefined);
         drawShadowedText(ctx, label, centre, toastY, '#9dffb0');
+    }
+
+    // Spoils just given: which, and what each does - a few lines beside the view for a few seconds, in nobody's way.
+    if (state.spoilsNote) {
+        const { x, y, pitch, width } = SPOILS_NOTE;
+        ctx.textAlign = 'left';
+        ctx.font = `700 12px ${FONT}`;
+        drawShadowedText(ctx, t(`mp.spoils.note.${state.spoilsNote.reason}`), x, y, '#ffae42');
+        ctx.font = `600 11px ${FONT}`;
+        let line = y;
+        for (const item of state.spoilsNote.spoils) {
+            for (const text of wrapText(ctx, `${t(`mp.equipment.${item}.name`)} · ${t(`mp.equipment.${item}.effect`, SPOILS_TEXT_PARAMS)}`, width).slice(0, 2)) {
+                line += pitch;
+                drawShadowedText(ctx, text, x, line, '#ffe6bd');
+            }
+        }
+        ctx.font = `500 10px ${FONT}`;
+        drawShadowedText(ctx, t('mp.spoils.note.until'), x, line + pitch, 'rgba(255, 220, 170, 0.75)');
     }
 
     // Bottom: the hint, then the comms line in a box.

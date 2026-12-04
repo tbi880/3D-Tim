@@ -356,7 +356,7 @@ export class GameSession {
         this.chat.reset();
         this.voice.reset();
         this.world.setDifficulty(this.settings.difficulty);
-        this.ui.set({ match: null, matchPanel: null, matchIntro: null, matchOutro: null, matchWatchView: false, matchTraining: null, refit: null });
+        this.ui.set({ match: null, matchPanel: null, matchIntro: null, matchOutro: null, matchWatchView: false, matchTraining: null, refit: null, spoilsNote: null });
     }
 
     resetPresentation() {

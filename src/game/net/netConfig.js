@@ -49,8 +49,15 @@ export const NET = Object.freeze({
      * 17: conquest is settled by ore, not by the stations held at the end (`conquest.ore` of the
      *    match state takes the place of `conquest.held`): an older host would name another
      *    winner, and an older device would show no score.
+     * 18: the pirates' reinforcements come by the clock and are a raiding party - fighters, and a
+     *    battleship that plunders the station (modes/battleRoyale/raids.js; `raid` and `loot` of a
+     *    planet in the match state, BR_EVENT.RAID*, PLUNDER, LOOT*) - and a pilot's ship can be
+     *    fitted with spoils (config/weapons.js SPOIL; WORLD_EVENT.SPOILS, `spoils` of a ship's
+     *    description and of the match state). An older host would call nothing for a pirate; an
+     *    older device would fly its own ship without the faster afterburner the host flies it by,
+     *    and be pulled back at every word from the host - and knows neither of the two new ships.
      */
-    protocolVersion: 17,
+    protocolVersion: 18,
 
     /** World snapshots the host sends each client per second. */
     snapshotHz: 30,

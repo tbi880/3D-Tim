@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { PLAYER, POWER_MODES } from '../../config/gameConfig.js';
-import { WEAPONS } from '../../config/weapons.js';
+import { SPOIL, SPOILS, SPOIL_BIT, WEAPONS } from '../../config/weapons.js';
 import { GAME_EVENTS } from '../EventBus.js';
 import { Projectile } from '../Projectile.js';
 import { degToRad, forwardOf, randomInCone, randomRange } from '../math.js';
@@ -314,7 +314,9 @@ function updatePlayerBeam(world, ship, weapon, dt, triggerHeld) {
     ship.energyRegenDelay = PLAYER.energyRegenDelay;
     if (ship.energy <= 0) weapon.depleted = true;
 
-    const damage = def.dps * POWER_MODES[ship.powerMode].damage * (ship.cls.weaponDamage ?? 1) * dt;
+    // (A hyper beam out of a plundered station - a multiplayer match's spoils - does half as much again.)
+    const hyper = ship.spoils & SPOIL_BIT[SPOIL.HYPER_BEAM] ? SPOILS.beamDamage : 1;
+    const damage = def.dps * POWER_MODES[ship.powerMode].damage * (ship.cls.weaponDamage ?? 1) * hyper * dt;
     if (target) {
         beamImpact(target, origin, scratchForward, scratchImpact);
         applyDamage(world, target, damage, {
@@ -354,7 +356,12 @@ function updatePlayerTorpedo(world, ship, weapon, dt, triggerPressed) {
  * `lockConeDeg` of the nose, and flies straight otherwise. The power mode and the ship's
  * `weaponDamage` scale its warhead; `weaponRange` stretches its fuel, so it reaches further.
  */
+/** The tube an erosion warhead leaves by: the ordinary one, loaded otherwise (`launchPlayerTorpedo`). */
+const EROSION_TUBE = Object.freeze({ id: 'erosionTorpedo', def: WEAPONS.erosionTorpedo });
+
 function launchPlayerTorpedo(world, ship, weapon) {
+    // With erosion warheads aboard (a multiplayer match's spoils) what leaves the ordinary tube is one of those.
+    if (weapon.def === WEAPONS.playerTorpedo && ship.spoils & SPOIL_BIT[SPOIL.EROSION_TORPEDO]) weapon = EROSION_TUBE;
     const def = weapon.def;
     forwardOf(ship.quaternion, scratchForward);
     mountPosition(ship, def, scratchOrigin);

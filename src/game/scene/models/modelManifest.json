@@ -241,6 +241,35 @@
     ],
     "triangles": 19242
   },
+  "jackal": {
+    "file": "game/jackal-transformed.glb",
+    "size": [
+      6.49,
+      4.83,
+      17.0
+    ],
+    "engines": [
+      [
+        -0.04,
+        -0.34,
+        8.45,
+        0.84
+      ],
+      [
+        2.48,
+        -0.75,
+        6.71,
+        0.37
+      ],
+      [
+        -2.56,
+        -0.75,
+        6.71,
+        0.37
+      ]
+    ],
+    "triangles": 7509
+  },
   "kestrel": {
     "file": "game/kestrel-transformed.glb",
     "size": [
@@ -286,6 +315,54 @@
       ]
     ],
     "triangles": 6363
+  },
+  "marauder": {
+    "file": "game/marauder-transformed.glb",
+    "size": [
+      263.36,
+      200.37,
+      640.0
+    ],
+    "engines": [
+      [
+        26.87,
+        21.89,
+        318.44,
+        20.4
+      ],
+      [
+        -26.87,
+        21.89,
+        318.44,
+        20.4
+      ],
+      [
+        26.87,
+        -21.89,
+        318.44,
+        20.4
+      ],
+      [
+        -26.87,
+        -21.89,
+        318.44,
+        20.4
+      ],
+      [
+        0.0,
+        0.0,
+        314.46,
+        11.94
+      ]
+    ],
+    "markers": {
+      "dock": [
+        0.0,
+        -1.99,
+        -318.44
+      ]
+    },
+    "triangles": 26790
   },
   "raider": {
     "file": "game/raider-transformed.glb",

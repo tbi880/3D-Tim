@@ -1,7 +1,7 @@
 import { CONQUEST } from '../../config/conquest.js';
 import { LOYALTY } from '../../modes/battleRoyale/allegiance.js';
 import { MATCH_ACTION } from '../../modes/battleRoyale/BattleRoyalePresenter.js';
-import { GEAR_STATE, clockText, conquestStandings, describeLoadout, dockBusyText, eventAlerts, gearStateText, stationAlarms, isConquest, jumpStatusText, oreRateText, protectionText, reentryText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { GEAR_STATE, SPOILS_TEXT_PARAMS, clockText, conquestStandings, describeLoadout, dockBusyText, eventAlerts, gearStateText, raidAlerts, stationAlarms, isConquest, jumpStatusText, oreRateText, protectionText, reentryText, respawnBlockedKey, upgradesText, watchedPilot } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT_ORDER } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -36,12 +36,15 @@ function EquipmentRow({ pilot }) {
     const t = useT();
     const carried = EQUIPMENT_ORDER.filter((item) => pilot.equipment[item] > 0);
     const effects = Object.entries(pilot.effects).filter(([, seconds]) => seconds > 0);
-    if (carried.length === 0 && effects.length === 0) return null;
+    // The spoils fitted to the ship (config/weapons.js SPOIL), after what is carried: lit, in the pirates' colour.
+    const spoils = pilot.spoils ?? [];
+    if (carried.length === 0 && effects.length === 0 && spoils.length === 0) return null;
     return (
         <div className="eod-match-row eod-match-gear">
             {carried.map((item) => (
                 <span key={item} title={t(`mp.equipment.${item}.name`)}>{EQUIPMENT_ICONS[item]}{pilot.equipment[item] > 1 && <b>×{pilot.equipment[item]}</b>}</span>
             ))}
+            {spoils.map((item) => <span key={item} className="eod-match-spoil" title={t(`mp.equipment.${item}.name`)}>{EQUIPMENT_ICONS[item]}</span>)}
             {effects.map(([item, seconds]) => <strong key={item} className="eod-match-effect">{t(`mp.equipment.effect.${item}`, { seconds })}</strong>)}
         </div>
     );
@@ -64,7 +67,8 @@ export function GearStrip() {
             {loadout.length === 0 && <span className="eod-kit-none">{t('mp.loadout.none')}</span>}
             {loadout.map((entry) => {
                 const text = gearStateText(t, entry);
-                const name = t(`mp.equipment.${entry.item}.name`);
+                // (One of the spoils says what it does where a piece of equipment says what it is doing.)
+                const name = entry.state === GEAR_STATE.FITTED ? `${t(`mp.equipment.${entry.item}.name`)} · ${t(`mp.equipment.${entry.item}.effect`, SPOILS_TEXT_PARAMS)}` : t(`mp.equipment.${entry.item}.name`);
                 return (
                     <span key={entry.item} className={`eod-kit-chip eod-kit-chip--${entry.state}`} title={text ? `${name} · ${text}` : name}>
                         <i aria-hidden="true">{EQUIPMENT_ICONS[entry.item]}</i>
@@ -318,14 +322,38 @@ export function MatchAlerts() {
     const events = eventAlerts(t, match, flying?.planet ?? null);
     // A station of the side's is being taken - wherever the pilot is, alive or down: first, and like a lost shield.
     const stations = stationAlarms(t, match);
-    if (alerts.length === 0 && events.length === 0 && stations.length === 0) return null;
+    // A pirate battleship coming for a station - the one here, or one of the side's own anywhere - and what its wreck has left.
+    const raids = raidAlerts(t, match, flying?.planet ?? null);
+    if (alerts.length === 0 && events.length === 0 && stations.length === 0 && raids.length === 0) return null;
     return [
         // (Keyed by the planet: the seconds in the line count down, and it is the same line.)
         ...stations.map(({ planet, text }) => <span key={`station-${planet}`} className="eod-alert">{text}</span>),
+        ...raids.map(({ key, text, tone, urgent }) => <span key={key} className={urgent ? 'eod-alert' : `eod-alert eod-alert--${tone}`}>{text}</span>),
         ...alerts.map((text) => <span key={text} className="eod-alert">{text}</span>),
         // (Keyed by its kind, not its words: the seconds in it count down, and the line is the same line.)
         ...events.map(({ text, tone }) => <span key={tone} className={`eod-alert eod-alert--${tone}`}>{text}</span>),
     ];
+}
+
+/**
+ * Spoils the pilot has just been given (the UI's `spoilsNote`: BattleRoyalePresenter `noteSpoils`):
+ * a note with the warnings for a few seconds - which, and what each does - on every kind of
+ * screen. It takes no click and stands in nobody's way; what the pilot has fitted stays on
+ * show with their equipment after it is gone.
+ */
+export function SpoilsNote() {
+    const note = useGameStore((state) => state.spoilsNote);
+    const t = useT();
+    if (!note) return null;
+    return (
+        <div className="eod-spoils-note" key={`${note.reason}-${note.spoils.join('-')}`}>
+            <strong>{t(`mp.spoils.note.${note.reason}`)}</strong>
+            {note.spoils.map((item) => (
+                <span key={item}><i aria-hidden="true">{EQUIPMENT_ICONS[item]}</i><b>{t(`mp.equipment.${item}.name`)}</b>{t(`mp.equipment.${item}.effect`, SPOILS_TEXT_PARAMS)}</span>
+            ))}
+            <em>{t('mp.spoils.note.until')}</em>
+        </div>
+    );
 }
 
 /**

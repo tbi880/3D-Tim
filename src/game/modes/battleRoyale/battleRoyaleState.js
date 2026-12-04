@@ -5,7 +5,10 @@ import { RATING_ORDER } from '../../config/playerShips.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { LOYALTY } from './allegiance.js';
 import { PLANET_STATUS } from './collapse.js';
+import { SPOILS, SPOIL_ORDER } from '../../config/weapons.js';
+import { isPirate } from './allegiance.js';
 import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
+import { RAID_STAGE } from './raids.js';
 
 /**
  * The battle royale's match state, as each player's device receives it (built by
@@ -65,6 +68,8 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *                         one ship at a time), else null; null while they have no ship
  *     picks,              pieces of equipment they may still choose
  *     equipment,          { item: count } they carry (equipment.js)
+ *     spoils: [SPOIL],    the spoils fitted to their ship (config/weapons.js SPOIL: out of a plundered station, or
+ *                         out of a pirate battleship's wreck), gone with it
  *     kitted,             true for a pilot dealt into the pirates: they started with a piece of everything, and
  *                         what they chose before the match counted for nothing (BATTLE_ROYALE.pirates)
  *     effects,            { gravityShield, emergencyShield, nanoCoating }: seconds each is still on (0: off);
@@ -89,7 +94,7 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *       upgrades,         { rating: levels } installed on their ship
  *       jump,             their jump drive, as `jump` above
  *       dock,             a docking of theirs in progress: { left, seconds }, else null
- *       equipment, effects,   what they carry and which of it is on, as above
+ *       equipment, effects, spoils,   what they carry and which of it is on, as above
  *     },
  *     team: [{            their comrades (the pirates are comrades too):
  *       id, name, classId, bot,
@@ -110,6 +115,11 @@ import { EQUIPMENT, EQUIPMENT_ORDER } from './equipment.js';
  *     forces,             { dawn, umbra, pirate }: ships there, players' included
  *     docking,            a side whose ship is docked at the station right now
  *     takenIn,            while that ship is taking a station some side holds: seconds until it has it (else null)
+ *     raid,               a pirate battleship that has come for its station (raids.js): { faction, stage, in, dock } -
+ *                         RAID_STAGE; seconds until it is at the dock (0: it is); seconds until the station is
+ *                         plundered while it is clamped on (else null). Null when there is none
+ *     loot,               what the wreck of such a battleship has left to be taken: { item, at, left } - which of
+ *                         the spoils, the point there ([x, y, z] in that place's axes) and the seconds it stays; else null
  *     beacon,             whether a beacon of theirs watches it
  *     comrades: [name],
  *   }],
@@ -140,6 +150,32 @@ const cleanJump = (raw) => ({
     trapped: Boolean(raw?.trapped),
     reach: Math.max(1, count(raw?.reach)),
 });
+const percentOf = (share) => Math.round(share * 100);
+/** The numbers the words about each of the spoils quote (`mp.equipment.<spoil>.effect`): one table for all three. */
+export const SPOILS_TEXT_PARAMS = Object.freeze({
+    beam: SPOILS.beamDamage,
+    torpedo: SPOILS.torpedoDamage,
+    seconds: SPOILS.erosion.seconds,
+    attack: percentOf(SPOILS.erosion.perSecond.attack),
+    balanced: percentOf(SPOILS.erosion.perSecond.balanced),
+    defense: percentOf(SPOILS.erosion.perSecond.defense),
+    boost: SPOILS.boostSpeed,
+});
+
+/** The spoils in a list (`you.spoils`): real ones only, each once, in the order they are always listed in. */
+const cleanSpoils = (raw) => (Array.isArray(raw) ? SPOIL_ORDER.filter((spoil) => raw.includes(spoil)) : []);
+const RAID_STAGES = Object.values(RAID_STAGE);
+/** A pirate battleship at a planet (`raid` of a planet), or null. */
+function cleanRaid(raw) {
+    if (!raw || typeof raw !== 'object' || !sideOrNull(raw.faction) || !RAID_STAGES.includes(raw.stage)) return null;
+    return { faction: raw.faction, stage: raw.stage, in: count(raw.in), dock: raw.stage === RAID_STAGE.DOCKING ? count(raw.dock) : null };
+}
+/** What a battleship's wreck has left at a planet (`loot` of a planet), or null. */
+function cleanLoot(raw) {
+    const point = Array.isArray(raw?.at) && raw.at.length === 3 && raw.at.every(Number.isFinite);
+    if (!raw || typeof raw !== 'object' || !SPOIL_ORDER.includes(raw.item) || !point) return null;
+    return { item: raw.item, at: [...raw.at], left: count(raw.left) };
+}
 const cleanEquipment = (raw) => Object.fromEntries(EQUIPMENT_ORDER.map((item) => [item, count(raw?.[item])]));
 /** What `effects` holds, in the order a HUD lists them (each is shown as `mp.equipment.effect.<name>`). */
 export const EQUIPMENT_EFFECTS = Object.freeze(['gravityShield', 'emergencyShield', 'nanoCoating', 'memoryMetal', 'memoryMetalMending']);
@@ -198,6 +234,7 @@ function cleanWatched(raw) {
         dock,
         equipment: cleanEquipment(raw.equipment),
         spent: cleanEquipment(raw.spent),
+        spoils: cleanSpoils(raw.spoils),
         effects: cleanEffects(raw.effects),
     };
 }
@@ -232,6 +269,7 @@ function cleanYou(raw) {
         equipment: cleanEquipment(raw.equipment),
         spent: cleanEquipment(raw.spent),
         kitted: raw.kitted === true,
+        spoils: cleanSpoils(raw.spoils),
         effects: cleanEffects(raw.effects),
         shielded: Array.isArray(raw.shielded) ? raw.shielded.slice(0, 16).filter((id) => typeof id === 'string').map((id) => id.slice(0, 64)) : [],
         respawn,
@@ -323,6 +361,8 @@ export function sanitizeBattleRoyaleState(raw) {
             forces: planet.known ? Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, count(planet.forces?.[faction])])) : null,
             docking: planet.known ? sideOrNull(planet.docking) : null,
             takenIn: planet.known && sideOrNull(planet.docking) && planet.owner ? seconds(planet.takenIn) : null,
+            raid: planet.known ? cleanRaid(planet.raid) : null,
+            loot: planet.known ? cleanLoot(planet.loot) : null,
             comrades: Array.isArray(planet.comrades) ? planet.comrades.slice(0, 16).map((name) => String(name).slice(0, 40)) : [],
         })),
         players: raw.players.slice(0, 32).map((player) => ({
@@ -396,6 +436,8 @@ export const GEAR_STATE = Object.freeze({
     ACTIVE: 'active',
     /** Used up or lost, and none left. */
     SPENT: 'spent',
+    /** One of the spoils: fitted to the ship and at work for as long as the ship lasts. */
+    FITTED: 'fitted',
 });
 
 /** The pieces that switch themselves on for a while: the effect's name is the piece's own. */
@@ -406,7 +448,9 @@ const TIMED_GEAR = Object.freeze([EQUIPMENT.GRAVITY_SHIELD, EQUIPMENT.EMERGENCY_
  * always-on list, in the usual order: `{ item, count, state, seconds }` for every piece they
  * hold, that is on, or that they have used up - a piece they never had is not listed.
  * `count` is what is left in the bag (a piece that is on has already left it); `seconds` is
- * what an ACTIVE piece has left or a WAITING one has to wait, else null.
+ * what an ACTIVE piece has left or a WAITING one has to wait, else null. After them the spoils
+ * fitted to the ship (`spoils`: config/weapons.js SPOIL), each FITTED - their names and words are
+ * the equipment's (`mp.equipment.<item>...`).
  */
 export function describeLoadout(pilot) {
     const { equipment, effects } = pilot;
@@ -421,6 +465,7 @@ export function describeLoadout(pilot) {
         else if (count > 0) entry(GEAR_STATE.READY);
         else if (spent[item] > 0) entry(GEAR_STATE.SPENT);
     }
+    for (const item of pilot.spoils ?? []) list.push({ item, count: 1, state: GEAR_STATE.FITTED, seconds: null });
     return list;
 }
 
@@ -442,7 +487,7 @@ export function gearStateText(t, { state, seconds }) {
 export const HEAD_UP_EFFECTS = TIMED_GEAR;
 
 /** How a line of `eventAlerts` is to be read: a danger, or something worth going for. */
-export const EVENT_TONE = Object.freeze({ FLARE: 'flare', SUPPLY: 'supply', PROTECTION: 'protection', METEORS: 'meteors' });
+export const EVENT_TONE = Object.freeze({ FLARE: 'flare', SUPPLY: 'supply', PROTECTION: 'protection', METEORS: 'meteors', RAID: 'raid' });
 
 /**
  * The system's events as lines for a HUD's warnings, in the words of `t`: `[{ text, tone }]`.
@@ -472,6 +517,52 @@ export function eventAlerts(t, match, planetId) {
     const protection = match.conquest?.protection;
     if (protection) lines.push({ tone: EVENT_TONE.PROTECTION, text: protectionText(t, protection, match.you?.faction) });
     return lines;
+}
+
+/**
+ * A pirate battleship at a planet (`raid` of the planet) in a line, in the words of `t`, for a
+ * pilot of side `faction`: on its way to the dock, clamped on, or - at a station the pirates
+ * hold themselves - standing guard. The pirates read it as theirs, everybody else as a thing to
+ * stop. `where`: 'here' for the planet the pilot flies at, 'there' (with the planet's name) for
+ * another. Null for a battleship that has done what it came for: there is nothing left to say.
+ */
+export function raidText(t, raid, faction, planetId, where = 'here') {
+    if (raid.stage === RAID_STAGE.DONE) return null;
+    const whose = isPirate(faction) ? 'yours' : 'theirs';
+    const stage = raid.stage === RAID_STAGE.RUN ? 'coming' : raid.stage;
+    return t(`mp.raid.alert.${stage}.${whose}.${where}`, { planet: t(`mp.planet.${planetId}`), seconds: raid.stage === RAID_STAGE.DOCKING ? raid.dock : raid.in });
+}
+
+/**
+ * The pirates' raids as lines for a HUD's warnings, in the words of `t`: `[{ key, text, tone, urgent }]`.
+ * The battleship at the planet the pilot flies at (`planetId`; or the pilot they watch), and
+ * those at stations the pilot's side holds elsewhere (`urgent`: it is their station that is
+ * about to be plundered - shown like a station being taken). Then what a battleship's wreck
+ * has left here, for a pilot who may take it (not a pirate).
+ */
+export function raidAlerts(t, match, planetId) {
+    const you = match?.you;
+    if (!you) return [];
+    const lines = [];
+    for (const planet of match.planets) {
+        const here = planet.id === planetId;
+        if (planet.raid && (here || (planet.owner === you.faction && !you.out))) {
+            const text = raidText(t, planet.raid, you.faction, planet.id, here ? 'here' : 'there');
+            const mine = planet.owner === you.faction && !isPirate(you.faction);
+            if (text) lines.push({ key: `raid-${planet.id}`, text, tone: EVENT_TONE.RAID, urgent: mine });
+        }
+        if (here && planet.loot && !isPirate(you.faction)) {
+            lines.push({ key: `loot-${planet.id}`, text: t('mp.loot.alert', { item: t(`mp.equipment.${planet.loot.item}.name`), seconds: planet.loot.left }), tone: EVENT_TONE.SUPPLY, urgent: false });
+        }
+    }
+    return lines;
+}
+
+/** A pirate battleship as its planet's card on the map says it (`raid` of the planet), in the words of `t`; null once it has done what it came for. */
+export function raidMapText(t, raid) {
+    if (raid.stage === RAID_STAGE.DONE) return null;
+    const stage = raid.stage === RAID_STAGE.RUN ? 'coming' : raid.stage;
+    return t(`mp.raid.map.${stage}`, { seconds: raid.stage === RAID_STAGE.DOCKING ? raid.dock : raid.in });
 }
 
 /**

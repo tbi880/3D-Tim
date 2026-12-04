@@ -72,6 +72,8 @@ export const useGameStore = create(() => ({
     matchIntro: null,
     /** The ending a match is playing before its result screen ({ winner, won }), or null. */
     matchOutro: null,
+    /** Spoils the pilot has just been given, while the note about them is up: { spoils: [SPOIL], reason } (BattleRoyalePresenter `noteSpoils`). */
+    spoilsNote: null,
 
     // Menus
     gameOverReason: null,

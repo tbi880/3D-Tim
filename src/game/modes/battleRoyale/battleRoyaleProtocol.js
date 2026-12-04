@@ -9,7 +9,7 @@ export const BR_REQUEST = Object.freeze({
     JUMP: 'jump',
     /** { added: { rating: levels } } - spend refit points */
     REFIT: 'refit',
-    /** {} - call reinforcements */
+    /** {} - call reinforcements (a pirate's are a raiding party: fighters, and a battleship that goes for the station - raids.js) */
     SUMMON: 'summon',
     /** { at: planetId } - come back, after being shot down, at the station of a planet the player's side holds */
     RESPAWN: 'respawn',
@@ -97,6 +97,29 @@ export const BR_EVENT = Object.freeze({
     METEOR_START: 'meteorStart',
     /** { planet } - and it has passed */
     METEOR_END: 'meteorEnd',
+    // The pirates' raids (raids.js; config/battleRoyale.js `raid`) and their spoils (config/weapons.js SPOIL):
+    /** { added, summons, fighters } - the clock has given the player, a pirate, `added` more calls for reinforcements (they have `summons` now; a call brings `fighters` fighters and a battleship) */
+    SUMMONS: 'summons',
+    /** { reason: SUMMON_REFUSAL } - the player's call was not answered (and is not spent) */
+    SUMMON_REFUSED: 'summonRefused',
+    /** { planet, faction, name, seconds, owner, you } - a battleship has dropped out of warp at a planet and will be at its station's dock in so many seconds: told to everybody there, and to the side that holds the station (`owner`, or null) wherever its pilots are. `name`: who called it; `you`: the receiving player did */
+    RAID: 'raid',
+    /** { planet, faction, seconds, owner } - it has clamped on to the station: plundered in so many seconds */
+    RAID_DOCKING: 'raidDocking',
+    /** { planet, faction, owner } - it has plundered the station (told to those there and to the station's side; the pirates hear `plunder`) */
+    RAIDED: 'raided',
+    /** { planet, points, pieces, spoils: [SPOIL], called } - the receiving player, a pirate, has their share of a plundered station: refit points, so many of every piece of equipment, and the spoils. `called`: it was their battleship */
+    PLUNDER: 'plunder',
+    /** { planet, faction, by, name, loot } - a raid's battleship was destroyed, by a ship of side `by` (null: by nobody) flown by `name` (null: not a pilot's); `loot`: its wreck will give up one of the spoils */
+    RAID_LOST: 'raidLost',
+    /** { planet, item, seconds } - one of the spoils (`item`: SPOIL) lies in the wreck of a battleship at the planet the player is at, for so many seconds */
+    LOOT: 'loot',
+    /** { planet, item, faction, name, you } - a pilot has it (`you`: the receiving player, and it is fitted to their ship) */
+    LOOT_TAKEN: 'lootTaken',
+    /** { planet } - nobody took it */
+    LOOT_GONE: 'lootGone',
+    /** { spoils: [SPOIL] } - the spoils on the player's ship went with it */
+    SPOILS_LOST: 'spoilsLost',
     // Conquest only (modes/conquest/ConquestMode.js):
     /** { planet, faction, former } - a side took a planet somewhere else in the system (those at the planet hear `captured`, the side that lost it `stationLost`) */
     PLANET_TAKEN: 'planetTaken',
@@ -116,6 +139,16 @@ export const DROP_END = Object.freeze({
     EXPIRED: 'expired',
     /** The planet it was at was swallowed, and the pod with it. */
     SWALLOWED: 'swallowed',
+});
+
+/** Why a pirate's call for reinforcements is not answered. */
+export const SUMMON_REFUSAL = Object.freeze({
+    /** There is no station left here for the battleship to go for. */
+    NO_STATION: 'noStation',
+    /** The planet is falling in, or will be before the battleship could reach the dock. */
+    FALLING: 'falling',
+    /** A battleship of the pirates' is here already: one at a planet at a time. */
+    BUSY: 'busy',
 });
 
 export const JUMP_REFUSAL = Object.freeze({

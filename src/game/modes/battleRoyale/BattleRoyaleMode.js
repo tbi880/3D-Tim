@@ -1,9 +1,10 @@
 import { Vector3 } from 'three';
 import { BATTLE_ROYALE, NPC_FACTIONS, PEOPLE_AS_PIRATES, PLAYER_FACTIONS, SIDE_SEATS, STAR_SYSTEM } from '../../config/battleRoyale.js';
-import { FACTION } from '../../config/gameConfig.js';
+import { EFFECTS, FACTION } from '../../config/gameConfig.js';
 import { RATING_ORDER } from '../../config/playerShips.js';
 import { SECTORS } from '../../config/sectors.js';
 import { SHIP_EFFECT } from '../../config/shipEffects.js';
+import { SPOIL_BIT, SPOIL_ORDER, cleanSpoilsMask, spoilsMask, spoilsOf } from '../../config/weapons.js';
 import { createRng } from '../../core/math.js';
 import { mergeUpgrades } from '../../core/refit.js';
 import { GAME_EVENTS } from '../../core/EventBus.js';
@@ -16,7 +17,7 @@ import { MATCH_PHASE } from '../../net/match/matchState.js';
 import { WORLD_EVENT } from '../../net/protocol.js';
 import { LOYALTY, LoyaltyRecord, dealSides, dockTimesOf, grantSide, isPirate, jumpCooldownOf } from './allegiance.js';
 import { chooseArrival, scatterAround, threatAt } from './arrival.js';
-import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, DROP_END, JUMP_REFUSAL, RESPAWN_REFUSAL } from './battleRoyaleProtocol.js';
+import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, DROP_END, JUMP_REFUSAL, RESPAWN_REFUSAL, SUMMON_REFUSAL } from './battleRoyaleProtocol.js';
 import { cleanMatchRecord } from './battleRoyaleState.js';
 import { BotPilot, seatBots } from './bots.js';
 import { Hangar, berthCarrier, restoreHangars } from './carriers.js';
@@ -25,6 +26,7 @@ import { EQUIPMENT, Inventory, equipmentOffered } from './equipment.js';
 import { EventDirector, dropPoint, fairestOrbits } from './events.js';
 import { dragOf, fallMoment, holeDirection } from './planetFall.js';
 import { callReinforcements, planGarrisons, stationGarrison } from './garrisons.js';
+import { Raid, flagshipCourse, raidGroup, raidIdOf, raidTag, restoreRaids, setCourse } from './raids.js';
 import { StarMap } from './starMap.js';
 import { Squad, restoreSquads, squadIdOf, squadTag } from './squads.js';
 import { GATE_TAG, buildGate, buildStation, findStation, ghostStation, stationPose } from './station.js';
@@ -75,6 +77,12 @@ class Contestant {
         this.inventory = new Inventory({ picks: BATTLE_ROYALE.equipment.startingPicks, stack: BATTLE_ROYALE.equipment.stack });
         /** True for a pilot who was dealt into the pirates, and so given their kit (`issueKit`): the whole of the stores, and no choice before the match. */
         this.kitted = false;
+        /**
+         * The spoils they have (config/weapons.js SPOIL_BIT, as bits): out of a plundered station, or
+         * out of a battleship's wreck. Fitted to the ship they fly - or, had while they are down, to
+         * the next one - and gone with it.
+         */
+        this.spoils = 0;
         /** Match times until which their gravity shield and their emergency shield are on (0: off). */
         this.gravityShieldUntil = 0;
         this.emergencyShieldUntil = 0;
@@ -95,6 +103,11 @@ class Contestant {
     }
 }
 
+/** What the points for a plundered station and for a battleship's loot are shown as on the pilot's HUD (`ship.plunder`, `ship.loot` in the i18n files). */
+const PLUNDER_SCORE_CLASS = 'plunder';
+const LOOT_SCORE_CLASS = 'loot';
+/** Every one of the spoils, as bits (config/weapons.js). */
+const ALL_SPOILS = spoilsMask(SPOIL_ORDER);
 /** What the points for a supply pod are shown as on the pilot's HUD (`ship.supplyPod` in the i18n files). */
 const DROP_SCORE_CLASS = 'supplyPod';
 /** A place's meteor shower may be this far off the timetable's time (seconds) before it is set by it: a place nobody was at stood still meanwhile. */
@@ -200,6 +213,14 @@ export class BattleRoyaleMode {
         /** Reinforcements called by pilots (squads.js), as long as any of their ships is left. */
         this.squads = [];
         this.squadSerial = 0;
+        /** The pirates' raids (raids.js): each the battleship a pirate pilot called, as long as it lasts. */
+        this.raids = [];
+        this.raidSerial = 0;
+        /** How many of the moments at which the pirates are given a call have passed (BATTLE_ROYALE.raid.marks). */
+        this.raidMarks = 0;
+        /** What battleships' wrecks have left to be taken: [{ id, place, at, item, appearsAt, leavesAt, shown }] (match times). */
+        this.loot = [];
+        this.lootSerial = 0;
         /** The last number given to a mothership (carriers.js carrierTag). */
         this.carrierSerial = 0;
         /** @type {Map<string, WarCouncil>} by side: where its bots and reinforcements go (strategy.js) */
@@ -456,6 +477,7 @@ export class BattleRoyaleMode {
                 equipment: contestant.inventory.describe(),
                 spent: contestant.inventory.describeSpent(),
                 kitted: contestant.kitted,
+                spoils: contestant.spoils,
                 gravityShieldLeft: contestant.gravityShieldUntil - time,
                 emergencyShieldLeft: contestant.emergencyShieldUntil - time,
                 unhurtFor: this.unhurtFor(contestant),
@@ -464,6 +486,12 @@ export class BattleRoyaleMode {
                 chooseIn: contestant.chooseUntil === null ? null : contestant.chooseUntil - time,
             })),
             squads: this.squads.filter((squad) => squad.alive).map((squad) => squad.save(time)),
+            raids: this.raids.filter((raid) => raid.alive).map((raid) => raid.save()),
+            raidMarks: this.raidMarks,
+            raidSerial: this.raidSerial,
+            loot: this.loot.map((loot) => ({
+                id: loot.id, place: loot.place.planet.id, at: loot.at.toArray(), item: loot.item, appearsIn: loot.appearsAt - time, leavesIn: loot.leavesAt - time, shown: loot.shown,
+            })),
             events: this.events.save(),
             // (The shower itself is made again from the timetable's seed; which of its rocks are gone is only known where they broke.)
             meteorsGone: this.places.get(this.events.meteors?.planet)?.zone.world.meteors?.describe().gone ?? [],
@@ -546,6 +574,7 @@ export class BattleRoyaleMode {
             for (const item of Object.keys(contestant.inventory.counts)) contestant.inventory.counts[item] = Math.min(contestant.inventory.stack, count(saved.equipment?.[item]));
             for (const item of Object.keys(contestant.inventory.spent)) contestant.inventory.spent[item] = count(saved.spent?.[item]);
             contestant.kitted = saved.kitted === true;
+            contestant.spoils = cleanSpoilsMask(saved.spoils);
             contestant.gravityShieldUntil = time + seconds(saved.gravityShieldLeft, -1);
             contestant.emergencyShieldUntil = time + seconds(saved.emergencyShieldLeft, -1);
             contestant.respawns = count(saved.respawns);
@@ -567,6 +596,8 @@ export class BattleRoyaleMode {
                     pilot.helmHeld = true;
                 }
                 this.armEmergencyShield(contestant);
+                // (The ship is the checkpoint's: what was fitted to it is said of its pilot.)
+                pilot.ship.spoils = contestant.spoils;
             }
             this.contestants.set(pilot.id, contestant);
             if (pilot.bot) this.bots.push(new BotPilot(this, contestant, rng, this.botTuningOf(contestant.faction)));
@@ -574,6 +605,21 @@ export class BattleRoyaleMode {
         // The reinforcements are found again by the tags on their ships; the councils plan afresh.
         this.squads = restoreSquads(this, data.squads);
         this.squadSerial = this.squads.reduce((most, squad) => Math.max(most, squad.id), 0);
+        // So are the pirates' battleships, by theirs; and what their wrecks left lies where it lay.
+        this.raids = restoreRaids(this, data.raids, BATTLE_ROYALE.raid.flagship);
+        this.raidSerial = Math.max(this.raids.reduce((most, raid) => Math.max(most, raid.id), 0), count(data.raidSerial));
+        // (A checkpoint from before there were raids: the calls that are past are not handed out late.)
+        this.raidMarks = Number.isInteger(data.raidMarks) && data.raidMarks >= 0 ? data.raidMarks : this.raidMarksPassed();
+        this.loot = (Array.isArray(data.loot) ? data.loot : []).slice(0, 16).flatMap((entry) => {
+            const place = this.places.get(planetId(entry?.place));
+            const point = Array.isArray(entry?.at) && entry.at.length === 3 && entry.at.every(Number.isFinite);
+            if (!place || !point || !SPOIL_ORDER.includes(entry.item) || !Number.isFinite(entry.leavesIn) || entry.leavesIn <= 0) return [];
+            this.lootSerial += 1;
+            return [{
+                id: this.lootSerial, place, at: new Vector3().fromArray(entry.at), item: entry.item,
+                appearsAt: time + seconds(entry.appearsIn), leavesAt: time + entry.leavesIn, shown: entry.shown === true,
+            }];
+        });
         server.publishState();
     }
 
@@ -591,7 +637,8 @@ export class BattleRoyaleMode {
         contestant.chooseUntil = null;
         contestant.watching = null;
         const ship = this.server.spawnPilotShip(contestant.pilot, place.zone, {
-            faction: contestant.faction, position, facing, warpIn: warpIn && !fromStation, hullFraction,
+            // (Whatever spoils the pilot has are fitted to the ship they fly.)
+            faction: contestant.faction, position, facing, warpIn: warpIn && !fromStation, hullFraction, spoils: contestant.spoils,
         });
         ship.throttle = fromStation ? 1 : 0;
         contestant.seenDamageAt = ship.lastDamagedAt;
@@ -666,6 +713,7 @@ export class BattleRoyaleMode {
             this.updateHangars(place, dt);
         }
         this.updateEvents();
+        this.updateRaids(dt);
         for (const contestant of this.contestants.values()) {
             contestant.loyalty.update(dt);
             this.updateJump(contestant, dt);
@@ -1263,7 +1311,7 @@ export class BattleRoyaleMode {
 
     /**
      * Refit points and calls for reinforcements for the pilots who took a planet (pirates: more
-     * points, no calls) - `share` times the usual (`captureShare`).
+     * points, no calls - theirs come by the clock: `updateRaidMarks`) - `share` times the usual (`captureShare`).
      */
     reward(members, share = 1) {
         for (const member of members) {
@@ -1662,22 +1710,287 @@ export class BattleRoyaleMode {
         this.server.publishState();
     }
 
+    /**
+     * A pilot calls for reinforcements: a flight of their side's fighters, in front of them - or,
+     * for a pirate, a raiding party (`callRaid`).
+     */
     summon(contestant) {
         const { pilot } = contestant;
+        if (isPirate(contestant.faction)) {
+            this.callRaid(contestant);
+            return;
+        }
         const classId = BATTLE_ROYALE.summon.ships[contestant.faction];
         if (contestant.summons <= 0 || !pilot.ship?.alive || !classId) return;
         contestant.summons -= 1;
+        this.musterSquad(contestant, classId, BATTLE_ROYALE.summon, BATTLE_ROYALE.strategy.summonCommit);
+        this.server.publishState();
+    }
+
+    /**
+     * Brings a squad of `classId` out of warp in front of a pilot's ship, where its pilot sees them
+     * come (`layout`: how many and where, garrisons.js reinforcementSpots). They stay with the
+     * fight they were called into for `commit` seconds; after that they go where the side needs them.
+     */
+    musterSquad(contestant, classId, layout, commit) {
+        const { pilot } = contestant;
         this.squadSerial += 1;
         const id = this.squadSerial;
-        // They drop out of warp in front of the caller, where its pilot sees them come.
-        const ships = callReinforcements(pilot.zone, pilot.ship, classId, BATTLE_ROYALE.summon, [squadTag(id)]);
-        // They stay with the fight they were called into for a while; after that they go where the side needs them.
+        const ships = callReinforcements(pilot.zone, pilot.ship, classId, layout, [squadTag(id)]);
         const { time } = this.server;
-        this.squads.push(new Squad({
+        const squad = new Squad({
             id, faction: contestant.faction, ships, place: this.placeOf(contestant),
-            readyAt: time + this.jumpCooldown, committedUntil: time + BATTLE_ROYALE.strategy.summonCommit,
-        }));
+            readyAt: time + this.jumpCooldown, committedUntil: time + commit,
+        });
+        this.squads.push(squad);
+        return squad;
+    }
+
+    // ---- The pirates' raids (raids.js) and their spoils ----------------------------------------
+
+    /** How many of the moments at which the pirates are given a call have passed by now (a room's pace scales them). */
+    raidMarksPassed() {
+        const elapsed = this.clock.time;
+        return BATTLE_ROYALE.raid.marks.filter((mark) => elapsed >= mark * this.pace.timeScale).length;
+    }
+
+    /**
+     * The clock hands the pirates their calls for reinforcements: one to every pilot who flies as
+     * a pirate at each of the moments (BATTLE_ROYALE.raid.marks) - in the air or waiting to come
+     * back - unless their side is out. A call not used is kept.
+     */
+    updateRaidMarks() {
+        const passed = this.raidMarksPassed();
+        if (passed <= this.raidMarks) return;
+        const added = passed - this.raidMarks;
+        this.raidMarks = passed;
+        let given = false;
+        for (const contestant of this.contestants.values()) {
+            if (!isPirate(contestant.faction) || contestant.pilot.gone || this.outSides.has(contestant.faction)) continue;
+            contestant.summons += added;
+            given = true;
+            this.tellMode(contestant.pilot, BR_EVENT.SUMMONS, { added, summons: contestant.summons, fighters: BATTLE_ROYALE.raid.fighters.count });
+        }
+        if (given) this.server.publishState();
+    }
+
+    /** The raid whose battleship is at a planet (there is one at a time), or null. */
+    raidAt(place) {
+        return this.raids.find((raid) => raid.place === place && raid.alive) ?? null;
+    }
+
+    /** The raid a ship is the battleship of, or null. */
+    raidOf(ship) {
+        const id = raidIdOf(ship);
+        return id === null ? null : this.raids.find((raid) => raid.id === id) ?? null;
+    }
+
+    /** Why a pirate's call would not be answered where they are (SUMMON_REFUSAL), or null if it would. */
+    raidRefusal(contestant) {
+        const here = this.placeOf(contestant);
+        if (!here || here.status === PLANET_STATUS.SWALLOWED || !here.station.ship.alive) return SUMMON_REFUSAL.NO_STATION;
+        const wait = this.clock.secondsToChange(here.orbit);
+        if (here.status !== PLANET_STATUS.SAFE || (wait !== null && wait < BATTLE_ROYALE.raid.safeFor)) return SUMMON_REFUSAL.FALLING;
+        if (this.raidAt(here)) return SUMMON_REFUSAL.BUSY;
+        return null;
+    }
+
+    /**
+     * A pirate's call: a squadron of fighters in front of them, as any side's reinforcements
+     * come, and a battleship on the lane to the station's dock (raids.js). Everybody at the
+     * planet is told, and so is the side that holds the station, wherever its pilots are.
+     */
+    callRaid(contestant) {
+        const { pilot } = contestant;
+        if (contestant.summons <= 0 || !contestant.alive || !pilot.ship?.alive || pilot.ship.arriving) return;
+        const refusal = this.raidRefusal(contestant);
+        if (refusal) {
+            this.tellMode(pilot, BR_EVENT.SUMMON_REFUSED, { reason: refusal });
+            return;
+        }
+        const { fighters, flagship } = BATTLE_ROYALE.raid;
+        const place = this.placeOf(contestant);
+        const { faction } = contestant;
+        contestant.summons -= 1;
+        // The squadron stays with the battleship's run at the least.
+        this.musterSquad(contestant, fighters.classId, { ...fighters.layout, count: fighters.count }, Math.max(BATTLE_ROYALE.strategy.summonCommit, flagship.run + flagship.dock));
+
+        const course = flagshipCourse(place.station, flagship);
+        const { world } = place.zone;
+        // Nothing is left lying in its way: it steers round nothing.
+        const room = course.halfWidth + flagship.clearance;
+        for (const rock of world.obstacles) {
+            if (!rock.alive) continue;
+            const along = Math.min(course.length, Math.max(0, scratchOffset.copy(rock.position).sub(course.from).dot(course.lane)));
+            if (scratchOffset.copy(course.from).addScaledVector(course.lane, along).distanceTo(rock.position) < rock.radius + room) place.zone.clearRock(rock);
+        }
+        this.raidSerial += 1;
+        const ship = world.spawnShip(flagship.classId, {
+            faction, position: course.from, facing: course.lane, group: raidGroup(faction), tags: [raidTag(this.raidSerial)], warpIn: true,
+        });
+        setCourse(ship, course);
+        const raid = new Raid({ id: this.raidSerial, faction, caller: pilot.id, place, ship });
+        this.raids.push(raid);
+        this.tellOfRaid(raid, BR_EVENT.RAID, { name: pilot.name, seconds: Math.round(raid.eta) }, pilot);
         this.server.publishState();
+    }
+
+    /**
+     * Tells of a turn in a raid: everybody at its planet, and the side that holds the station
+     * there, wherever its pilots are - each once. `data` goes with where, whose and whose station.
+     * `caller`: the pilot who is told it is theirs (`you`).
+     */
+    tellOfRaid(raid, name, data = {}, caller = null) {
+        const { place, faction } = raid;
+        const owner = place.owner && place.owner !== faction ? place.owner : null;
+        for (const contestant of this.contestants.values()) {
+            const { pilot } = contestant;
+            if (pilot.gone || (pilot.zone !== place.zone && contestant.faction !== owner)) continue;
+            this.tellMode(pilot, name, { planet: place.planet.id, faction, owner, ...data, ...(caller ? { you: pilot === caller } : {}) });
+        }
+    }
+
+    /** Moves every raid on, and does what comes of it; hands out the calls that are due; minds what the wrecks left. */
+    updateRaids(dt) {
+        this.updateRaidMarks();
+        const layout = BATTLE_ROYALE.raid.flagship;
+        let turned = false;
+        for (const raid of this.raids) {
+            const news = raid.update(dt, layout);
+            if (!news) continue;
+            turned = true;
+            if (news === 'docking') this.tellOfRaid(raid, BR_EVENT.RAID_DOCKING, { seconds: layout.dock });
+            else if (news === 'plunder') this.plunder(raid);
+        }
+        this.raids = this.raids.filter((raid) => raid.alive);
+        if (this.updateLoot() || turned) this.server.publishState();
+    }
+
+    /**
+     * A battleship has stayed clamped on long enough: the station is plundered. Every pilot who
+     * flies as a pirate, wherever they are, has a share - refit points, a piece more of everything
+     * the stores offer (as far as they can carry it) and the spoils, all of them - and whoever
+     * called the battleship the points for it. Who holds the station does not change.
+     */
+    plunder(raid) {
+        const { points, pieces, score } = BATTLE_ROYALE.raid.plunder;
+        const caller = raid.caller === null ? null : this.contestants.get(raid.caller);
+        for (const contestant of this.contestants.values()) {
+            if (contestant.faction !== raid.faction || contestant.pilot.gone) continue;
+            contestant.points += points;
+            for (const item of this.equipmentOffered) {
+                for (let piece = 0; piece < pieces; piece++) contestant.inventory.give(item);
+            }
+            this.armEmergencyShield(contestant);
+            this.grantSpoils(contestant, ALL_SPOILS);
+            const called = contestant === caller;
+            if (called) {
+                contestant.score += score;
+                contestant.pilot.tell(WORLD_EVENT.SCORE, score, PLUNDER_SCORE_CLASS, contestant.score);
+            }
+            this.tellMode(contestant.pilot, BR_EVENT.PLUNDER, { planet: raid.place.planet.id, points, pieces, spoils: [...SPOIL_ORDER], called });
+        }
+        this.tellOfRaid(raid, BR_EVENT.RAIDED);
+    }
+
+    /** Gives a pilot spoils (bits: config/weapons.js SPOIL_BIT): fitted to the ship they fly, or to their next one. */
+    grantSpoils(contestant, bits) {
+        contestant.spoils |= bits;
+        this.server.fitSpoils(contestant.pilot, contestant.spoils);
+    }
+
+    /**
+     * A raid's battleship is destroyed. Shot down by anybody but a pirate - a pilot, or a
+     * garrison's guns - it leaves one of the spoils in its wreck, there once the hull's end has
+     * played out. (The black hole leaves nothing, nor does a pirate who shoots their own.)
+     */
+    loseRaid(raid, killer) {
+        const { place, ship } = raid;
+        this.raids = this.raids.filter((other) => other !== raid);
+        const scorer = killer?.isPlayer ? this.contestants.get(killer.pilotId) : null;
+        const loot = Boolean(killer) && !isPirate(killer.faction) && place.status !== PLANET_STATUS.SWALLOWED;
+        if (loot) {
+            const { time } = this.server;
+            const huge = ship.boundingRadius * 1.3 > EFFECTS.hugeExplosionSize;
+            const appearsAt = time + (huge ? EFFECTS.hugeBreakupSeconds : EFFECTS.breakupSeconds);
+            this.lootSerial += 1;
+            this.loot.push({
+                id: this.lootSerial, place, at: ship.position.clone(), item: SPOIL_ORDER[Math.floor(this.rng() * SPOIL_ORDER.length)],
+                appearsAt, leavesAt: appearsAt + BATTLE_ROYALE.raid.loot.seconds, shown: false,
+            });
+        }
+        this.tellOfRaid(raid, BR_EVENT.RAID_LOST, { by: killer?.faction ?? null, name: scorer?.pilot.name ?? null, loot });
+    }
+
+    /** Tells every pilot who is at a planet (flying there, or watching it). */
+    tellPlace(place, name, data) {
+        for (const contestant of this.contestants.values()) {
+            if (!contestant.pilot.gone && contestant.pilot.zone === place.zone) this.tellMode(contestant.pilot, name, data);
+        }
+    }
+
+    /** What a battleship's wreck has left at a planet, once it is there to be taken: the entry of `loot`, or null. */
+    lootAt(place) {
+        const { time } = this.server;
+        return this.loot.find((loot) => loot.place === place && time >= loot.appearsAt) ?? null;
+    }
+
+    /**
+     * What the wrecks left: each is there once its hull's end has played out, gone with its planet
+     * or when its time is up - and taken by the first pilot within reach who is not a pirate.
+     * @returns {boolean} whether anything came of it
+     */
+    updateLoot() {
+        if (this.loot.length === 0) return false;
+        const { time } = this.server;
+        const { range, seconds } = BATTLE_ROYALE.raid.loot;
+        let turned = false;
+        for (const loot of [...this.loot]) {
+            const { place } = loot;
+            const drop = () => this.loot.splice(this.loot.indexOf(loot), 1);
+            if (place.status === PLANET_STATUS.SWALLOWED || time >= loot.leavesAt) {
+                drop();
+                if (loot.shown) this.tellPlace(place, BR_EVENT.LOOT_GONE, { planet: place.planet.id });
+                turned = true;
+                continue;
+            }
+            if (time < loot.appearsAt) continue;
+            if (!loot.shown) {
+                loot.shown = true;
+                this.tellPlace(place, BR_EVENT.LOOT, { planet: place.planet.id, item: loot.item, seconds });
+                turned = true;
+            }
+            let taker = null;
+            let nearest = range;
+            for (const contestant of this.contestants.values()) {
+                const ship = contestant.pilot.ship;
+                if (!contestant.alive || contestant.pilot.gone || isPirate(contestant.faction) || !ship?.alive || ship.arriving || contestant.pilot.zone !== place.zone) continue;
+                const distance = ship.distanceToPoint(loot.at, range);
+                if (distance <= nearest) {
+                    nearest = distance;
+                    taker = contestant;
+                }
+            }
+            if (!taker) continue;
+            drop();
+            this.takeLoot(taker, loot);
+            turned = true;
+        }
+        return turned;
+    }
+
+    /** A pilot has what a wreck left: it is fitted to their ship there and then, with points for it. Everybody at the planet hears who got it. */
+    takeLoot(taker, loot) {
+        this.grantSpoils(taker, SPOIL_BIT[loot.item]);
+        const { score } = BATTLE_ROYALE.raid.loot;
+        taker.score += score;
+        taker.pilot.tell(WORLD_EVENT.SCORE, score, LOOT_SCORE_CLASS, taker.score);
+        for (const contestant of this.contestants.values()) {
+            if (contestant.pilot.gone || (contestant !== taker && contestant.pilot.zone !== loot.place.zone)) continue;
+            this.tellMode(contestant.pilot, BR_EVENT.LOOT_TAKEN, {
+                planet: loot.place.planet.id, item: loot.item, faction: taker.faction, name: taker.pilot.name, you: contestant === taker,
+            });
+        }
     }
 
     // ---- Where the computer-flown units go (strategy.js) -------------------------------------
@@ -1764,6 +2077,8 @@ export class BattleRoyaleMode {
         this.reportKill(place, ship, killer, weapon);
         // A pilot or a reinforcement lost is a sign of trouble there, for the side's war council.
         if (place && (victim || squadIdOf(ship) !== null)) this.councilOf(victim?.faction ?? ship.faction).noteLoss(place, ship);
+        const raid = victim ? null : this.raidOf(ship);
+        if (raid) this.loseRaid(raid, killer);
         if (victim) {
             victim.alive = false;
             victim.deaths += 1;
@@ -1776,6 +2091,11 @@ export class BattleRoyaleMode {
             victim.emergencyShieldUntil = 0;
             // Memory metal is part of the hull it mended: one piece is gone with every ship lost.
             if (victim.inventory.use(EQUIPMENT.MEMORY_METAL)) this.tellMode(victim.pilot, BR_EVENT.EQUIPMENT_LOST, { item: EQUIPMENT.MEMORY_METAL });
+            // So are the spoils fitted to it: all of them.
+            if (victim.spoils) {
+                this.tellMode(victim.pilot, BR_EVENT.SPOILS_LOST, { spoils: spoilsOf(victim.spoils) });
+                victim.spoils = 0;
+            }
             this.undock(victim);
             // A person stays to watch their wreck; a bot has nothing to watch with, and the
             // place need not be kept running for it.
@@ -1997,6 +2317,7 @@ export class BattleRoyaleMode {
                 equipment: you.inventory.describe(),
                 spent: you.inventory.describeSpent(),
                 kitted: you.kitted,
+                spoils: spoilsOf(you.spoils),
                 effects: this.describeEffects(you),
                 shielded: this.shieldedAt(here),
                 respawn: this.describeRespawn(you),
@@ -2057,6 +2378,7 @@ export class BattleRoyaleMode {
             dock: target.dock ? { left: Math.max(0, target.dock.left), seconds: target.dock.seconds } : null,
             equipment: target.inventory.describe(),
             spent: target.inventory.describeSpent(),
+            spoils: spoilsOf(target.spoils),
             effects: this.describeEffects(target),
         };
     }
@@ -2156,6 +2478,8 @@ export class BattleRoyaleMode {
             forces: null,
             docking: null,
             takenIn: null,
+            raid: null,
+            loot: null,
             comrades,
         };
         if (!known) return description;
@@ -2167,6 +2491,13 @@ export class BattleRoyaleMode {
         const occupant = this.occupantOf(place);
         // A ship docked at a held station is taking it: how long until it has (the holders' alarm counts it down).
         const takenIn = occupant && place.owner ? Math.ceil(Math.max(0, occupant.dock.left)) : null;
-        return { ...description, owner: place.owner, forces, docking: occupant?.faction ?? null, takenIn };
+        // A pirate battleship on its way to the dock, or at it; and what the wreck of one has left to be taken.
+        const raid = this.raidAt(place);
+        const loot = this.lootAt(place);
+        return {
+            ...description, owner: place.owner, forces, docking: occupant?.faction ?? null, takenIn,
+            raid: raid ? raid.describe() : null,
+            loot: loot ? { item: loot.item, at: loot.at.toArray().map(Math.round), left: Math.max(0, Math.ceil(loot.leavesAt - this.server.time)) } : null,
+        };
     }
 }

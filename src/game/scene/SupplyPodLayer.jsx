@@ -11,8 +11,10 @@ import { viewPose } from './viewPose.js';
  * across the place. Nothing here can be hit or flown into: the pod is taken by flying up to
  * it (the rules: BattleRoyaleMode `updateDrop`).
  *
- * A pod is `{ position, landed, size, beam }`: where, whether it has dropped, how big the
- * crate is and how tall the light (metres). Four draw calls, and none while there is no pod.
+ * A pod is `{ position, landed, size, beam, tint }`: where, whether it has dropped, how big the
+ * crate is and how tall the light (metres), and - optionally - a light of another colour than
+ * a supply pod's ('#rrggbb': what the wreck of a pirate battleship leaves is drawn as a pod in
+ * the pirates' colour, modes/battleRoyale/raids.js). Four draw calls, and none while there is no pod.
  */
 
 /** The pod's light: the colour its line has on a HUD (hud.css `.eod-alert--supply`). */
@@ -140,7 +142,7 @@ function createPod() {
         beamGeometry.dispose();
         beam.material.dispose();
     };
-    return { group, crate, halo, beam, dispose };
+    return { group, crate, halo, beam, tint, dispose };
 }
 
 /** @param {{ session: import('../state/GameSession.js').GameSession }} props */
@@ -155,6 +157,8 @@ export default function SupplyPodLayer({ session }) {
         const { crate, halo, beam } = pod;
         const time = session.world.time;
         pod.group.position.copy(shown.position);
+        // (One colour object lights the bands, the halo and the column.)
+        pod.tint.set(shown.tint ?? LIGHT);
 
         crate.visible = shown.landed;
         crate.scale.setScalar(shown.size);

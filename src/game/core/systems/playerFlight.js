@@ -1,5 +1,6 @@
 import { Quaternion, Vector3, Euler } from 'three';
 import { PLAYER, POWER_MODES, WORLD } from '../../config/gameConfig.js';
+import { SPOIL, SPOILS, SPOIL_BIT } from '../../config/weapons.js';
 import { approach, clamp, forwardOf } from '../math.js';
 import { tidalHandling } from './tidalStress.js';
 
@@ -111,7 +112,9 @@ export function updatePlayerFlight(world, ship, controls, dt) {
     );
 
     const cruiseSpeed = ship.cls.maxSpeed * mode.engine;
-    const boostSpeed = cruiseSpeed * PLAYER.boostMultiplier * handling.boostMultiplier;
+    // (An overburner out of a plundered station - a multiplayer match's spoils - makes the afterburner faster still.)
+    const overburn = ship.spoils & SPOIL_BIT[SPOIL.OVERBURNER] ? SPOILS.boostSpeed : 1;
+    const boostSpeed = cruiseSpeed * PLAYER.boostMultiplier * handling.boostMultiplier * overburn;
     const targetSpeed = overdrive ? boostSpeed * overdrive.speedMult : ship.boosting ? boostSpeed : cruiseSpeed * ship.throttle;
     const acceleration = PLAYER.acceleration * handling.acceleration * (overdrive ? overdrive.accelerationMult : ship.boosting ? 2.5 : 1);
     ship.speed = approach(ship.speed, targetSpeed, acceleration * dt);

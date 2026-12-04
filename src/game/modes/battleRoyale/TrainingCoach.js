@@ -17,7 +17,7 @@ const GATE_PLANET = STAR_SYSTEM.planets.find((planet) => planet.gate).id;
 const PIRATE = 'pirate';
 /** The variant of the card about getting away for a ship with no ability to press. */
 const NO_ABILITY = 'plain';
-const { capture, equipment, station, summon } = BATTLE_ROYALE;
+const { capture, equipment, raid, station, summon } = BATTLE_ROYALE;
 /** The variants of the cards a conquest match words differently (modes/conquest/): the brief by side, and the rest. */
 const CONQUEST_BRIEF = Object.freeze({ dawn: 'conquestDawn', umbra: 'conquestUmbra', pirate: 'conquestPirate' });
 const IN_CONQUEST = 'conquest';
@@ -112,9 +112,14 @@ const LESSONS = Object.freeze([
     {
         id: 'mpSummon',
         gap: TUNING.urgentGap,
-        when: (view) => view.flying && !view.docked && view.you.summons > 0
-            && view.hostile >= TUNING.hostileFew && view.hostile > view.friendly && view.ship.shieldFraction < TUNING.pressedShield,
-        card: () => ({ params: { count: summon.count } }),
+        // (A pirate's call is another thing - a raiding party, handed out by the clock - and is told as soon as it is
+        // there to use: where there is a station that is not theirs to send the battleship at.)
+        when: (view) => view.flying && !view.docked && view.you.summons > 0 && (view.pirate
+            ? !view.mine && !view.doomed && !view.here.raid
+            : view.hostile >= TUNING.hostileFew && view.hostile > view.friendly && view.ship.shieldFraction < TUNING.pressedShield),
+        card: (view) => (view.pirate
+            ? { variant: PIRATE, params: { count: raid.fighters.count, seconds: raid.flagship.run, dock: raid.flagship.dock, points: raid.plunder.points } }
+            : { params: { count: summon.count } }),
     },
     {
         id: 'mpDefend',

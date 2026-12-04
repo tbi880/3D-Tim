@@ -54,6 +54,8 @@ const HULLS = {
     harrier: { file: 'game/harrier-transformed.glb', voxel: 3, tolerance: 9, closing: 2 },
     corvette: { file: 'game/corvette-transformed.glb', voxel: 1.5, tolerance: 4.5, closing: 2 },
     wreck: { file: 'game/wreck-transformed.glb', voxel: 2, tolerance: 6, closing: 2 },
+    // The pirates' battleship (tools/game-models/pirate_fleet.py): its container racks and radiators are what take the pieces.
+    marauder: { file: 'game/marauder-transformed.glb', voxel: 5, tolerance: 15, closing: 2 },
 };
 
 // ---- The model ----------------------------------------------------------------------------

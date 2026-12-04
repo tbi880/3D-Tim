@@ -3,11 +3,13 @@ import { BATTLE_ROYALE, NPC_FACTIONS, STAR_SYSTEM } from '../../config/battleRoy
 import { FACTION, WORLD } from '../../config/gameConfig.js';
 import { SECTORS } from '../../config/sectors.js';
 import { SHIP_CLASSES } from '../../config/shipClasses.js';
+import { SPOIL_ORDER } from '../../config/weapons.js';
 import { GAME_EVENTS } from '../../core/EventBus.js';
 import { AutoHelm } from '../../core/systems/autoHelm.js';
 import { destroyShip } from '../../core/systems/damage.js';
 import { t } from '../../i18n/index.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
+import { isPirate } from './allegiance.js';
 import { MATCH_MODES, clockText, sanitizeBattleRoyaleState, watchedPilot } from './battleRoyaleState.js';
 import { BR_EVENT, BR_REQUEST } from './battleRoyaleProtocol.js';
 import { PLANET_STATUS } from './collapse.js';
@@ -39,6 +41,14 @@ export const OUTRO_ACT = Object.freeze({ GATE: 'gate', FALL: 'fall' });
  */
 export const CUE = Object.freeze({ INTRO: 'matchIntro', VICTORY: 'victory', DEFEAT: 'defeat', SWALLOWED: 'swallowed', FLARE: 'flare', SUPPLY: 'supply', METEORS: 'meteors' });
 
+/**
+ * Seconds the note about spoils a pilot has just been given stays up (`spoilsNote` of the UI's
+ * state: `{ spoils, reason }` - which of them, and SPOILS_REASON; ui/multiplayer/MatchHud.jsx
+ * SpoilsNote, xr/VRHud.jsx): what each one is and does, said beside the view, in nobody's way.
+ */
+export const SPOILS_NOTE_SECONDS = 10;
+export const SPOILS_REASON = Object.freeze({ PLUNDER: 'plunder', LOOT: 'loot' });
+
 /** The sector each planet is fought over in, by planet id; and the planet fought over in each sector. */
 const SECTOR_OF = Object.freeze(Object.fromEntries(STAR_SYSTEM.planets.map((planet) => [planet.id, planet.sectorId])));
 const PLANET_IN = Object.freeze(Object.fromEntries(STAR_SYSTEM.planets.map((planet) => [planet.sectorId, planet.id])));
@@ -65,6 +75,10 @@ const WARP_EXIT_SECONDS = 1.4;
 const DOCK_MOUTH = BATTLE_ROYALE.station.mouth;
 /** What marks a waypoint as the supply pod's (the dock's is known by its anchor). */
 const POD_WAYPOINT = 'supplyPod';
+/** And as what a pirate battleship's wreck has left to be taken. */
+const LOOT_WAYPOINT = 'loot';
+/** The light of that (scene/SupplyPodLayer.jsx `tint`): the pirates' own colour. */
+const LOOT_TINT = '#ffae42';
 /** The kind of the HUD's waypoint while it marks where a meteor shower's rocks come from. */
 const METEOR_WAYPOINT = 'meteors';
 /** How strongly a solar flare shows (World `flare.glare`) while only its alarm is up, and how fast the glare comes and goes (1/s). */
@@ -93,6 +107,8 @@ export class BattleRoyalePresenter {
         /** The lobby's choice of equipment, until the host has been asked for it. */
         this.startingEquipment = isEquipment(startingEquipment) ? startingEquipment : null;
         /** The jump in progress on screen: { phase: 'spool' | 'exit', elapsed, seconds }, or null. */
+        /** Seconds the note about spoils just given stays up still (`noteSpoils`). */
+        this.spoilsNoteLeft = 0;
         this.warp = null;
         /** The mode's window that is open (MATCH_PANEL), or null; and whether the refit window is. */
         this.openPanel = null;
@@ -244,6 +260,7 @@ export class BattleRoyalePresenter {
         Object.assign(session.world.tide, NO_TIDE);
         Object.assign(session.world.flare, { shieldRegen: 1, sensorRange: Infinity, glare: 0 });
         session.world.supplyPod = null;
+        this.noteSpoils(null);
         session.setWaypoint(null);
         session.showOnHud({ matchReplay: null });
         this.warp = null;
@@ -517,6 +534,63 @@ export class BattleRoyalePresenter {
                 break;
             case BR_EVENT.KIT:
                 session.showToast('mp.pirates.kit', { cooldown: Number(data?.cooldown) || 0, seconds: Number(data?.seconds) || 0, heldSeconds: Number(data?.heldSeconds) || 0 });
+                break;
+            // The pirates' raids, and their spoils.
+            case BR_EVENT.SUMMONS:
+                session.showToast('mp.raid.summons', { summons: Number(data?.summons) || 0, fighters: Number(data?.fighters) || 0 });
+                session.playCue('power');
+                break;
+            case BR_EVENT.SUMMON_REFUSED:
+                session.showToast(`mp.raid.refused.${String(data?.reason)}`);
+                break;
+            case BR_EVENT.RAID: {
+                const params = { planet: planetName(data?.planet), name: String(data?.name ?? '').slice(0, 40), seconds: Number(data?.seconds) || 0 };
+                const pirate = isPirate(this.client.state?.you?.faction);
+                session.showToast(data?.you ? 'mp.raid.called.you' : pirate ? 'mp.raid.called.yours' : data?.planet === here ? 'mp.raid.called.here' : 'mp.raid.called.there', params);
+                session.playCue(pirate ? 'power' : 'alarm');
+                break;
+            }
+            case BR_EVENT.RAID_DOCKING:
+                if (!isPirate(this.client.state?.you?.faction)) session.playCue('alarm');
+                session.showToast(isPirate(this.client.state?.you?.faction) ? 'mp.raid.docking.yours' : 'mp.raid.docking.theirs', { planet: planetName(data?.planet), seconds: Number(data?.seconds) || 0 });
+                break;
+            case BR_EVENT.RAIDED:
+                // (A pirate has heard what it brought them: `plunder`.)
+                if (!isPirate(this.client.state?.you?.faction)) session.showToast('mp.raid.raided', { planet: planetName(data?.planet) });
+                break;
+            case BR_EVENT.PLUNDER:
+                session.showToast('mp.raid.plunder', { planet: planetName(data?.planet), points: Number(data?.points) || 0, pieces: Number(data?.pieces) || 0 });
+                session.playCue(CUE.SUPPLY);
+                this.noteSpoils(data?.spoils, SPOILS_REASON.PLUNDER);
+                break;
+            case BR_EVENT.RAID_LOST: {
+                const pirate = isPirate(this.client.state?.you?.faction);
+                const params = { planet: planetName(data?.planet), name: String(data?.name ?? '').slice(0, 40), faction: factionName(data?.by) };
+                if (pirate) session.showToast('mp.raid.lost.yours', params);
+                else session.showToast(data?.loot ? (data?.name ? 'mp.raid.lost.byPilot' : 'mp.raid.lost.loot') : 'mp.raid.lost.theirs', params);
+                break;
+            }
+            case BR_EVENT.LOOT:
+                if (!isPirate(this.client.state?.you?.faction)) {
+                    session.showToast('mp.loot.dropped', { item: equipmentName(data?.item), seconds: Number(data?.seconds) || 0 });
+                    session.playCue(CUE.SUPPLY);
+                }
+                break;
+            case BR_EVENT.LOOT_TAKEN:
+                if (data?.you) {
+                    session.showToast('mp.loot.takenYou', { item: equipmentName(data.item) });
+                    session.playCue(CUE.SUPPLY);
+                    this.noteSpoils([data.item], SPOILS_REASON.LOOT);
+                } else {
+                    session.showToast('mp.loot.taken', { name: String(data?.name ?? '').slice(0, 40), faction: factionName(data?.faction), item: equipmentName(data?.item) });
+                }
+                break;
+            case BR_EVENT.LOOT_GONE:
+                if (!isPirate(this.client.state?.you?.faction)) session.showToast('mp.loot.gone');
+                break;
+            case BR_EVENT.SPOILS_LOST:
+                session.showToast('mp.spoils.lost');
+                this.noteSpoils(null);
                 break;
             case BR_EVENT.EQUIPMENT_USED:
                 session.showToast(`mp.equipment.${String(data?.item)}.used`);
@@ -913,12 +987,22 @@ export class BattleRoyalePresenter {
         const at = (watchedPilot(state) ?? state?.you)?.planet;
         const here = drop && drop.planet === at && !this.client.replay ? drop : null;
         if (!here) {
-            world.supplyPod = null;
             if (session.waypoint?.kind === POD_WAYPOINT) session.setWaypoint(null);
+            // No pod: what the wreck of a pirate battleship has left here is drawn as one, in the pirates' colour.
+            this.followLoot(at);
             return;
         }
+        if (session.waypoint?.kind === LOOT_WAYPOINT) session.setWaypoint(null);
         const { size, beam } = BATTLE_ROYALE.events.drop;
-        const pod = world.supplyPod ?? { position: new Vector3(), landed: false, size, beam };
+        const pod = world.supplyPod?.tint ? null : world.supplyPod;
+        const fresh = pod ?? { position: new Vector3(), landed: false, size, beam, tint: null };
+        this.showPod(fresh, here);
+    }
+
+    /** Puts a supply pod where the host says it is, with the HUD's marker on it (`followEvents`). */
+    showPod(pod, here) {
+        const { session } = this;
+        const { world } = session;
         pod.position.fromArray(here.at);
         pod.landed = here.in === 0;
         world.supplyPod = pod;
@@ -926,6 +1010,43 @@ export class BattleRoyalePresenter {
         if (session.waypoint?.kind !== POD_WAYPOINT || session.waypoint.labelKey !== labelKey || !session.waypoint.position.equals(pod.position)) {
             session.setWaypoint({ placement: [...here.at], labelKey, kind: POD_WAYPOINT });
         }
+    }
+
+    /**
+     * What the wreck of a pirate battleship has left at the planet the player flies at (`at`), if
+     * anything: drawn as a pod in the pirates' colour (World `supplyPod` with a `tint`) - and,
+     * for a pilot who may take it (anybody but a pirate), with the HUD's marker on it. Not in
+     * the replay of a flight.
+     */
+    followLoot(at) {
+        const { session } = this;
+        const { world } = session;
+        const state = this.client?.state;
+        const loot = this.client.replay ? null : state?.planets?.find((planet) => planet.id === at)?.loot ?? null;
+        const mayTake = Boolean(loot) && Boolean(state?.you?.alive) && !isPirate(state.you.faction);
+        if (!loot) world.supplyPod = null;
+        else {
+            const { size, beam } = BATTLE_ROYALE.raid.loot;
+            const pod = world.supplyPod?.tint ? world.supplyPod : { position: new Vector3(), landed: true, size, beam, tint: LOOT_TINT };
+            pod.position.fromArray(loot.at);
+            world.supplyPod = pod;
+        }
+        const marked = session.waypoint?.kind === LOOT_WAYPOINT;
+        if (!mayTake) {
+            if (marked) session.setWaypoint(null);
+        } else if (!marked || !session.waypoint.position.equals(world.supplyPod.position)) {
+            session.setWaypoint({ placement: [...loot.at], labelKey: 'mp.waypoint.loot', kind: LOOT_WAYPOINT });
+        }
+    }
+
+    /**
+     * Says what spoils the pilot has just been given, and what each does, for a while
+     * (`spoilsNote` of the UI's state; SPOILS_NOTE_SECONDS) - or, with none, takes the note down.
+     */
+    noteSpoils(spoils, reason = null) {
+        const list = Array.isArray(spoils) ? SPOIL_ORDER.filter((spoil) => spoils.includes(spoil)) : [];
+        this.spoilsNoteLeft = list.length > 0 ? SPOILS_NOTE_SECONDS : 0;
+        this.session?.ui.set({ spoilsNote: list.length > 0 ? { spoils: list, reason } : null });
     }
 
     /**
@@ -1007,6 +1128,10 @@ export class BattleRoyalePresenter {
         // Once the match is decided the picture is the ending's stage, and stays as it left it.
         if (this.session && !this.decided) {
             this.coach?.update(dt);
+            if (this.spoilsNoteLeft > 0) {
+                this.spoilsNoteLeft -= dt;
+                if (this.spoilsNoteLeft <= 0) this.noteSpoils(null);
+            }
             this.followEvents(dt);
             this.markDock();
             this.followGate();
@@ -1137,6 +1262,7 @@ export class BattleRoyalePresenter {
             this.session.world.supplyPod = null;
             this.session.world.spectating = null;
             this.session.setWaypoint(null);
+            this.session.ui.set({ spoilsNote: null });
         }
         this.warp = null;
         this.outro = null;

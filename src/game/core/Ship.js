@@ -1,6 +1,7 @@
 import { Vector3, Quaternion } from 'three';
 import { abilityOf, passiveOf } from '../config/abilities.js';
 import { PLAYER } from '../config/gameConfig.js';
+import { cleanSpoilsMask } from '../config/weapons.js';
 import { hullShapeOf } from './HullShape.js';
 import { clamp, hypot3 } from './math.js';
 
@@ -170,6 +171,8 @@ export class Ship {
             breakDirection: new Vector3(),
             /** Personal preference noise so a squadron does not all pick the same target. */
             bias: 1,
+            /** With `mode` 'course': where the ship is flying to and stops, `{ to: Vector3, facing: Vector3 | null }` (systems/aiPilot.js updateCourse). */
+            course: null,
         };
 
         /** Modules are mounted on a parent ship at a fixed local offset. */
@@ -233,6 +236,14 @@ export class Ship {
         this.pilotId = options.pilotId ?? null;
         /** Refit levels this ship was built with ({ rating: levels }, core/refit.js). */
         this.upgrades = options.upgrades ?? null;
+        /**
+         * The spoils fitted to this ship (config/weapons.js SPOIL_BIT, as bits; 0: none): stronger
+         * beams, a heavier torpedo that eats the hull it hits, a faster afterburner. A game mode
+         * fits them (multiplayer: modes/battleRoyale/spoils.js); the weapons and the flight model read them.
+         */
+        this.spoils = cleanSpoilsMask(options.spoils ?? 0);
+        /** While a hull is being eaten by an erosion warhead (core/systems/erosion.js): { left, source, weapon }; null while it is not. */
+        this.erosion = null;
         /** Held controls (see IDLE_CONTROLS), refreshed every frame by whoever has the helm. */
         this.controls = null;
         /** Whether a ship-mounted cannon is on this ship this step: 0 no, 1 tracking, 2 locked. */

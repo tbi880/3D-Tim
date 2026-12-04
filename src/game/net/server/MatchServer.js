@@ -626,6 +626,17 @@ export class MatchServer {
         pilot.zone.share(WORLD_EVENT.REFIT, ship.id, pilot.upgrades);
     }
 
+    /**
+     * Fits spoils (config/weapons.js SPOIL_BIT, as bits) to the ship a pilot flies now, for everybody
+     * who can see it. They are the ship's, not the pilot's: the game mode fits the next ship itself.
+     */
+    fitSpoils(pilot, spoils) {
+        const ship = pilot.ship;
+        if (!ship?.alive || ship.spoils === spoils) return;
+        ship.spoils = spoils;
+        pilot.zone.share(WORLD_EVENT.SPOILS, ship.id, spoils);
+    }
+
     /** Changes the side a ship is on, for everybody who can see it. */
     setShipFaction(zone, ship, faction) {
         ship.faction = faction;

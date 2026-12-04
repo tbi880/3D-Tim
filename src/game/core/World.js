@@ -10,6 +10,7 @@ import { updateAbility } from './systems/abilities.js';
 import { updateAI } from './systems/aiPilot.js';
 import { resolveCollisions } from './systems/collisions.js';
 import { regenerateShield } from './systems/damage.js';
+import { updateErosion } from './systems/erosion.js';
 import { MeteorShower, updateMeteors } from './systems/meteors.js';
 import { generateAsteroids, updateObstacles } from './systems/obstacles.js';
 import { IDLE_CONTROLS, updatePlayerFlight } from './systems/playerFlight.js';
@@ -465,6 +466,7 @@ export class World {
         for (const ship of this.ships) {
             updateShipWeapons(this, ship, step);
             regenerateShield(this, ship, step);
+            if (ship.erosion) updateErosion(this, ship, step);
         }
         updateProjectiles(this, step);
         updateObstacles(this, step);

@@ -4,6 +4,7 @@ import { BATTLE_ROYALE, STAR_SYSTEM } from '../../src/game/config/battleRoyale.j
 import { FACTION } from '../../src/game/config/gameConfig.js';
 import { JUMP_REFUSAL } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
 import { EQUIPMENT } from '../../src/game/modes/battleRoyale/equipment.js';
+import { raidIdOf } from '../../src/game/modes/battleRoyale/raids.js';
 import { squadIdOf } from '../../src/game/modes/battleRoyale/squads.js';
 import { createTestServer } from './support/matchHarness.js';
 
@@ -259,7 +260,8 @@ test('in whole matches of bots nothing jumps sooner than the charge allows - but
             const spawn = world.spawnShip.bind(world);
             world.spawnShip = (classId, options) => {
                 const ship = spawn(classId, options);
-                if (options?.warpIn && !ship.isPlayer && squadIdOf(ship) === null) strays.push(`${classId} jumped into ${place.planet.id}`);
+                // (A pirate's battleship drops out of warp where it is called, and never jumps again: raids.js.)
+                if (options?.warpIn && !ship.isPlayer && squadIdOf(ship) === null && raidIdOf(ship) === null) strays.push(`${classId} jumped into ${place.planet.id}`);
                 return ship;
             };
         }

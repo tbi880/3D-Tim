@@ -355,6 +355,68 @@ function updateCapital(world, ship, dt) {
     steer(world, ship, scratchDesired, 0.55, dt);
 }
 
+/**
+ * How far from the end of its course (metres) a ship on one counts as there, and how slow (m/s).
+ * (It brakes to be there: see updateCourse.)
+ */
+const COURSE_REACH = 6;
+const COURSE_REST = 1.5;
+
+/** True once a ship on a course (`ai.mode` 'course') has come to rest at the end of it. */
+export function courseDone(ship) {
+    const { course } = ship.ai;
+    return Boolean(course) && ship.position.distanceTo(course.to) <= COURSE_REACH && ship.speed <= COURSE_REST;
+}
+
+/**
+ * Seconds a ship on a course still needs to the end of it: what is left of its warp-in, getting
+ * up to its speed from the speed it has, the run at that speed, and the braking at the end.
+ */
+export function courseSeconds(ship) {
+    const { course } = ship.ai;
+    if (!course) return 0;
+    const { maxSpeed, acceleration } = ship.cls;
+    const left = ship.position.distanceTo(course.to);
+    if (left <= COURSE_REACH || maxSpeed <= 0) return 0;
+    const speed = Math.min(ship.speed, maxSpeed);
+    const gathering = (maxSpeed * maxSpeed - speed * speed) / (2 * acceleration);
+    const braking = (maxSpeed * maxSpeed) / (2 * acceleration);
+    const flying = left > gathering + braking
+        ? (maxSpeed - speed) / acceleration + (left - gathering - braking) / maxSpeed + maxSpeed / acceleration
+        // Too near to get up to speed: about what braking from here takes.
+        : Math.sqrt((2 * left) / acceleration);
+    return Math.max(0, ship.warpTimer) + flying;
+}
+
+/**
+ * A ship on a course (`ai.mode` 'course', `ai.course.to` a point): it flies straight at that
+ * point at its speed, whatever is going on round it - it steers round nothing and chases
+ * nobody; its turrets fight for themselves - brakes so as to stop on it, and stays there,
+ * turned the way `ai.course.facing` says if that is given. (A multiplayer match's raiding
+ * battleship on its way to a station's dock: modes/battleRoyale/raids.js.)
+ */
+function updateCourse(ship, dt) {
+    const { course } = ship.ai;
+    ship.ai.wantsFire = false;
+    scratchDesired.copy(course.to).sub(ship.position);
+    const left = scratchDesired.length();
+    const { maxSpeed, acceleration, turnRate } = ship.cls;
+    if (left <= COURSE_REACH) {
+        // There: what is left of its way is taken up, and it is held on the spot.
+        ship.speed = approach(ship.speed, 0, acceleration * dt);
+        if (course.facing) turnTowards(ship.quaternion, scratchHeading.copy(course.facing), turnRate * dt);
+        ship.velocity.copy(scratchDesired).multiplyScalar(Math.min(1, 2 * dt) / Math.max(dt, 1e-6));
+        return;
+    }
+    scratchDesired.multiplyScalar(1 / left);
+    turnTowards(ship.quaternion, scratchDesired, turnRate * dt);
+    // As fast as it can still stop from, at the most.
+    const wanted = Math.min(maxSpeed, Math.sqrt(2 * acceleration * left));
+    ship.speed = approach(ship.speed, wanted, acceleration * dt);
+    // (Along the line to the point, not along the nose: a hull that was pushed off its line by another comes back to it.)
+    ship.velocity.copy(scratchDesired).multiplyScalar(Math.min(ship.speed, left / Math.max(dt, 1e-6)));
+}
+
 /** Leaving the battle: fly straight out and vanish when the timer expires. */
 function updateFleeing(world, ship, dt) {
     ship.ai.wantsFire = false;
@@ -371,6 +433,10 @@ export function updateAI(world, ship, dt) {
         return;
     }
     refreshTarget(world, ship, dt);
+    if (ship.ai.mode === 'course' && ship.ai.course) {
+        updateCourse(ship, dt);
+        return;
+    }
     switch (behavior) {
         case 'fighter': updateFighter(world, ship, dt); break;
         case 'bomber': updateBomber(world, ship, dt); break;

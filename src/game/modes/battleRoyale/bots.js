@@ -8,8 +8,10 @@ import { areHostile } from '../../core/systems/damage.js';
 import { applyPilotAction } from '../../core/systems/pilotActions.js';
 import { isValidTarget } from '../../core/systems/targeting.js';
 import { playerBeamRange, playerTorpedoRange } from '../../core/systems/weapons.js';
+import { isPirate } from './allegiance.js';
 import { PLANET_STATUS } from './collapse.js';
 import { EQUIPMENT } from './equipment.js';
+import { RAID_STAGE } from './raids.js';
 import { TASK, fightingStrength, stepToward } from './strategy.js';
 
 /**
@@ -245,6 +247,9 @@ export class BotPilot {
             mode.requestJump(contestant, hop.to);
             return;
         }
+        // A pirate with a call for reinforcements spends it where there is something to plunder: at a station that is
+        // not its side's, on a planet that will stand long enough (the rules refuse it anywhere else, and the call is kept).
+        if (tuning.callRaids && contestant.summons > 0 && !mine && isPirate(contestant.faction) && mode.raidRefusal(contestant) === null) mode.summon(contestant);
         // An emergency shield aboard (or holding the hull right now) keeps a clamped-on ship alive this long, whatever is thrown at it.
         const held = this.hullHeldFor();
         if (contestant.dock) {
@@ -258,6 +263,9 @@ export class BotPilot {
         // A supply pod here, or about to be: worth leaving the dock for - and, if it is near enough, a fight.
         const pod = mode.dropAt(place, tuning.podAhead);
         const podNear = pod && (!enemy || ship.position.distanceTo(scratchPoint.fromArray(pod.at)) < tuning.podReach);
+        // What the wreck of a pirate battleship has left here is fetched the same way, by whoever may take it.
+        const loot = tuning.raidFocus != null && !isPirate(contestant.faction) ? mode.lootAt(place) : null;
+        const lootNear = loot && (!enemy || ship.position.distanceTo(loot.at) < tuning.podReach);
         // Shot nearly bare: run until the shield is back. (The side's last pilot in the air does
         // not stay to fight at all: it is all that keeps the side in.)
         const running = this.goal.kind === 'evade';
@@ -269,6 +277,10 @@ export class BotPilot {
         }
         if (podNear) {
             this.goal = { kind: 'fetch', point: pod.at };
+            return;
+        }
+        if (lootNear) {
+            this.goal = { kind: 'fetch', point: loot.at.toArray() };
             return;
         }
         // The odds against it, and nothing forcing its hand: it does not start the fight. It waits
@@ -296,7 +308,8 @@ export class BotPilot {
         } else if (enemy) {
             if (this.goal.target !== enemy) world.setPlayerTarget(enemy, ship);
             this.goal = { kind: 'attack', target: enemy };
-            if (contestant.summons > 0) mode.summon(contestant);
+            // (A pirate's call is a raid, and is spent by another rule: above.)
+            if (contestant.summons > 0 && !isPirate(contestant.faction)) mode.summon(contestant);
         } else {
             // Its own side's station - or one a comrade is taking - and nothing in reach: keep watch on the way in to the dock.
             this.goal = { kind: mine || covering ? 'watch' : 'hold' };
@@ -365,6 +378,8 @@ export class BotPilot {
             }
         }
         if (contestant.dock) return null;
+        // A pirate stays with its side's battleship while that is on its way to the dock here, or clamped on: it is slow, and needs covering.
+        if (this.tuning.callRaids && this.coversRaid(place)) return null;
         const order = this.order;
         // (A supply pod here is not left behind for anything but an emergency: it is gone in a minute.)
         if (!order?.urgent && mode.dropAt(place, Infinity)) return null;
@@ -376,6 +391,12 @@ export class BotPilot {
         // A chip is burned for something urgent - or, where its side says so, to jump past a planet to a station nobody is minding.
         const far = Boolean(order.chip) && Math.abs(target - place.orbit) > 1;
         return { to: mode.map.planets[stepToward(place.orbit, target, order.urgent || far ? mode.jumpReach(contestant) : 1)].id, chip: order.urgent || far };
+    }
+
+    /** True while a battleship of this bot's side is on its way to the dock here, or clamped on to the station (raids.js). */
+    coversRaid(place) {
+        const raid = this.mode.raidAt(place);
+        return Boolean(raid) && raid.faction === this.contestant.faction && (raid.stage === RAID_STAGE.RUN || raid.stage === RAID_STAGE.DOCKING);
     }
 
     /**
@@ -420,7 +441,7 @@ export class BotPilot {
     nearestHostile(ship, world, place, cover = null) {
         const intruder = this.intruderAt(place);
         if (intruder && isValidTarget(intruder) && areHostile(ship, intruder)) return intruder;
-        const { focus = null } = this.tuning;
+        const { focus = null, raidFocus = null } = this.tuning;
         let best = null;
         let bestScore = Infinity;
         // (In a solar flare a bot sees no further than anybody else: World `flare`.)
@@ -432,10 +453,13 @@ export class BotPilot {
             if (!isValidTarget(other) || other.invulnerable || other.cls.kind === 'module' || !areHostile(ship, other)) continue;
             // Whoever shot this ship last counts at any distance; anybody else only within reach.
             const attacker = ship.lastAttacker === other || (focus !== null && cover !== null && cover.lastAttacker === other);
-            const distance = other.distanceToPoint(from, attacker ? Infinity : reach);
-            if (distance > reach && !attacker) continue;
+            // A pirate battleship that has not plundered the station yet is everybody's business, from anywhere at the
+            // planet - its escorts or no: every second it is left alone brings it nearer the dock.
+            const raider = raidFocus !== null && other.cls.kind === 'capital' && this.threatens(this.mode.raidOf(other));
+            const distance = other.distanceToPoint(from, attacker || raider ? Infinity : reach);
+            if (distance > reach && !attacker && !raider) continue;
             const small = other.cls.kind === 'fighter' && distance < this.tuning.fighterFirstRange;
-            let score = small ? distance : distance + this.tuning.engageRange;
+            let score = raider ? Math.min(distance, reach) - raidFocus : small ? distance : distance + this.tuning.engageRange;
             if (focus) {
                 for (const mark of marks) if (mark === other) score -= focus.comrade;
                 if (other.isPlayer) score -= focus.weak * (1 - (other.hullFraction + other.shieldFraction) / 2);
@@ -448,6 +472,11 @@ export class BotPilot {
             }
         }
         return best;
+    }
+
+    /** True for a raid (raids.js) whose battleship is still on its way to plunder a station, or at it. */
+    threatens(raid) {
+        return Boolean(raid) && (raid.stage === RAID_STAGE.RUN || raid.stage === RAID_STAGE.DOCKING);
     }
 
     // ---- Flying --------------------------------------------------------------------------------

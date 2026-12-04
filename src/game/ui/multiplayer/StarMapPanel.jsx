@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { BATTLE_ROYALE, PLAYER_FACTIONS, STAR_SYSTEM } from '../../config/battleRoyale.js';
-import { clockText, dropMapText, isBattle, isConquest, jumpChoice, meteorMapText, protectionText } from '../../modes/battleRoyale/battleRoyaleState.js';
+import { clockText, dropMapText, isBattle, isConquest, jumpChoice, meteorMapText, protectionText, raidMapText } from '../../modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../modes/battleRoyale/collapse.js';
 import { EQUIPMENT } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
@@ -81,6 +81,8 @@ function PlanetCard({ planet, you, presenter, drop, meteors, conquest }) {
             {drop && <span className="eod-map-pod">{dropMapText(t, drop)}</span>}
             {/* So is a meteor shower: a pilot looks at the map before jumping into one. */}
             {meteors && <span className="eod-map-meteors">{meteorMapText(t, meteors)}</span>}
+            {/* A pirate battleship that has come for the station there (known only to a side with eyes on the planet). */}
+            {planet.raid && raidMapText(t, planet.raid) && <span className="eod-map-raid">{raidMapText(t, planet.raid)}</span>}
             {planet.beacon && <span className="eod-map-watched">{EQUIPMENT_ICONS[EQUIPMENT.BEACON]} {t('mp.map.watched')}</span>}
             {planet.comrades.length > 0 && <span className="eod-map-comrades">{t('mp.map.comrades', { names: planet.comrades.join(', ') })}</span>}
             {here && <span className="eod-map-here">{t('mp.map.here')}</span>}

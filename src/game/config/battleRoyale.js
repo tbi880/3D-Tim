@@ -1,4 +1,5 @@
 import { DIFFICULTY, FACTION, METEORS } from './gameConfig.js';
+import { SPOILS } from './weapons.js';
 
 /**
  * Tuning for the battle royale (multiplayer): three sides fight their way outwards through
@@ -504,7 +505,7 @@ export const BATTLE_ROYALE = Object.freeze({
         /** Refit points for every player of the side who is at the planet when it is taken. */
         points: 3,
         piratePoints: 9,
-        /** Calls for reinforcements earned with it (never by pirates). */
+        /** Calls for reinforcements earned with it (never by pirates: theirs come by the clock, `raid`). */
         summons: 1,
         /** Pieces of equipment each of them may choose (config `equipment`). */
         picks: 1,
@@ -592,9 +593,11 @@ export const BATTLE_ROYALE = Object.freeze({
          * How a computer-flown pirate flies, in place of the same entries of `bots` (below): with
          * an emergency shield aboard it takes a station under a whole garrison's guns too - every
          * garrison is hostile to a pirate, none of them is ever cleared by two ships for long,
-         * and a pirate's docking is over before the shield is.
+         * and a pirate's docking is over before the shield is. `callRaids`: it spends its calls for
+         * reinforcements (`raid`, below) wherever there is a station to plunder, and stays with the
+         * battleship until that is done.
          */
-        bots: Object.freeze({ brazenDock: Object.freeze({ slack: 5, shield: 0.3, garrison: Infinity }) }),
+        bots: Object.freeze({ brazenDock: Object.freeze({ slack: 5, shield: 0.3, garrison: Infinity }), callRaids: true }),
     }),
 
     /**
@@ -691,6 +694,58 @@ export const BATTLE_ROYALE = Object.freeze({
         ships: Object.freeze({ [FACTION.DAWN]: 'dart', [FACTION.UMBRA]: 'raider' }),
     }),
 
+    /**
+     * The pirates' reinforcements (modes/battleRoyale/raids.js): they take no station's pay in
+     * calls (`capture.summons`) - theirs come by the clock, and what answers is no flight of three
+     * but a raiding party: a squadron of fighters and a battleship that goes for the station.
+     *   marks      seconds after the ships enter the system (a room's pace scales them) at which
+     *              every pilot flying as a pirate is given one call. A call not used is kept.
+     *   fighters   the squadron: `count` of `classId`, dropping out of warp in front of the caller
+     *              as any side's reinforcements do (`layout`: `summon`'s, on a wider arc), and
+     *              from then on a squad like any other (squads.js)
+     *   flagship   the battleship (`classId`). It drops out of warp on the lane to the station's
+     *              dock and flies straight down it - nobody steers it, nothing turns it aside -
+     *              to stop `run` seconds later with its bow `standoff` metres short of the dock's
+     *              mouth (so the dock itself stays free for a pilot's ship). There it clamps on
+     *              by its boarding tubes, and `dock` seconds later the station is plundered. It
+     *              plunders a station once; one the pirates hold themselves it only guards, until
+     *              somebody takes it from them. `clearance`: rocks this near its way are cleared.
+     *              One battleship at a planet at a time.
+     *   safeFor    a call is refused at a planet due to start falling in sooner than this (seconds):
+     *              the battleship would not get there
+     *   plunder    what a plundered station yields: to every pilot flying as a pirate, wherever
+     *              they are - `points` refit points, `pieces` of every piece of equipment the
+     *              stores offer, and all of the spoils (spoils.js) - and `score` to the caller
+     *   loot       a battleship shot down by anybody but a pirate leaves one of the spoils, by
+     *              chance, in its wreck: there once the hull's end has played out (config/gameConfig.js
+     *              EFFECTS `breakupSeconds`: after the great explosion), for `seconds`, and the first
+     *              pilot of another side to come within `range` metres of it has it. `beam`,
+     *              `size`: how it is drawn (as a supply pod is, `events.drop`).
+     */
+    raid: Object.freeze({
+        marks: Object.freeze([180, 420, 720]),
+        fighters: Object.freeze({ classId: 'jackal', count: 9, layout: Object.freeze({ ahead: 780, ring: 300, arc: (7 * Math.PI) / 6, scatter: 150, clearance: 120 }) }),
+        flagship: Object.freeze({ classId: 'marauder', run: 60, standoff: 230, dock: 5, clearance: 190 }),
+        safeFor: 75,
+        plunder: Object.freeze({ points: 9, pieces: 1, score: 600 }),
+        loot: Object.freeze({ seconds: 90, range: 170, score: 300, size: 46, beam: 1400 }),
+    }),
+
+    /**
+     * The spoils (modes/battleRoyale/spoils.js): three fittings no store sells. They come out of
+     * a plundered station, or out of the wreck of the battleship that came to plunder it, and
+     * are gone with the ship they are fitted to.
+     *   hyperBeam        a pilot's beams do `beamDamage` times their damage
+     *   erosionTorpedo   a pilot's ordinary torpedoes carry `torpedoDamage` times the warhead and
+     *                    leave the hull they hit being eaten for `seconds`: each second it loses
+     *                    a share of all it is (shield and hull together, shield first) - by the
+     *                    power its pilot has set at that moment (`perSecond`; a small craft the
+     *                    computer flies has no such switch: `other`; a great hull loses far less: `great`)
+     *   overburner       a pilot's afterburner is `boostSpeed` times as fast
+     * (The numbers are config/weapons.js SPOILS: the weapons and the flight model read them there.)
+     */
+    spoils: SPOILS,
+
     betrayal: Object.freeze({
         /** Damage to one's own side that brings a warning, and that makes a pilot a pirate. */
         warnDamage: 45,
@@ -703,7 +758,7 @@ export const BATTLE_ROYALE = Object.freeze({
         playerKill: 500,
         /** Points for destroying a computer-flown ship, by class; classes not listed score nothing. */
         ships: Object.freeze({
-            drone: 100, raider: 150, lancer: 250, corvette: 600, warden: 1000, penumbra: 2500, eclipseCannon: 300, dart: 120, harrier: 900,
+            drone: 100, raider: 150, lancer: 250, corvette: 600, warden: 1000, penumbra: 2500, eclipseCannon: 300, dart: 120, harrier: 900, jackal: 110, marauder: 2000,
         }),
     }),
 
@@ -890,6 +945,14 @@ export const BATTLE_ROYALE = Object.freeze({
          */
         gear: Object.freeze(['emergencyShield', 'overdrive', 'memoryMetal', 'nanoCoating']),
         gearChance: 0.7,
+        /**
+         * A pirate battleship on its way to plunder a station (`raid`, above) is gone for from
+         * anywhere at the planet, and counts as this many metres nearer than it is: before its
+         * escorts, before any other fight but a ship docked at the bot's own station. (Not in a
+         * training match, where the computer-flown pirates call none.) And what its wreck leaves
+         * is fetched as a supply pod is.
+         */
+        raidFocus: 1500,
     }),
 
     /**
@@ -1055,7 +1118,7 @@ export const BATTLE_ROYALE = Object.freeze({
             player: 1,
             capital: 1.5,
             other: 0.4,
-            classes: Object.freeze({ harrier: 0.75, dart: 0.15, penumbra: 0.1, warden: 0.3, corvette: 0.15, raider: 0.08, drone: 0.04, lancer: 0.1 }),
+            classes: Object.freeze({ harrier: 0.75, dart: 0.15, penumbra: 0.1, warden: 0.3, corvette: 0.15, raider: 0.08, drone: 0.04, lancer: 0.1, jackal: 0.07, marauder: 0.7 }),
             hull: 0.5,
         }),
         /** Seconds a pilot's loss at a place counts as a sign of trouble there, and since a hit that a pilot is under fire. */
@@ -1188,6 +1251,9 @@ export const BATTLE_ROYALE = Object.freeze({
             raider: Object.freeze({ pilotDamage: 0.7 }),
             drone: Object.freeze({ pilotDamage: 0.7 }),
             dart: Object.freeze({ pilotDamage: 0.75 }),
+            // The pirates' raiding party: nine fighters at once are three flights' worth of guns, so each does less to a pilot.
+            jackal: Object.freeze({ pilotDamage: 0.5 }),
+            marauder: Object.freeze({ pilotDamage: 0.7 }),
         }),
     }),
 });

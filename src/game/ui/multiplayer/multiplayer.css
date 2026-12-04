@@ -132,6 +132,8 @@
 .eod-match-gear { flex-wrap: wrap; gap: 4px 10px; font-size: 14px; }
 .eod-match-gear b { margin-left: 2px; font-size: 10px; color: var(--eod-amber); }
 .eod-match-effect { font-size: 11px !important; color: var(--eod-green); }
+/* One of the spoils fitted to the ship (config/weapons.js SPOIL): ringed in the pirates' colour. */
+.eod-match-spoil { padding: 0 3px; border: 1px solid rgba(255, 174, 66, 0.8); border-radius: 4px; background: rgba(255, 174, 66, 0.14); }
 /*
  * What the pilot carries, at the foot of the desktop's ship status panel (GearStrip): a chip a
  * piece. Lit with its seconds while it is on, amber while memory metal counts down to mending,
@@ -146,6 +148,7 @@
 .eod-kit-chip em { font-style: normal; font-size: 10px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .eod-kit-chip--active { border-color: var(--eod-green); background: rgba(125, 255, 168, 0.16); color: var(--eod-green); box-shadow: 0 0 7px rgba(125, 255, 168, 0.45); }
 .eod-kit-chip--waiting { border-color: rgba(255, 182, 72, 0.65); background: rgba(255, 182, 72, 0.08); color: var(--eod-amber); }
+.eod-kit-chip--fitted { border-color: #ffae42; background: rgba(255, 174, 66, 0.14); color: #ffd28a; box-shadow: 0 0 7px rgba(255, 174, 66, 0.4); }
 .eod-kit-chip--spent { border-style: dashed; border-color: rgba(190, 230, 255, 0.3); background: none; }
 .eod-kit-chip--spent i { filter: grayscale(1) brightness(1.25); opacity: 0.6; }
 .eod-kit-chip--spent::after { content: ''; position: absolute; left: 1px; right: 1px; top: 50%; border-top: 1.5px solid rgba(255, 120, 130, 0.85); transform: rotate(-24deg); }
@@ -251,6 +254,7 @@
 /* What is happening to the whole system (StarMapPanel.jsx): a supply pod on its planet's card, a solar flare in the line over the map - the colours their lines have on the HUD. */
 .eod-map-pod { color: #d6ff7d; font-weight: 700; }
 .eod-map-meteors { color: #ff8a5c; font-weight: 700; }
+.eod-map-raid { color: #ffae42; font-weight: 700; }
 .eod-screen-text.eod-map-flare { color: #ffb347; font-weight: 700; }
 .eod-map-beacon { box-sizing: border-box; margin-top: auto; padding: 6px 4px; width: 100%; font-size: 10px; letter-spacing: 0.06em; }
 .eod-map-beacon + .eod-map-jump { margin-top: 0; }

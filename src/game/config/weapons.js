@@ -22,7 +22,46 @@ const PLAYER_TORPEDO_SPEED = 420;
 /** Seconds of fuel in the player's torpedo: 420 m/s for 4.3 s is about 1.8 km. */
 const PLAYER_TORPEDO_LIFETIME = 4.3;
 
+/**
+ * The spoils of a plundered station (multiplayer: modes/battleRoyale/spoils.js), as far as they
+ * change a pilot's weapons and engines: what the beams and the afterburner are multiplied by,
+ * and the warhead that takes the ordinary torpedo's place.
+ */
+export const SPOIL = Object.freeze({
+    /** The beams do more damage. */
+    HYPER_BEAM: 'hyperBeam',
+    /** The ordinary torpedo is a heavier one that leaves the hull it hits being eaten. */
+    EROSION_TORPEDO: 'erosionTorpedo',
+    /** The afterburner is faster. */
+    OVERBURNER: 'overburner',
+});
+/** The order they are always listed in. */
+export const SPOIL_ORDER = Object.freeze([SPOIL.HYPER_BEAM, SPOIL.EROSION_TORPEDO, SPOIL.OVERBURNER]);
+/** A ship carries them as bits of one number (Ship `spoils`): that is how they cross the wire. */
+export const SPOIL_BIT = Object.freeze({ [SPOIL.HYPER_BEAM]: 1, [SPOIL.EROSION_TORPEDO]: 2, [SPOIL.OVERBURNER]: 4 });
+const ALL_SPOILS = SPOIL_ORDER.reduce((mask, spoil) => mask | SPOIL_BIT[spoil], 0);
+/** The bits for a list of spoils; and the list for some bits (anything that is not one of them is dropped). */
+export const spoilsMask = (list) => (Array.isArray(list) ? list : []).reduce((mask, spoil) => mask | (SPOIL_BIT[spoil] ?? 0), 0);
+export const spoilsOf = (mask) => SPOIL_ORDER.filter((spoil) => (mask & SPOIL_BIT[spoil]) !== 0);
+export const cleanSpoilsMask = (mask) => (Number.isInteger(mask) ? mask & ALL_SPOILS : 0);
+
+export const SPOILS = Object.freeze({
+    beamDamage: 1.5,
+    torpedoDamage: 2,
+    /**
+     * Seconds a hull goes on being eaten, and the share of all it is (shield and hull) it loses each
+     * second: by its pilot's power mode; `other` for a small craft the computer flies, which has no
+     * such switch; `great` for a great hull (a ship of the line, a mothership, a part bolted to
+     * one) - a share of all a battleship is would be more than every gun in the fight together.
+     */
+    erosion: Object.freeze({ seconds: 3, perSecond: Object.freeze({ attack: 0.03, balanced: 0.02, defense: 0.01 }), other: 0.02, great: 0.004 }),
+    boostSpeed: 1.25,
+});
+
 const DAWN_BEAM = '#ffb648';
+const PIRATE_BOLT = '#ffb347';
+const PIRATE_BEAM = '#ff8a3c';
+const PIRATE_TORPEDO = '#ffd36b';
 const DAWN_TORPEDO = '#7fd8ff';
 const UMBRA_BOLT = '#ff3d81';
 const UMBRA_BEAM = '#c04dff';
@@ -44,6 +83,18 @@ export const WEAPONS = Object.freeze({
         // 420 m/s for 4.3 s: about 1.8 km of fuel, well short of the beams' 3 km.
         lifetime: PLAYER_TORPEDO_LIFETIME, cooldown: 0.7, capacity: 6, reloadTime: 4.5, lockConeDeg: 40,
         radius: 2.2, hp: 30, color: DAWN_TORPEDO, mount: [0, -1.2, -9],
+    },
+
+    erosionTorpedo: {
+        // What leaves a pilot's tube in place of the ordinary torpedo while the ship carries the
+        // nano erosion warheads (spoils of a plundered station: config/battleRoyale.js `spoils`):
+        // the same torpedo with twice the warhead, and the hull it lands on goes on being eaten
+        // for a few seconds (`erosion`: core/systems/erosion.js). Loaded, counted and reloaded as
+        // the ordinary torpedo is - it is the same tube.
+        type: 'torpedo', speed: PLAYER_TORPEDO_SPEED, turnRate: 1.9, damage: 150 * SPOILS.torpedoDamage, shieldMult: 0.4, hullMult: 1.5,
+        lifetime: PLAYER_TORPEDO_LIFETIME, lockConeDeg: 40,
+        radius: 2.4, hp: 30, color: '#9dff4a', mount: [0, -1.2, -9],
+        erosion: SPOILS.erosion,
     },
 
     // ---- Player abilities (config/abilities.js) ------------------------------------------------
@@ -88,6 +139,26 @@ export const WEAPONS = Object.freeze({
     pointDefenseBeam: {
         type: 'beam', turret: true, range: 1500, dps: 40, duty: [1.6, 1.1],
         shieldMult: 1.2, hullMult: 1, color: DAWN_BEAM, width: 2, targets: 'smallFirst',
+    },
+
+    // ---- Pirates (multiplayer: the raiding party a pirate calls, config/battleRoyale.js `raid`) ----
+    jackalBolt: {
+        type: 'bolt', speed: 660, damage: 6, cooldown: 0.17, burst: 4, burstPause: 1.9,
+        range: 950, spreadDeg: 1.5, color: PIRATE_BOLT,
+    },
+    marauderBattery: {
+        // The battleship's gun turrets: salvaged batteries, many and none of them accurate.
+        type: 'bolt', turret: true, speed: 600, damage: 6, cooldown: 0.24, burst: 4,
+        burstPause: 2.4, range: 2100, spreadDeg: 2.2, radius: 1.8, color: PIRATE_BOLT,
+    },
+    marauderBeam: {
+        type: 'beam', turret: true, range: 1900, dps: 14, duty: [1.8, 3],
+        shieldMult: 1.2, hullMult: 0.8, color: PIRATE_BEAM, width: 4, targets: 'capitalFirst',
+    },
+    marauderTorpedo: {
+        type: 'torpedo', turret: true, range: 3000, speed: 320, turnRate: 1.1, damage: 120,
+        shieldMult: 0.55, hullMult: 1.5, lifetime: 14, cooldown: 9, radius: 3.6, hp: 30,
+        color: PIRATE_TORPEDO, targets: 'capital',
     },
 
     // ---- Umbra --------------------------------------------------------------------------

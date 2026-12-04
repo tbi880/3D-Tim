@@ -18,6 +18,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import pirate_fleet  # noqa: E402
 import shipforge as sf  # noqa: E402
 from shipforge import ACCENT, DARK, GLOW, GROOVE, HULL, PANEL, SPINE_STARBOARD, SPINE_UP, WINDOW  # noqa: E402,F401
 
@@ -552,6 +553,9 @@ MODELS = {
     "buoy": (build_buoy, neutral_palette, 12, 25, 6),
     "wreck": (build_wreck, wreck_palette, 190, 26, 30),
     "stargate": (build_stargate, gate_palette, None, 28, 150),
+    # The pirates' raiding party (pirate_fleet.py): a multiplayer match's, called by a pirate pilot.
+    "jackal": (pirate_fleet.build_jackal, pirate_fleet.pirate_palette, 17, 31, 8),
+    "marauder": (pirate_fleet.build_marauder, pirate_fleet.pirate_palette, 640, 32, 64),
 }
 
 # How each model is dressed once its builder is done (ShipBuilder.dress). The great hulls are cut into armour
@@ -575,10 +579,13 @@ DRESS = {
     "reactor": dict(lights=None),
     "stationTurret": dict(lights=None),
     "buoy": dict(lights=None),
+    "jackal": dict(lights="small"),
+    "marauder": dict(plates=PLATED),
 }
 
 # Models whose origin is meaningful and must not be moved to the bounding-box centre.
-KEEP_ORIGIN = {"forge", "stargate"}
+# (The Marauder's is the middle of its boarding collar's lane: it flies to a station's dock along it.)
+KEEP_ORIGIN = {"forge", "stargate", "marauder"}
 
 
 def compress(path):

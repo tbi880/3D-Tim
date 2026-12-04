@@ -36,6 +36,8 @@ export function describeShip(ship) {
         warpSeconds: ship.arriving ? round(ship.warpTimer) : 0,
         pilotId: ship.pilotId,
         upgrades: ship.upgrades,
+        /** The spoils fitted to it (config/weapons.js SPOIL_BIT), where it has any. */
+        ...(ship.spoils ? { spoils: ship.spoils } : {}),
     };
 }
 
@@ -85,6 +87,7 @@ export function spawnReplicaShip(world, description, index, localPilotId) {
         warpSeconds: description.warpSeconds,
         pilotId: description.pilotId,
         upgrades: description.upgrades ?? undefined,
+        spoils: description.spoils,
         local: description.pilotId != null && description.pilotId === localPilotId,
     });
     index.ships.set(description.id, ship);

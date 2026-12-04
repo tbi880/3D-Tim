@@ -311,6 +311,26 @@ html.eod-in-game .site-settings-toggle { display: none; }
 /* A meteor shower: a danger like the flare, in the colour of hot rock. */
 .eod-alert--meteors { color: #ff8a5c; border-color: #ff8a5c; background: rgba(44, 12, 0, 0.6); }
 .eod-alert--protection { color: #8ff0d0; border-color: #8ff0d0; background: rgba(0, 34, 28, 0.55); animation: none; }
+/* A pirate battleship coming for a station (battleRoyaleState.js raidAlerts), in the pirates' colour: steady - the side whose station it is gets the red one. */
+.eod-alert--raid { color: #ffae42; border-color: #ffae42; background: rgba(44, 24, 0, 0.6); animation: none; }
+/*
+ * Spoils just given (MatchHud.jsx SpoilsNote): a note under the warnings for a few seconds -
+ * which, and what each does. Nothing in it is pressed, and it lets every click through.
+ */
+.eod-spoils-note {
+    display: flex; flex-direction: column; align-items: flex-start; gap: 3px; box-sizing: border-box; max-width: min(430px, 92vw); padding: 7px 14px 8px;
+    text-align: left; font-size: 12px; line-height: 1.4; color: #ffe6bd; border: 1px solid #ffae42; border-left-width: 3px; background: rgba(34, 18, 0, 0.78);
+    pointer-events: none; animation: eod-spoils-in 0.35s ease-out;
+}
+.eod-spoils-note strong { font-family: 'Orbitron', 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif; font-size: 12px; letter-spacing: 0.06em; color: #ffae42; }
+.eod-spoils-note span { display: block; }
+.eod-spoils-note i { margin-right: 6px; font-style: normal; }
+.eod-spoils-note b { margin-right: 8px; color: #fff3dc; }
+.eod-spoils-note em { font-style: normal; font-size: 10.5px; color: rgba(255, 220, 170, 0.7); }
+@keyframes eod-spoils-in { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.eod-hud--touch .eod-spoils-note { max-width: min(330px, 46vw); padding: 4px 9px 5px; gap: 1px; font-size: 10px; line-height: 1.3; }
+.eod-hud--touch .eod-spoils-note strong { font-size: 10px; }
+.eod-hud--touch .eod-spoils-note em { font-size: 9px; }
 
 /*
  * A recording being played back with the player at its helm (GameHud PlaybackTag / PlaybackFrame:

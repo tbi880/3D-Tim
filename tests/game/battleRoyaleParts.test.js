@@ -406,6 +406,7 @@ test('the pilot watched comes through with where they are, their drive, docking,
         dock: { left: 4.5, seconds: 15 },
         equipment: { beacon: 0, gravityShield: 0, emergencyShield: 0, overdrive: 1, memoryMetal: 0, nanoCoating: 0 },
         spent: { beacon: 0, gravityShield: 0, emergencyShield: 1, overdrive: 0, memoryMetal: 0, nanoCoating: 0 },
+        spoils: [],
         effects: { gravityShield: 0, emergencyShield: 6, nanoCoating: 0, memoryMetal: 0, memoryMetalMending: 0 },
     });
     // With the roster's name, ship and side: what the HUD shows in place of the player's own ship.

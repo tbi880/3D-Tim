@@ -10,7 +10,7 @@ import CommsPanel from './CommsPanel.jsx';
 import MessageFeed from './MessageFeed.jsx';
 import ChatPanel from './multiplayer/ChatPanel.jsx';
 import { VoiceStrip } from './multiplayer/VoicePanel.jsx';
-import { ConquestScore, DockPrompt, GearStrip, MatchAlerts, MatchButtons, MatchStatus, RespawnPrompt, TeamPanel, WatchTag } from './multiplayer/MatchHud.jsx';
+import { ConquestScore, DockPrompt, GearStrip, MatchAlerts, MatchButtons, MatchStatus, RespawnPrompt, SpoilsNote, TeamPanel, WatchTag } from './multiplayer/MatchHud.jsx';
 
 /**
  * The in-flight HUD. Each panel subscribes to one slice of the game store (refreshed about
@@ -377,6 +377,7 @@ function AlertStack({ power = false }) {
             {power && <PowerNote />}
             <ShipAlerts />
             <MatchAlerts />
+            <SpoilsNote />
         </div>
     );
 }

@@ -1,4 +1,5 @@
 import { BATTLE_ROYALE } from '../../config/battleRoyale.js';
+import { SPOIL } from '../../config/weapons.js';
 import { EQUIPMENT, EQUIPMENT_TEXT_PARAMS, equipmentOffered } from '../../modes/battleRoyale/equipment.js';
 import { useGameStore, useT } from '../../state/gameStore.js';
 
@@ -16,6 +17,10 @@ export const EQUIPMENT_ICONS = Object.freeze({
     [EQUIPMENT.OVERDRIVE]: '⚡',
     [EQUIPMENT.MEMORY_METAL]: '🔩',
     [EQUIPMENT.NANO_COATING]: '👻',
+    // The spoils of a plundered station (config/weapons.js SPOIL): no store sells them, but a HUD lists them with what a pilot carries.
+    [SPOIL.HYPER_BEAM]: '🔆',
+    [SPOIL.EROSION_TORPEDO]: '☣️',
+    [SPOIL.OVERBURNER]: '🔥',
 });
 
 /**

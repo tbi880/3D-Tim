@@ -1218,17 +1218,17 @@ test('reinforcements arrive on the caller\'s side, once per call earned', () => 
     assert.ok(arrivals.every((ship) => ship.arriving && ship.position.distanceTo(game.ship('ann').position) < 1000), 'out of warp near the caller');
 });
 
-test('pirates and the dead have nobody to call', () => {
-    const game = arrange({ pip: [PIRATE, THIRD], ann: [DAWN, THIRD] });
-    game.who('pip').summons = 5;
+test('the dead have nobody to call', () => {
+    // (What answers a pirate's call is another thing altogether: tests/game/pirateRaid.test.js.)
+    const game = arrange({ bo: [UMBRA, THIRD], ann: [DAWN, THIRD] });
     game.who('ann').summons = 1;
     destroyShip(game.world(THIRD), game.ship('ann'), null);
     const before = game.world(THIRD).ships.length;
 
-    game.ask('pip', BR_REQUEST.SUMMON);
     game.ask('ann', BR_REQUEST.SUMMON);
 
     assert.equal(game.world(THIRD).ships.length, before);
+    assert.equal(game.who('ann').summons, 1);
 });
 
 // ---- Who can hurt whom -----------------------------------------------------------------------

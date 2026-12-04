@@ -3,6 +3,7 @@ import { ABILITY_PHASE } from '../../config/abilities.js';
 import { FACTION } from '../../config/gameConfig.js';
 import { GAME_EVENTS } from '../EventBus.js';
 import { applyDamage, areHostile, destroyProjectile, stripShield } from './damage.js';
+import { startErosion } from './erosion.js';
 import { damageObstacle } from './obstacles.js';
 
 const scratchDesired = new Vector3();
@@ -36,6 +37,8 @@ function hitShip(world, projectile, ship) {
         shieldMult: def.shieldMult ?? 1,
         hullMult: def.hullMult ?? 1,
     });
+    // An erosion warhead goes on eating whatever it landed on.
+    if (def.erosion) startErosion(ship, projectile.owner, def);
     endProjectile(world, projectile);
 }
 

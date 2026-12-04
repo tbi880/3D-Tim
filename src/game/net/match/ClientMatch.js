@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { ABILITIES, ABILITY_PHASES, PASSIVES } from '../../config/abilities.js';
 import { FACTION } from '../../config/gameConfig.js';
+import { cleanSpoilsMask } from '../../config/weapons.js';
 import { SECTORS } from '../../config/sectors.js';
 import { SHIP_EFFECT, SHIP_EFFECTS } from '../../config/shipEffects.js';
 import { GAME_EVENTS } from '../../core/EventBus.js';
@@ -35,7 +36,7 @@ const PLACELESS_EVENTS = new Set([WORLD_EVENT.MATCH, WORLD_EVENT.MODE, WORLD_EVE
 /** What is kept of the place on the pilot's flight tape (FlightTape.js): the events that change its picture. */
 const TAPED_EVENTS = new Set([
     WORLD_EVENT.SPAWN, WORLD_EVENT.REMOVE, WORLD_EVENT.DESTROY, WORLD_EVENT.HIT, WORLD_EVENT.FIRE, WORLD_EVENT.PROJECTILE_GONE,
-    WORLD_EVENT.ROCK, WORLD_EVENT.LANCE, WORLD_EVENT.FACTION, WORLD_EVENT.REFIT, WORLD_EVENT.ABILITY, WORLD_EVENT.MEND,
+    WORLD_EVENT.ROCK, WORLD_EVENT.LANCE, WORLD_EVENT.FACTION, WORLD_EVENT.REFIT, WORLD_EVENT.SPOILS, WORLD_EVENT.ABILITY, WORLD_EVENT.MEND,
     WORLD_EVENT.METEORS, WORLD_EVENT.METEOR, WORLD_EVENT.EFFECT,
 ]);
 /**
@@ -806,6 +807,11 @@ export class ClientMatch {
             case WORLD_EVENT.REFIT: {
                 const ship = index.ships.get(a);
                 if (ship?.alive && ship.isPlayer) world.refitShip(ship, cleanUpgrades(b));
+                break;
+            }
+            case WORLD_EVENT.SPOILS: {
+                const ship = index.ships.get(a);
+                if (ship?.alive && ship.isPlayer) ship.spoils = cleanSpoilsMask(b);
                 break;
             }
             case WORLD_EVENT.ABILITY: {
