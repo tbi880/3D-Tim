@@ -108,9 +108,13 @@ nothing extra but one more ship in their snapshots.
 
 Which planet a bot is at, and where the reinforcements a pilot has called go, is decided on
 the host too: each side's war council (`modes/battleRoyale/strategy.js`, `BATTLE_ROYALE.strategy`)
-plans every couple of seconds from what the side can see - a station of its being taken, a
-comrade in trouble, stations to take, one ship on watch at each it holds - and its units jump
-by a pilot's rules. A squad of reinforcements (`squads.js`) jumps as ships leaving one place
+plans every couple of seconds from what the side can see and what it remembers of where it
+has been - a station of its being taken, a comrade in trouble or clamped on to a station,
+stations to take (the least defended first), one ship on watch at each it holds - by how the
+side stands against the others: behind, it leaves the fights it has no edge in and goes for
+what nobody is minding; ahead, it presses. Its units jump by a pilot's rules. All of it is the
+host's own reckoning: none of it is in a snapshot, a match state or a checkpoint (a device
+that takes the match over plans afresh), so no device needs to know of it. A squad of reinforcements (`squads.js`) jumps as ships leaving one place
 in a flash and dropping out of warp at the next, the ordinary remove and spawn events, so
 nothing new travels; its ships are tagged, so a checkpoint finds the squad again.
 

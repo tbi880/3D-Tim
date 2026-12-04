@@ -89,6 +89,10 @@ export class ConquestMode extends BattleRoyaleMode {
         return CONQUEST.strategy;
     }
 
+    get botBase() {
+        return CONQUEST.bots;
+    }
+
     get introSeconds() {
         return CONQUEST.intro.seconds;
     }
@@ -161,6 +165,22 @@ export class ConquestMode extends BattleRoyaleMode {
     /** What each side has mined so far (`oreMined`): the score. */
     ore() {
         return Object.fromEntries(PLAYER_FACTIONS.map((faction) => [faction, oreMined(this.held[faction])]));
+    }
+
+    /**
+     * How a side stands, for its war council (strategy.js `takeStock`): the ore it has mined and
+     * what its stations will yield in the next `stance.horizon` seconds, on top of `stance.base`
+     * - so that the first units of ore do not make anybody the leader. Everybody is told the
+     * score, so every side's is the true one.
+     */
+    standing(faction, stations, tuning = this.strategyTuning) {
+        const { horizon = 0, base = 0 } = tuning.stance ?? {};
+        return base + oreMined(this.held[faction] + this.tally()[faction] * horizon);
+    }
+
+    /** Who holds which station is the score: every side knows it of every planet. */
+    get ownersKnown() {
+        return true;
     }
 
     /** Planets each side holds now: what it mines every `CONQUEST.ore.seconds` is as many times `CONQUEST.ore.amount`. */

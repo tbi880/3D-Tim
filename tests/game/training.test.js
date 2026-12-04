@@ -136,7 +136,9 @@ test('its fleets and its computer-flown pilots are gentler; an ordinary match is
     const ordinary = createTestServer(['ann'], { start: { settings: { bots: 'fill' } } }).mode;
     assert.equal(ordinary.difficulty, BATTLE_ROYALE.difficulty);
     assert.equal(ordinary.botTuning, BATTLE_ROYALE.bots);
-    for (const bot of ordinary.bots) assert.equal(bot.tuning, BATTLE_ROYALE.bots);
+    // (A pirate's bot flies by the pirates' own entries on top: pirates.test.js.)
+    for (const bot of ordinary.bots) assert.equal(bot.tuning, ordinary.botTuningOf(bot.contestant.faction));
+    assert.equal(ordinary.botTuningOf(DAWN), BATTLE_ROYALE.bots);
 
     const { mode, server } = createTestServer(['ann'], { start: { settings: { bots: 'fill', training: DAWN } } });
     const base = BATTLE_ROYALE.difficulty;

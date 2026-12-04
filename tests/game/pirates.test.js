@@ -332,3 +332,32 @@ test('a checkpoint from before there were kits deals none: nobody is given equip
     const ann = mode.contestants.get('ann');
     assert.deepEqual([ann.faction, ann.kitted, ann.inventory.describe()], [PIRATE, false, none]);
 });
+
+test('a computer-flown pirate takes a station under a whole garrison\'s guns on its emergency shield; the other sides clear the dock first, and so does everybody in a training match', () => {
+    const { mode } = createTestServer(['ann'], { start: { settings: { bots: 'fill' } } });
+    const bots = (faction) => mode.bots.filter((bot) => bot.contestant.faction === faction);
+    assert.ok(bots(PIRATE).length > 0);
+    for (const bot of bots(PIRATE)) {
+        assert.equal(bot.tuning.brazenDock.garrison, Infinity);
+        assert.equal(bot.tuning.engageRange, BATTLE_ROYALE.bots.engageRange, 'in everything else a pirate flies as the rest do');
+        assert.ok(bot.contestant.inventory.has(EQUIPMENT.EMERGENCY_SHIELD), 'and the kit has the shield for it');
+    }
+    for (const bot of [...bots(DAWN), ...bots(UMBRA)]) assert.equal(bot.tuning, BATTLE_ROYALE.bots);
+    assert.ok(BATTLE_ROYALE.bots.brazenDock.garrison < 1, 'less than one garrison ship of the line');
+    // The whole docking fits under the shield: a pirate comes off the dock alive.
+    assert.ok(Math.max(PIRATES.station.seconds, PIRATES.station.heldSeconds) <= GEAR.emergencyShieldSeconds);
+
+    const training = createTestServer(['ann'], { start: { settings: { bots: 'fill', training: DAWN } } }).mode;
+    for (const bot of training.bots) assert.ok(!bot.tuning.brazenDock, 'nobody shows a trainee that');
+});
+
+test('in conquest no bot waits for better odds before a fight: a ship lost there is back in seconds', () => {
+    const evacuation = createTestServer(['ann'], { start: { settings: { bots: 'fill' } } }).mode;
+    const conquest = createTestServer(['ann'], { start: { mode: CONQUEST_MODE, settings: { bots: 'fill' } } }).mode;
+    assert.ok(evacuation.botTuningOf(DAWN).engageOdds > 0);
+    for (const bot of conquest.bots) {
+        assert.equal(bot.tuning.engageOdds, 0);
+        assert.ok(bot.tuning.brazenDock, 'but it takes a station on its emergency shield as anywhere');
+    }
+    assert.equal(conquest.botTuningOf(PIRATE).brazenDock.garrison, Infinity);
+});

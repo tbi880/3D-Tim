@@ -47,3 +47,16 @@ No browser: a host, two guests and computer-flown players, stepped at 60 Hz in N
 bit - run it before and after a change that is meant to leave the game as it was, and the
 digests must be the same. With `node --cpu-prof` in front it leaves a profile that Chrome's
 DevTools opens (Performance, Load profile).
+
+## Whole matches of computer-flown players
+
+```
+node tools/game-perf/bot-matches.mjs conquest 64        # from the project's folder: 64 matches, a table of what each side did
+```
+
+For judging a change to how the computer-flown players think: every seat a bot's, on a bare
+server, with wins, stations taken and lost, alarms answered, deaths and kills counted by side.
+With `--old <folder>` (the project as it was before the change) and `--new dawn`, one side
+thinks the new way and the others the old - which is what says whether a change makes a side
+better, since the sides are not built alike. `bot-matches.mjs` says how, and what to distrust.
+

@@ -582,11 +582,19 @@ export const BATTLE_ROYALE = Object.freeze({
      *   jumpCooldown  in place of `jump.cooldown`, for whoever flies as a pirate at that moment
      *   station       in place of `station.seconds` and `station.heldSeconds`, likewise: a
      *                 pirate's ship takes a station in half the time, or less
+     *   bots          how the computer flies a pirate's ship, where that differs from the rest
      */
     pirates: Object.freeze({
         kit: 1,
         jumpCooldown: 45,
         station: Object.freeze({ seconds: 5, heldSeconds: 10 }),
+        /**
+         * How a computer-flown pirate flies, in place of the same entries of `bots` (below): with
+         * an emergency shield aboard it takes a station under a whole garrison's guns too - every
+         * garrison is hostile to a pirate, none of them is ever cleared by two ships for long,
+         * and a pirate's docking is over before the shield is.
+         */
+        bots: Object.freeze({ brazenDock: Object.freeze({ slack: 5, shield: 0.3, garrison: Infinity }) }),
     }),
 
     /**
@@ -830,8 +838,58 @@ export const BATTLE_ROYALE = Object.freeze({
             lanceRange: 5000,
             lanceOffAxis: 0.4,
         }),
-        /** Seconds with nothing hostile in reach before a bot leaves a planet for work that is not urgent (strategy, below). */
-        leaveQuiet: 5,
+        /**
+         * Seconds with nothing hostile in reach before a bot leaves a planet for work that is not
+         * urgent (strategy, below). None: it goes as soon as its drive is charged, fight or no
+         * fight - where it is wanted is its side's war council's to say, and a dogfight between
+         * pilots can go on for minutes and settle nothing.
+         */
+        leaveQuiet: 0,
+        /**
+         * A bot counts the odds before it starts a fight. With less than `engageOdds` times the
+         * enemy's strength at the planet on its own side (strategy `strength`, below: its
+         * comrades, its side's garrison, itself) it does not go in: it waits out of reach -
+         * `standoffRange` metres from the nearest hostile hull - until its comrades have come,
+         * or its side's war council sends it somewhere better. It fights back all the same once
+         * it is `pressed`: hit within the last `pressedSeconds`, or something hostile within
+         * `standoffNear` metres - and a fight it is in already it sees through. A ship of another
+         * side clamped on to a station is shot at whatever the odds: it cannot fire back. A
+         * station nobody is near enough to watch (`dockClearRange`) is docked at under the
+         * enemy's nose, odds or no odds. (0: it never waits. Conquest's bots do not: there a
+         * ship lost is back in seconds, and one that waits holds nothing.)
+         */
+        engageOdds: 0.5,
+        pressedSeconds: 4,
+        standoffNear: 1800,
+        standoffRange: 3400,
+        /**
+         * Which of several hostile ships a bot goes for: the nearest, as ever - but a ship one of
+         * its comrades (a person's lock counts as much as another bot's) is already on counts as
+         * `comrade` metres nearer for each of them, a pilot's ship as up to `weak` metres nearer
+         * the less shield and hull it has left, and the one it is on already as `stick` metres
+         * nearer, so it does not flit from one to the next. A side's ships at one planet end up
+         * firing at the same mark, and at the one nearest its end.
+         */
+        focus: Object.freeze({ comrade: 700, weak: 900, stick: 300 }),
+        /** Once clamped on to a station, a bot does not let go under fire (`undockShield`) with this many seconds or fewer to go. */
+        finishDock: 4,
+        /**
+         * A bot that carries an emergency shield (equipment, above) takes a station under fire:
+         * the shield holds its hull for longer than the docking takes, less `slack` seconds (what
+         * its own shield and hull last before that), so it clamps on whoever is watching the
+         * dock and does not let go. It starts its run with at least `shield` of its shield left
+         * (or from the dock's mouth, if it is there already) - and only past pilots: with more
+         * than `garrison` of a computer-flown garrison's strength still standing there it clears
+         * that first, as ever (a station taken under a garrison's guns is no place to come back at).
+         */
+        brazenDock: Object.freeze({ slack: 5, shield: 0.3, garrison: 0.5 }),
+        /**
+         * Equipment: `gearChance` of the time a bot takes the first piece of `gear` it does not
+         * carry yet (what holds its hull on a dock first, then the chip that gets it to the next
+         * one, then what mends it); otherwise any piece, by chance.
+         */
+        gear: Object.freeze(['emergencyShield', 'overdrive', 'memoryMetal', 'nanoCoating']),
+        gearChance: 0.7,
     }),
 
     /**
@@ -843,6 +901,12 @@ export const BATTLE_ROYALE = Object.freeze({
      * hands each unit the job worth most to it, less `hopCost` for every jump on the way. A job
      * asks for `need` strength (a player's ship is 1); once that is met the next unit goes to
      * the next job, so a side does not pile everything into one place and leave the rest bare.
+     *
+     * A side also knows how it stands (`stance`): behind, it keeps out of fights it has no clear
+     * edge in and goes for the stations nobody is minding; ahead, it presses - bigger groups,
+     * braver fights, two on watch where the enemy is next door. It remembers what it last saw at
+     * a planet it has lost sight of (`memory`), sends nobody to a fight it has not gathered
+     * enough for (`commit`), and covers a comrade who is docked (`escort`).
      */
     strategy: Object.freeze({
         planInterval: 2,
@@ -873,6 +937,74 @@ export const BATTLE_ROYALE = Object.freeze({
             guardPerOrbit: 3,
             /** Added for the stargate's station, once it is within reach (`maxAhead`). */
             gate: 15,
+            /**
+             * A comrade - a person or a bot - is clamped on to a station that is not the side's,
+             * taking it, with an enemy there or the station another side's (whose alarm is
+             * sounding): the side's units cover them until it is theirs.
+             */
+            escort: 85,
+            /**
+             * Added to a station to take: `takeHeld` when another side holds it (taking it is its
+             * loss as well as the side's gain), `takeLeader` more when that side is the one doing
+             * best, `lastStation` more when the side is ahead and it is the only station that side
+             * has left (its fallen have nowhere else to come back to), `withPeople` when a person
+             * of the side is there already (the bots go along with what their people are doing),
+             * and `protected` while taking a station pays the side double (conquest).
+             */
+            takeHeld: 8,
+            takeLeader: 6,
+            lastStation: 15,
+            withPeople: 8,
+            protected: 10,
+        }),
+        /**
+         * What a fight costs: a station to take is worth `enemyCost` less for every 1 of enemy
+         * strength in the way (counted up to `costCap`), so of two stations the one with fewer
+         * defenders is taken first; and one with less than `stealMax` in the way is there for the
+         * taking - one unit is sent, however the side stands. A planet the side has never seen
+         * costs a flat `unknownCost`: not enough to keep anybody from going to look.
+         */
+        enemyCost: 10,
+        costCap: 3,
+        unknownCost: 4,
+        stealMax: 0.3,
+        /**
+         * A fight is only gone to with enough gathered for it: the units sent to a station to
+         * take, to defend or to help a comrade at, with the side's people and garrison there,
+         * must come to `commit` times the enemy's strength, or nobody is sent (and whoever is
+         * there with no other reason to be gets out). A station of the side's being taken is
+         * answered all the same - a docked ship cannot fire back - and so is a comrade who is docked.
+         */
+        commit: 0.9,
+        /**
+         * What a side remembers of a planet it no longer has eyes on: the garrison it saw there
+         * stays as it was, and the pilots it saw count for less and less over `pilots` seconds
+         * (they will have moved on). A planet it has never seen is `unknownEnemy`, as before.
+         * A ship hidden under a coating is not seen at all.
+         */
+        memory: Object.freeze({ pilots: 45 }),
+        /** A station is watched by its own garrison while that still comes to all but this much of a ship's strength. */
+        guardSlack: 0.3,
+        /**
+         * How a side stands: its standing (BattleRoyaleMode `standing`: its pilots in the match
+         * and `station` for every station it holds; conquest counts ore) against the best of the
+         * others'. Under `behindBelow` of that it is behind, over `aheadAbove` ahead (and
+         * `slack` past the line again before it changes its mind back). What changes with it:
+         *   boldness    times `boldness`, below: the fights it will look for
+         *   commit      in place of `commit`, above
+         *   enemyCost   times `enemyCost`, above: how much a defended station puts it off
+         *   overmatch   times `overmatch`, below: how much it gathers for an attack
+         *   thinGuard   only its best station keeps a watch before stations are taken
+         *   chip        an overdrive chip may be burned to jump past a planet to a station nobody is minding
+         *   guards      ships on watch at a station with enemy pilots at the next planet
+         */
+        stance: Object.freeze({
+            behindBelow: 0.75,
+            aheadAbove: 1.3,
+            slack: 0.05,
+            station: 0.5,
+            behind: Object.freeze({ boldness: 0.8, commit: 1.1, enemyCost: 1.6, overmatch: 1, thinGuard: true, chip: true }),
+            ahead: Object.freeze({ boldness: 1.2, commit: 0.8, enemyCost: 0.5, overmatch: 1.25, guards: 2 }),
         }),
         /**
          * Stations further out than this many orbits past the innermost planet still standing
@@ -895,6 +1027,8 @@ export const BATTLE_ROYALE = Object.freeze({
         maxNeed: 4,
         /** Strength wanted at a station being taken, at least. */
         dockAlarmNeed: 1.5,
+        /** The ship that is taking it is clamped on and cannot fire back: this much of the enemy's strength there is not counted when a side asks whether it can answer the alarm. */
+        dockerDiscount: 1,
         /**
          * A side only takes on a fight where the enemy is at most this many times what it can
          * bring there (all its units, and its people and garrison there) - for a station of its
@@ -906,8 +1040,24 @@ export const BATTLE_ROYALE = Object.freeze({
         gateGuards: 2,
         /** Enemy strength assumed where the side has no eyes. */
         unknownEnemy: 1,
-        /** Strength of a ship: a player's (bots included), a computer-flown capital ship, any other. */
-        strength: Object.freeze({ player: 1, capital: 1.5, other: 0.4 }),
+        /**
+         * Strength of a ship: a player's (bots included) is 1; a computer-flown one's is its
+         * class's (`classes`), or for a class not listed a capital ship's or any other's. The
+         * classes' numbers are measured, not guessed: computer-flown pilots sent against whole
+         * garrisons in headless battles (2026-12): one alone takes the Umbra's planet garrison
+         * nine times in ten and the Federation's four times in ten; two together always take
+         * either, and lose nobody. So a garrison is about one pilot's worth, the Federation's a
+         * little more and the Umbra's a little less; a mothership that never leaves its berth is
+         * next to nothing. `hull`: the share of a pilot's strength that goes with its hull - a
+         * ship with half its hull left counts for three quarters.
+         */
+        strength: Object.freeze({
+            player: 1,
+            capital: 1.5,
+            other: 0.4,
+            classes: Object.freeze({ harrier: 0.75, dart: 0.15, penumbra: 0.1, warden: 0.3, corvette: 0.15, raider: 0.08, drone: 0.04, lancer: 0.1 }),
+            hull: 0.5,
+        }),
         /** Seconds a pilot's loss at a place counts as a sign of trouble there, and since a hit that a pilot is under fire. */
         lossMemory: 30,
         underFireSeconds: 4,
@@ -934,7 +1084,9 @@ export const BATTLE_ROYALE = Object.freeze({
      *                the fleets', and the computer-flown players' of the other sides
      *   bots         the computer-flown players of all three sides (in place of the same entries
      *                of `bots`, above): slower to make up their minds, shorter on the trigger,
-     *                fewer torpedoes, and not looking as far for a fight
+     *                fewer torpedoes, not looking as far for a fight - and none of them takes a
+     *                station under fire on an emergency shield (a pirate's no more than another's):
+     *                a trainee is shown the dock being cleared first
      */
     training: Object.freeze({
         fleet: Object.freeze({ damageTaken: 0.6, enemyToughness: 0.6, enemyFireRate: 0.75, enemyBeamDamage: 0.75 }),
@@ -944,6 +1096,7 @@ export const BATTLE_ROYALE = Object.freeze({
             burst: Object.freeze([1.3, 2.3]),
             torpedoPause: Object.freeze([6, 10]),
             engageRange: 2600,
+            brazenDock: null,
         }),
         /**
          * How it is taught (modes/battleRoyale/TrainingCoach.js): by cards that stop the game at

@@ -10,7 +10,7 @@ import { isValidTarget } from '../../core/systems/targeting.js';
 import { playerBeamRange, playerTorpedoRange } from '../../core/systems/weapons.js';
 import { PLANET_STATUS } from './collapse.js';
 import { EQUIPMENT } from './equipment.js';
-import { TASK, stepToward } from './strategy.js';
+import { TASK, fightingStrength, stepToward } from './strategy.js';
 
 /**
  * Computer-flown players for the battle royale (see BATTLE_ROYALE.bots).
@@ -24,9 +24,18 @@ import { TASK, stepToward } from './strategy.js';
  * It can do nothing a player cannot, and its ship answers exactly as a player's would.
  *
  * Which planet it is at is its side's war council's to say (strategy.js): the bot jumps
- * towards the planet it is given - at once when the job is urgent (a station of its side being
- * taken, a comrade in trouble), once nothing is shooting at it otherwise - and, whatever its
- * orders, out of a planet that is about to fall in. Where it is, it does what a pilot would.
+ * towards the planet it is given - at once, on a chip if it has one, when the job is urgent (a
+ * station of its side being taken, a comrade in trouble), otherwise as soon as its drive is
+ * charged - and, whatever its orders, out of a planet that is about to fall in. Where it is, it
+ * does what a pilot would.
+ *
+ * And what a pilot who flies with others would. It fires at the ship its comrades are firing
+ * at, and at the one nearest its end (`focus`). It covers a comrade who is clamped on to a
+ * station, going for whatever is nearest them. With an emergency shield aboard it takes a
+ * station under the defenders' guns and does not let go (`brazenDock`). And where a ship lost
+ * costs its side something - the evacuation, where every one makes the next wait longer - it
+ * counts the odds before it starts a fight, and waits out of reach for its comrades when they
+ * are against it (`engageOdds`).
  */
 
 const TUNING = BATTLE_ROYALE.bots;
@@ -90,7 +99,7 @@ export class BotPilot {
         this.tuning = tuning;
         // Not all at once: each bot thinks on its own beat.
         this.thinkIn = rng() * this.tuning.thinkInterval;
-        /** What the bot is doing: { kind: 'attack', target } | { kind: 'evade', from } | { kind: 'fetch', point } | { kind: 'dock' } | { kind: 'watch' } | { kind: 'hold' }. */
+        /** What the bot is doing: { kind: 'attack', target } | { kind: 'evade', from } | { kind: 'standoff', from } | { kind: 'fetch', point } | { kind: 'dock' } | { kind: 'watch' } | { kind: 'hold' }. */
         this.goal = { kind: 'hold' };
         /** Breaking away from a target that got too close: seconds left, and which way. */
         this.breakLeft = 0;
@@ -138,8 +147,8 @@ export class BotPilot {
         return this.contestant.jump;
     }
 
-    /** As the war council sees it (strategy.js planSide `units`). */
-    describe(time) {
+    /** As the war council sees it (strategy.js planSide `units`; `tuning` is the council's own). */
+    describe(time, tuning = BATTLE_ROYALE.strategy) {
         const { mode, contestant } = this;
         const here = mode.placeOf(contestant);
         return {
@@ -147,7 +156,7 @@ export class BotPilot {
             orbit: here.orbit,
             readyIn: Math.max(0, contestant.jumpReadyAt - time),
             reach: mode.jumpReach(contestant),
-            strength: BATTLE_ROYALE.strategy.strength.player,
+            strength: fightingStrength(this.pilot.ship, tuning),
             squad: false,
             // Jumping, or clamped on to a station it is taking: that is where it is, whatever comes up.
             fixed: contestant.jump ? contestant.jump.to : contestant.dock ? here.planet.id : null,
@@ -187,8 +196,7 @@ export class BotPilot {
 
     attendToChoices() {
         const { mode, contestant, rng } = this;
-        // (Of the pieces this mode offers: the list is the whole of BOT_EQUIPMENT in the evacuation.)
-        if (contestant.inventory.picks > 0) mode.pickEquipment(contestant, pick(rng, BOT_EQUIPMENT.filter((item) => mode.equipmentOffered.includes(item))));
+        if (contestant.inventory.picks > 0) mode.pickEquipment(contestant, this.chooseEquipment());
         if (contestant.alive && contestant.points > 0) mode.spendPoints(contestant, { [pick(rng, RATING_ORDER)]: 1 });
         // Shot down: back the moment the wait is over - at the station nearest whatever its side most needs doing.
         if (!contestant.alive && contestant.respawnAt !== null && mode.server.time >= contestant.respawnAt && mode.holdsStation(contestant.faction)) {
@@ -197,20 +205,39 @@ export class BotPilot {
         }
     }
 
+    /**
+     * The piece of equipment to take: most of the time the first of `gear` it does not carry
+     * yet, otherwise any, by chance.
+     * (Of the pieces this mode offers: the list is the whole of BOT_EQUIPMENT in the evacuation.)
+     */
+    chooseEquipment() {
+        const { mode, contestant, rng, tuning } = this;
+        const offered = BOT_EQUIPMENT.filter((item) => mode.equipmentOffered.includes(item));
+        if (tuning.gear && rng() < tuning.gearChance) {
+            const lacking = tuning.gear.find((item) => offered.includes(item) && !contestant.inventory.has(item));
+            if (lacking) return lacking;
+        }
+        return pick(rng, offered);
+    }
+
     // ---- Deciding ------------------------------------------------------------------------------
 
     think(ship, world) {
-        const { mode, contestant } = this;
+        const { mode, contestant, tuning } = this;
         const place = mode.placeOf(contestant);
-        const enemy = this.nearestHostile(ship, world, place);
-        this.quietFor = enemy ? 0 : this.quietFor + this.tuning.thinkInterval;
-        const mine = place.owner === contestant.faction;
         // A dock holds one ship: while a comrade is clamped on, taking the station, this bot covers them.
         const occupant = contestant.dock ? null : mode.occupantOf(place);
         const covering = Boolean(occupant) && occupant.faction === contestant.faction;
+        const enemy = this.nearestHostile(ship, world, place, covering ? occupant.pilot.ship : null);
+        this.quietFor = enemy ? 0 : this.quietFor + tuning.thinkInterval;
+        const mine = place.owner === contestant.faction;
         // (A swallowed planet's station has gone down with it: there is nothing to dock at. Another
         // side's ship in the dock has to be shot off it first: `nearestHostile` puts it before all else.)
         const dockable = !mine && !occupant && place.status !== PLANET_STATUS.SWALLOWED;
+        // The odds here, for a bot that counts them: everything of its side's at the planet against everything hostile.
+        const countsOdds = Boolean(tuning.brazenDock) || tuning.engageOdds > 0;
+        const odds = countsOdds ? mode.councilOf(contestant.faction).oddsAt(place) : null;
+        const outmatched = odds !== null && tuning.engageOdds > 0 && odds.enemy > 0 && odds.friends < tuning.engageOdds * odds.enemy;
 
         const hop = this.nextJump(place);
         // An overdrive chip is only burned where the bot means to: further than the next orbit, or to go before its drive has charged.
@@ -218,26 +245,54 @@ export class BotPilot {
             mode.requestJump(contestant, hop.to);
             return;
         }
+        // An emergency shield aboard (or holding the hull right now) keeps a clamped-on ship alive this long, whatever is thrown at it.
+        const held = this.hullHeldFor();
         if (contestant.dock) {
-            // Docked and being shot to pieces: let go and fight. Otherwise sit it out.
-            if (enemy && ship.shieldFraction < this.tuning.undockShield) mode.undock(contestant);
+            // Docked and being shot to pieces: let go and fight - unless the station is all but taken, or
+            // will be before the emergency shield gives out. Otherwise sit it out.
+            const nearlyDone = contestant.dock.left <= Math.max(tuning.finishDock ?? -Infinity, tuning.brazenDock ? held : -Infinity);
+            if (enemy && ship.shieldFraction < tuning.undockShield && !nearlyDone) mode.undock(contestant);
             else return;
         }
-        const dockIsClear = !enemy || enemy.position.distanceTo(place.station.mouth) > this.tuning.dockClearRange;
+        const dockIsClear = !enemy || enemy.position.distanceTo(place.station.mouth) > tuning.dockClearRange;
         // A supply pod here, or about to be: worth leaving the dock for - and, if it is near enough, a fight.
-        const pod = mode.dropAt(place, this.tuning.podAhead);
-        const podNear = pod && (!enemy || ship.position.distanceTo(scratchPoint.fromArray(pod.at)) < this.tuning.podReach);
+        const pod = mode.dropAt(place, tuning.podAhead);
+        const podNear = pod && (!enemy || ship.position.distanceTo(scratchPoint.fromArray(pod.at)) < tuning.podReach);
         // Shot nearly bare: run until the shield is back. (The side's last pilot in the air does
         // not stay to fight at all: it is all that keeps the side in.)
         const running = this.goal.kind === 'evade';
         const lyingLow = this.order?.task === TASK.HIDE;
         // (And a ship whose guns are silent - its repair wave is going out - has nothing to stay for.)
-        if (enemy && (lyingLow || ship.disarmed || ship.shieldFraction < (running ? this.tuning.recoverShield : this.tuning.retreatShield))) {
+        if (enemy && (lyingLow || ship.disarmed || ship.shieldFraction < (running ? tuning.recoverShield : tuning.retreatShield))) {
             this.goal = { kind: 'evade', from: enemy };
-        } else if (podNear) {
+            return;
+        }
+        if (podNear) {
             this.goal = { kind: 'fetch', point: pod.at };
-        } else if (dockable && dockIsClear) {
+            return;
+        }
+        // The odds against it, and nothing forcing its hand: it does not start the fight. It waits
+        // out of reach until its comrades have come or its side sends it somewhere better - but a
+        // ship of another side clamped on to the station is shot at whatever the odds (it cannot
+        // fire back), and so is whoever has just hit this one, or come too near. A fight it is in
+        // already it sees through: its comrades are in it too.
+        const intruder = Boolean(enemy) && enemy === this.intruderAt(place);
+        const pressed = Boolean(enemy) && (world.time - ship.lastDamagedAt < tuning.pressedSeconds
+            || enemy.distanceToPoint(ship.position, tuning.standoffNear) < tuning.standoffNear);
+        const waiting = outmatched && !intruder && !pressed && this.goal.kind !== 'attack';
+        // Nothing hostile near the dock (anywhere at the planet, for a bot that is waiting: it will not walk into what it has not seen).
+        const dockFree = dockIsClear && (!waiting || !this.dockWatched(ship, world, place));
+        // With an emergency shield that will hold the hull until the station is taken, it clamps on
+        // under fire: nothing the defenders have can shoot it off in time. (Its comrades cover it meanwhile.)
+        // (Not into a garrison that is still standing: the station would be its side's, and no place for anybody to come back at.)
+        const brazen = Boolean(tuning.brazenDock) && dockable && held >= mode.dockSeconds(place, contestant.faction) - tuning.brazenDock.slack
+            && (ship.shieldFraction >= tuning.brazenDock.shield || place.station.inRange(ship.position))
+            && (odds === null || odds.garrison <= tuning.brazenDock.garrison);
+        if (dockable && (brazen || dockFree)) {
             this.goal = { kind: 'dock' };
+        } else if (waiting) {
+            const threat = enemy ?? this.nearestThreat(ship, world);
+            this.goal = threat ? { kind: 'standoff', from: threat } : { kind: mine || covering ? 'watch' : 'hold' };
         } else if (enemy) {
             if (this.goal.target !== enemy) world.setPlayerTarget(enemy, ship);
             this.goal = { kind: 'attack', target: enemy };
@@ -249,15 +304,54 @@ export class BotPilot {
     }
 
     /**
+     * Seconds this bot's hull is sure to hold if everything at the planet fires at it: what is
+     * left of an emergency shield that is on, or the whole of one it still carries. 0 without.
+     */
+    hullHeldFor() {
+        const { mode, contestant } = this;
+        const left = contestant.emergencyShieldUntil - mode.server.time;
+        if (left > 0) return left;
+        return contestant.inventory.has(EQUIPMENT.EMERGENCY_SHIELD) ? BATTLE_ROYALE.equipment.emergencyShieldSeconds : 0;
+    }
+
+    /** True when anything hostile and hurtable at the planet is near enough the dock to catch a ship clamped on to it. */
+    dockWatched(ship, world, place) {
+        const { mouth } = place.station;
+        const range = this.tuning.dockClearRange;
+        for (const other of world.ships) {
+            if (!isValidTarget(other) || other.invulnerable || other.cls.kind === 'module' || !areHostile(ship, other)) continue;
+            if (other.distanceToPoint(mouth, range) <= range) return true;
+        }
+        return false;
+    }
+
+    /** The nearest hostile ship at the planet, however far: what a bot that is waiting keeps away from. */
+    nearestThreat(ship, world) {
+        let best = null;
+        let bestDistance = Infinity;
+        for (const other of world.ships) {
+            if (!isValidTarget(other) || other.invulnerable || other.cls.kind === 'module' || !areHostile(ship, other)) continue;
+            const distance = other.distanceToPoint(ship.position, bestDistance);
+            if (distance < bestDistance) {
+                bestDistance = distance;
+                best = other;
+            }
+        }
+        return best;
+    }
+
+    /**
      * Where to jump now, if anywhere: `{ to, chip }` - a planet id, and whether an overdrive chip
      * may be burned to get there (whether the drive allows it is the rules' to say).
      * First, out of a planet that is falling in - or about to, or swallowed already, if its gravity
      * shield lets the drive work - whoever holds its station: always outwards, where the collapse
      * comes last; a chip, if it has one, gets it away when its drive would not be charged before
      * the planet starts to fall in. Then towards the planet its side's war council gives it: at
-     * once for something urgent (as far as an overdrive chip reaches, and with one aboard
-     * before its drive has charged), otherwise once nothing has been in reach for a moment - not
-     * out of a dogfight, and never on a chip.
+     * once for something urgent (as far as an overdrive chip reaches, and with one aboard before
+     * its drive has charged), otherwise once nothing has been in reach for `leaveQuiet` seconds
+     * (none: it goes when its drive is charged, fight or no fight - where it is wanted is the
+     * council's to say) and on a chip only where its side says so: past a planet, to a station
+     * nobody is minding.
      */
     nextJump(place) {
         const { mode, contestant } = this;
@@ -279,7 +373,9 @@ export class BotPilot {
         if (!order || order.planet === place.planet.id) return null;
         if (!order.urgent && this.quietFor < this.tuning.leaveQuiet) return null;
         const target = mode.map.orbitOf.get(order.planet);
-        return { to: mode.map.planets[stepToward(place.orbit, target, order.urgent ? mode.jumpReach(contestant) : 1)].id, chip: order.urgent };
+        // A chip is burned for something urgent - or, where its side says so, to jump past a planet to a station nobody is minding.
+        const far = Boolean(order.chip) && Math.abs(target - place.orbit) > 1;
+        return { to: mode.map.planets[stepToward(place.orbit, target, order.urgent || far ? mode.jumpReach(contestant) : 1)].id, chip: order.urgent || far };
     }
 
     /**
@@ -314,21 +410,38 @@ export class BotPilot {
      * otherwise whatever is hostile, hurtable, and within reach - or whoever shot this ship last.
      * The nearest one, except that a fighter near enough comes before any big ship: a capital
      * ship's guns are no place to fly into while its escorts are still about.
+     *
+     * A bot that flies with others (`focus`) leans towards the ship its comrades are on - their
+     * locks, a person's as much as a bot's - towards a pilot's ship that is nearly done for, and
+     * towards the one it is on already. Covering a comrade who is clamped on to the station
+     * (`cover`, their ship) it measures from them, not from itself: what is nearest the dock is
+     * what will hurt them first - and whoever is shooting at them comes before anybody.
      */
-    nearestHostile(ship, world, place) {
+    nearestHostile(ship, world, place, cover = null) {
         const intruder = this.intruderAt(place);
         if (intruder && isValidTarget(intruder) && areHostile(ship, intruder)) return intruder;
+        const { focus = null } = this.tuning;
         let best = null;
         let bestScore = Infinity;
         // (In a solar flare a bot sees no further than anybody else: World `flare`.)
         const reach = Math.min(this.tuning.engageRange, world.flare.sensorRange);
+        const from = focus && cover ? cover.position : ship.position;
+        // What the side's other pilots here have locked.
+        const marks = focus ? this.mode.membersAt(place, this.contestant.faction).filter((member) => member !== this.contestant).map((member) => member.pilot.ship.target) : null;
         for (const other of world.ships) {
             if (!isValidTarget(other) || other.invulnerable || other.cls.kind === 'module' || !areHostile(ship, other)) continue;
             // Whoever shot this ship last counts at any distance; anybody else only within reach.
-            const distance = other.distanceToPoint(ship.position, ship.lastAttacker === other ? Infinity : reach);
-            if (distance > reach && ship.lastAttacker !== other) continue;
+            const attacker = ship.lastAttacker === other || (focus !== null && cover !== null && cover.lastAttacker === other);
+            const distance = other.distanceToPoint(from, attacker ? Infinity : reach);
+            if (distance > reach && !attacker) continue;
             const small = other.cls.kind === 'fighter' && distance < this.tuning.fighterFirstRange;
-            const score = small ? distance : distance + this.tuning.engageRange;
+            let score = small ? distance : distance + this.tuning.engageRange;
+            if (focus) {
+                for (const mark of marks) if (mark === other) score -= focus.comrade;
+                if (other.isPlayer) score -= focus.weak * (1 - (other.hullFraction + other.shieldFraction) / 2);
+                if (other === this.goal.target) score -= focus.stick;
+                if (cover && cover.lastAttacker === other) score -= this.tuning.engageRange;
+            }
             if (score < bestScore) {
                 bestScore = score;
                 best = other;
@@ -354,6 +467,7 @@ export class BotPilot {
                 controls.boost = true;
                 this.steer(ship, world, scratchDesired.copy(ship.position).sub(this.goal.from.position).normalize(), controls, 1, true);
                 break;
+            case 'standoff': this.flyStandoff(ship, world, controls); break;
             case 'fetch': this.flyToPoint(ship, world, controls, scratchPoint.fromArray(this.goal.point)); break;
             case 'dock': this.flyToDock(ship, world, controls); break;
             case 'watch': this.flyToWatch(ship, world, controls); break;
@@ -362,6 +476,23 @@ export class BotPilot {
                 controls.pitch = 0;
                 controls.throttleTarget = 0;
         }
+    }
+
+    /**
+     * Waiting for the odds to turn: out of reach of the nearest hostile hull (`standoffRange`),
+     * engines idle - and away from it, under the afterburner if it is close, when it comes nearer.
+     */
+    flyStandoff(ship, world, controls) {
+        const { from } = this.goal;
+        const distance = from.distanceToPoint(ship.position, this.tuning.standoffRange);
+        if (distance >= this.tuning.standoffRange) {
+            controls.yaw = 0;
+            controls.pitch = 0;
+            controls.throttleTarget = 0;
+            return;
+        }
+        controls.boost = distance < this.tuning.standoffNear && ship.boost > 0.3;
+        this.steer(ship, world, scratchDesired.copy(ship.position).sub(from.position).normalize(), controls, 1, true);
     }
 
     /** An attack run: close in firing, break away when too close, come round again. */

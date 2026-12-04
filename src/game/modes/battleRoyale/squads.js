@@ -62,15 +62,15 @@ export class Squad {
         this.ships = this.ships.filter((ship) => ship.alive);
     }
 
-    /** As the war council sees it (strategy.js planSide `units`). */
-    describe(time) {
+    /** As the war council sees it (strategy.js planSide `units`; `tuning` is the council's own). */
+    describe(time, tuning = undefined) {
         const fixed = this.jump ? this.jump.to : time < this.committedUntil ? this.place.planet.id : null;
         return {
             key: this.key,
             orbit: this.place.orbit,
             readyIn: Math.max(0, this.readyAt - time),
             reach: 1,
-            strength: this.ships.reduce((sum, ship) => sum + shipStrength(ship), 0),
+            strength: this.ships.reduce((sum, ship) => sum + shipStrength(ship, tuning), 0),
             squad: true,
             fixed,
         };

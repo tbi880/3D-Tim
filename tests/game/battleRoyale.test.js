@@ -19,8 +19,9 @@ import { BR_EVENT, BR_REQUEST, DOCK_END, DOCK_REFUSAL, JUMP_REFUSAL, RESPAWN_REF
 import { MATCH_ACTION, MATCH_PANEL } from '../../src/game/modes/battleRoyale/BattleRoyalePresenter.js';
 import { jumpChoice, rosterBySide, sanitizeBattleRoyaleState, stationAlarms, watchedPilot } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
 import { PLANET_STATUS } from '../../src/game/modes/battleRoyale/collapse.js';
-import { EQUIPMENT } from '../../src/game/modes/battleRoyale/equipment.js';
+import { EQUIPMENT, Inventory } from '../../src/game/modes/battleRoyale/equipment.js';
 import { GATE_TAG, STATION_TAG } from '../../src/game/modes/battleRoyale/station.js';
+import { TASK } from '../../src/game/modes/battleRoyale/strategy.js';
 import { MATCH_PHASE } from '../../src/game/net/match/matchState.js';
 import { WORLD_EVENT } from '../../src/game/net/protocol.js';
 import { createTestMatch, createTestServer, plainHolds, shipOf } from './support/matchHarness.js';
@@ -2674,8 +2675,12 @@ test('a bot shot down comes back the moment its wait is over, at the station it 
     const game = withBots(['ann']);
     const bot = game.bots[0];
     game.alone(bot, THIRD);
-    game.place(FOURTH).owner = bot.faction;
-    game.place(SECOND).owner = bot.faction;
+    for (const planet of [FOURTH, SECOND]) {
+        const place = game.place(planet);
+        place.owner = bot.faction;
+        // (Held, and quiet: a garrison of another side still there would be the side's most pressing job, and a bot comes back nearest that.)
+        for (const ship of [...place.zone.world.ships]) if (!ship.isPlayer && ship.faction !== FACTION.NEUTRAL) place.zone.world.removeShip(ship);
+    }
     destroyShip(game.place(THIRD).zone.world, bot.pilot.ship, null);
     game.run(BATTLE_ROYALE.respawn.wait - 0.5);
     assert.equal(bot.alive, false);
@@ -3010,6 +3015,188 @@ test('a bot that reaches the dock a moment after another ship clamped on waits i
 
     assert.equal(contestant.dock, null);
     assert.deepEqual(heard, []);
+});
+
+// ---- Flying with others: odds, equipment and comrades (bots.js) ------------------------------
+
+/**
+ * A bot alone at the third planet's station - nobody's, its garrison gone - `distance` metres
+ * down the approach lane from the dock, carrying exactly `gear`; and Ann, of the side
+ * `annSide` says ('other': not the bot's; 'same': the bot's), parked `annAt` metres down the
+ * same lane, nobody at her controls. Nothing has been thought yet.
+ */
+function botAtDock({ gear = [], distance = 1500, annSide = 'other', annAt = 200 } = {}) {
+    const game = withBots(['ann']);
+    const { mode, server } = game;
+    const [ann] = game.people;
+    const contestant = game.bots.find((bot) => bot.faction !== PIRATE && (annSide === 'same') === (bot.faction === ann.faction));
+    const bot = mode.bots.find((brain) => brain.contestant === contestant);
+    contestant.inventory = new Inventory({ picks: 0, stack: GEAR.stack });
+    for (const item of gear) contestant.inventory.give(item);
+    const ship = game.alone(contestant, THIRD);
+    const place = game.place(THIRD);
+    const lane = place.station.mouth.clone().sub(place.station.berth).normalize();
+    const downLane = (metres) => place.station.mouth.clone().addScaledVector(lane, -metres);
+    ship.position.copy(downLane(distance));
+    lookRotation(lane, ship.quaternion);
+    const annShip = mode.launch(ann, place, { warpIn: false });
+    annShip.position.copy(downLane(annAt)).add(new Vector3(0, 150, 0));
+    annShip.velocity.set(0, 0, 0);
+    server.pilots.get('ann').lastInputAt = -Infinity;
+    // Its side's war council has nothing to say in these scenes.
+    mode.councilOf(contestant.faction).planIn = 1e9;
+    return { game, mode, bot, contestant, ship, place, ann, annShip, downLane, world: place.zone.world };
+}
+
+test('a bot that carries an emergency shield takes a station under another pilot\'s guns, and does not let go', () => {
+    const { game, bot, contestant, ship, place } = botAtDock({ gear: [EQUIPMENT.EMERGENCY_SHIELD] });
+    game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(bot.goal.kind, 'dock', 'whoever is watching the dock');
+    for (let second = 0; second < 40 && !contestant.dock; second++) game.run(1);
+    assert.ok(contestant.dock, 'clamped on');
+    // Shot bare while it is clamped on: the emergency shield will hold the hull for longer than the docking takes.
+    ship.shield = 0;
+    game.run(BOTS.thinkInterval * 2 + 0.1);
+    assert.ok(contestant.dock || place.owner === contestant.faction, 'it holds on');
+    for (let second = 0; second < STATION.seconds + 2 && place.owner !== contestant.faction; second++) {
+        ship.shield = 0;
+        game.run(1);
+    }
+    assert.equal(place.owner, contestant.faction, 'and the station is its side\'s');
+});
+
+test('without an emergency shield a bot deals with the pilot at the dock first - and so does one with a shield while a garrison stands', () => {
+    const bare = botAtDock();
+    bare.game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(bare.bot.goal.kind, 'attack');
+    assert.equal(bare.bot.goal.target, bare.annShip);
+
+    const guarded = botAtDock({ gear: [EQUIPMENT.EMERGENCY_SHIELD], annAt: 6000 });
+    const enemy = guarded.contestant.faction === UMBRA ? DAWN : UMBRA;
+    const frigate = guarded.world.spawnShip('harrier', { faction: enemy, position: guarded.downLane(300).add(new Vector3(400, 0, 0)), aiMode: 'hold' });
+    assert.ok(BATTLE_ROYALE.strategy.strength.classes.harrier > BOTS.brazenDock.garrison);
+    guarded.game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(guarded.bot.goal.kind, 'attack', 'a station taken under a garrison\'s guns is no place to come back at');
+    assert.equal(guarded.bot.goal.target, frigate);
+});
+
+test('a bot fires at the ship its comrades are on: a person\'s lock counts like another bot\'s', () => {
+    const { game, bot, contestant, ship, annShip, world, place } = botAtDock({ annSide: 'same', distance: 2600, annAt: 3000 });
+    place.owner = contestant.faction;
+    const enemy = contestant.faction === UMBRA ? DAWN : UMBRA;
+    const ahead = (metres) => ship.position.clone().addScaledVector(place.station.mouth.clone().sub(ship.position).normalize(), metres);
+    const near = world.spawnShip('drone', { faction: enemy, position: ahead(1000), aiMode: 'hold' });
+    const far = world.spawnShip('drone', { faction: enemy, position: ahead(1000 + BOTS.focus.comrade - 200), aiMode: 'hold' });
+    game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(bot.goal.target, near, 'the nearest, with nobody else to go by');
+
+    world.setPlayerTarget(far, annShip);
+    // (Not the one it is on already, only because it is on it.)
+    bot.goal = { kind: 'hold' };
+    game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(bot.goal.target, far, 'the one Ann has locked');
+});
+
+test('a bot covering a comrade who is clamped on goes for what is nearest them, not nearest itself', () => {
+    const { game, mode, bot, contestant, ship, ann, annShip, world, place, downLane } = botAtDock({ annSide: 'same', distance: 2400, annAt: 0 });
+    annShip.position.copy(place.station.mouth);
+    mode.requestDock(ann);
+    assert.ok(ann.dock, 'Ann is taking the station');
+    ann.dock.left = 1e6;
+    const enemy = contestant.faction === UMBRA ? DAWN : UMBRA;
+    const byTheBot = world.spawnShip('drone', { faction: enemy, position: ship.position.clone().add(new Vector3(0, 300, 0)), aiMode: 'hold' });
+    const byTheDock = world.spawnShip('drone', { faction: enemy, position: downLane(500), aiMode: 'hold' });
+    game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(bot.goal.kind, 'attack');
+    assert.equal(bot.goal.target, byTheDock);
+    assert.ok(byTheBot.alive);
+});
+
+test('a bot that is badly outnumbered does not start the fight: it waits out of reach until a comrade has come - but fights back once it is hit', () => {
+    // A frigate, two fighters and Ann of another side by the dock; the bot comes in alone.
+    const scene = () => {
+        const made = botAtDock({ distance: 2600 });
+        const enemy = made.contestant.faction === UMBRA ? DAWN : UMBRA;
+        made.world.spawnShip('harrier', { faction: enemy, position: made.downLane(100).add(new Vector3(500, 0, 0)), aiMode: 'hold' });
+        for (const side of [-1, 1]) made.world.spawnShip('dart', { faction: enemy, position: made.downLane(300).add(new Vector3(300 * side, 200, 0)), aiMode: 'hold' });
+        return made;
+    };
+    const { game, mode, bot, contestant, ship, place } = scene();
+    const odds = mode.councilOf(contestant.faction).oddsAt(place);
+    assert.ok(odds.friends < BOTS.engageOdds * odds.enemy, `${odds.friends} against ${odds.enemy}`);
+    game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(bot.goal.kind, 'standoff');
+    game.run(20);
+    assert.equal(bot.goal.kind, 'standoff', 'still waiting');
+    assert.ok(bot.goal.from.distanceToPoint(ship.position) >= BOTS.standoffNear, 'out of reach');
+    assert.equal(ship.shield, ship.maxShield, 'and nothing has touched it');
+
+    // A comrade drops out of warp beside it: two of them will do.
+    const comrade = game.bots.find((other) => other !== contestant && other.faction === contestant.faction);
+    mode.bots = mode.bots.filter((brain) => brain.contestant !== comrade);
+    comrade.pilot.zone.world.removeShip(comrade.pilot.ship);
+    mode.launch(comrade, place, { warpIn: false }).position.copy(ship.position).add(new Vector3(0, 200, 0));
+    game.run(BOTS.thinkInterval + 0.4);
+    assert.notEqual(bot.goal.kind, 'standoff', 'in it goes');
+    for (let second = 0; second < 40 && bot.goal.kind !== 'attack'; second++) game.run(1);
+    assert.equal(bot.goal.kind, 'attack');
+
+    // Alone again in the same place, but hit: it does not sit still to be shot.
+    const pressed = scene();
+    pressed.game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(pressed.bot.goal.kind, 'standoff');
+    pressed.ship.lastDamagedAt = pressed.world.time;
+    pressed.game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(pressed.bot.goal.kind, 'attack');
+});
+
+test('a bot ordered elsewhere goes when its drive is ready, fight or no fight', () => {
+    const { game, mode, bot, contestant, ship, world, place } = botAtDock({ annAt: 6000 });
+    place.owner = contestant.faction;
+    const enemy = contestant.faction === UMBRA ? DAWN : UMBRA;
+    world.spawnShip('drone', { faction: enemy, position: ship.position.clone().add(new Vector3(0, 0, -900)), aiMode: 'hold' });
+    game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(bot.goal.kind, 'attack');
+    mode.councilOf(contestant.faction).orders.set(contestant.pilot.id, { planet: FOURTH, task: TASK.TAKE, urgent: false });
+    contestant.jumpReadyAt = 0;
+    game.run(BOTS.thinkInterval + 0.1);
+    assert.equal(contestant.jump?.to, FOURTH);
+});
+
+test('a bot takes the piece of equipment it lacks most, most of the time', () => {
+    const { bot, contestant } = botAtDock();
+    const [first, second] = BOTS.gear;
+    assert.deepEqual([first, second], [EQUIPMENT.EMERGENCY_SHIELD, EQUIPMENT.OVERDRIVE], 'what keeps it alive on a dock, then what gets it to the next one');
+    bot.rng = () => 0;
+    assert.equal(bot.chooseEquipment(), first);
+    contestant.inventory.give(first);
+    assert.equal(bot.chooseEquipment(), second);
+    bot.rng = () => 0.999;
+    assert.ok(Object.values(EQUIPMENT).includes(bot.chooseEquipment()), 'and now and then anything');
+});
+
+test('a side remembers what it saw at a planet it has left: the garrison as it was, the pilots for a while', () => {
+    const { game, mode, contestant, world, place, downLane, annShip } = botAtDock({ annAt: 3000 });
+    const { strength, memory } = BATTLE_ROYALE.strategy;
+    const enemy = contestant.faction === UMBRA ? DAWN : UMBRA;
+    world.spawnShip('harrier', { faction: enemy, position: downLane(5000), aiMode: 'hold' });
+    const council = mode.councilOf(contestant.faction);
+    const here = () => council.survey().places.find((each) => each.id === place.planet.id);
+    assert.ok(annShip.alive);
+    assert.equal(here().enemy, strength.player + strength.classes.harrier, 'seen: a pilot and a frigate');
+    assert.equal(council.oddsAt(place).enemy, strength.player + strength.classes.harrier);
+    assert.equal(council.oddsAt(place).garrison, strength.classes.harrier);
+
+    // The bot jumps on; nobody of its side is left to see.
+    contestant.pilot.zone.world.removeShip(contestant.pilot.ship);
+    mode.launch(contestant, game.place(FOURTH), { warpIn: false });
+    assert.equal(mode.sideSees(place, contestant.faction), false);
+    assert.equal(here().enemy, strength.player + strength.classes.harrier, 'a moment later: as it was');
+    game.server.time += memory.pilots / 2;
+    assert.ok(Math.abs(here().enemy - (strength.player / 2 + strength.classes.harrier)) < 0.01, 'half the time on: the pilot may have gone');
+    game.server.time += memory.pilots;
+    assert.equal(here().enemy, strength.classes.harrier, 'later: the garrison is all it counts on');
+    assert.equal(here().enemyPilots, 0);
 });
 
 test('whole matches of bots play to a decision without anybody at a keyboard', () => {

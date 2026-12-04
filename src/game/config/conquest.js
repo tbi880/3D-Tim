@@ -44,7 +44,21 @@ export const CONQUEST = Object.freeze({
         maxAhead: Infinity,
         gateGuards: 1,
         lieLow: false,
+        /**
+         * How a side stands is the ore (ConquestMode `standing`): what it has mined and what its
+         * stations will yield in the next `horizon` seconds, on top of `base`. With six stations
+         * and three sides the count swings further than pilots do, so the lines are drawn wider.
+         */
+        stance: Object.freeze({ ...BATTLE_ROYALE.strategy.stance, behindBelow: 0.7, aheadAbove: 1.4, horizon: 90, base: 12 }),
     }),
+    /**
+     * How the computer-flown players fly (modes/battleRoyale/bots.js), in place of the same
+     * entries of `BATTLE_ROYALE.bots`: nobody is out of a conquest match and a ship that is lost
+     * is back in seconds, at a station of its side's - so a bot does not wait for better odds
+     * before a fight. What it holds is what counts, and a ship that waits holds nothing.
+     * (Measured, in whole matches against bots that waited: those lost.)
+     */
+    bots: Object.freeze({ ...BATTLE_ROYALE.bots, engageOdds: 0 }),
     /**
      * What happens to the whole system during a match (`BATTLE_ROYALE.events`): in a quarter of
      * an hour there is time for two of them, a few minutes apart - whichever two chance draws of

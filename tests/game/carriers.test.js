@@ -96,9 +96,10 @@ test('a mothership holds station outside the ring, clear of the hull, the gate a
     }
 });
 
-test('the batteries count with the ship they are on; the mothership as a ship of the line', () => {
+test('the batteries count with the ship they are on; the mothership for next to nothing: it never leaves its berth', () => {
     const { ship, world } = carrierAt('cinder');
-    assert.equal(shipStrength(ship), BATTLE_ROYALE.strategy.strength.capital);
+    assert.equal(shipStrength(ship), BATTLE_ROYALE.strategy.strength.classes.penumbra);
+    assert.ok(shipStrength(ship) < BATTLE_ROYALE.strategy.strength.player / 2);
     for (const battery of world.ships.filter((other) => other.parent === ship)) assert.equal(shipStrength(battery), 0);
 });
 

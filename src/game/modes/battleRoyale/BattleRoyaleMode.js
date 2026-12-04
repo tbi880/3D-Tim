@@ -28,7 +28,7 @@ import { callReinforcements, planGarrisons, stationGarrison } from './garrisons.
 import { StarMap } from './starMap.js';
 import { Squad, restoreSquads, squadIdOf, squadTag } from './squads.js';
 import { GATE_TAG, buildGate, buildStation, findStation, ghostStation, stationPose } from './station.js';
-import { WarCouncil, shipStrength } from './strategy.js';
+import { WarCouncil } from './strategy.js';
 
 const scratchOffset = new Vector3();
 const scratchFall = {};
@@ -169,8 +169,10 @@ export class BattleRoyaleMode {
         this.training = PLAYER_FACTIONS.includes(info.settings.training) ? info.settings.training : null;
         /** The damage profile of every place (config/gameConfig.js DIFFICULTY `versus`): the match's own until `setup` knows of a trainee. */
         this.difficulty = BATTLE_ROYALE.difficulty;
-        /** How the computer-flown players fly (BATTLE_ROYALE.bots): gentler in a training match. */
-        this.botTuning = this.training ? Object.freeze({ ...BATTLE_ROYALE.bots, ...BATTLE_ROYALE.training.bots }) : BATTLE_ROYALE.bots;
+        /** How the computer-flown players fly (`botBase`): gentler in a training match. */
+        this.botTuning = this.training ? Object.freeze({ ...this.botBase, ...BATTLE_ROYALE.training.bots }) : this.botBase;
+        /** The same for a pirate's bot (`botTuningOf`), once one has been asked for. */
+        this.pirateBotTuning = null;
         this.pace = BATTLE_ROYALE.paces[info.settings.pace] ?? BATTLE_ROYALE.paces[BATTLE_ROYALE.defaultPace];
         /** Seconds of introduction left; nobody is in the system until it reaches zero. */
         this.introLeft = info.settings.intro === 'skip' ? 0 : this.introSeconds;
@@ -228,6 +230,22 @@ export class BattleRoyaleMode {
     /** The pieces of equipment a pilot can choose in this mode (equipment.js). */
     get equipmentOffered() {
         return equipmentOffered(this.modeId);
+    }
+
+    /** How this mode's computer-flown players fly (bots.js): BATTLE_ROYALE.bots. */
+    get botBase() {
+        return BATTLE_ROYALE.bots;
+    }
+
+    /**
+     * How a computer-flown player of `faction` flies: as every bot of the match does - but a
+     * pirate's by the pirates' own entries on top (BATTLE_ROYALE.pirates `bots`; not in a
+     * training match, where everybody is gentler).
+     */
+    botTuningOf(faction) {
+        if (!isPirate(faction) || this.training) return this.botTuning;
+        this.pirateBotTuning ??= Object.freeze({ ...this.botTuning, ...BATTLE_ROYALE.pirates.bots });
+        return this.pirateBotTuning;
     }
 
     /** How the side's computer-flown units are sent about (strategy.js): BATTLE_ROYALE.strategy. */
@@ -327,7 +345,7 @@ export class BattleRoyaleMode {
             const contestant = new Contestant(pilot, faction);
             this.contestants.set(pilot.id, contestant);
             this.issueKit(contestant);
-            if (pilot.bot) this.bots.push(new BotPilot(this, contestant, rng, this.botTuning));
+            if (pilot.bot) this.bots.push(new BotPilot(this, contestant, rng, this.botTuningOf(contestant.faction)));
             this.sidesAtStart.add(faction);
             // A side starts together, the pirates like the rest.
             if (!startOf.has(faction)) startOf.set(faction, this.pickStart(faction, garrisons, new Set(startOf.values())));
@@ -551,7 +569,7 @@ export class BattleRoyaleMode {
                 this.armEmergencyShield(contestant);
             }
             this.contestants.set(pilot.id, contestant);
-            if (pilot.bot) this.bots.push(new BotPilot(this, contestant, rng, this.botTuning));
+            if (pilot.bot) this.bots.push(new BotPilot(this, contestant, rng, this.botTuningOf(contestant.faction)));
         }
         // The reinforcements are found again by the tags on their ships; the councils plan afresh.
         this.squads = restoreSquads(this, data.squads);
@@ -1685,6 +1703,25 @@ export class BattleRoyaleMode {
     }
 
     /**
+     * How a side stands, for its war council to weigh against the others' (strategy.js
+     * `takeStock`): its pilots still in the match - flying or waiting to come back - and
+     * `stance.station` for every station it holds. `stations` is the council's count: its own
+     * side's, or as many of another side's as it knows of.
+     */
+    standing(faction, stations, tuning = this.strategyTuning) {
+        let pilots = 0;
+        for (const contestant of this.contestants.values()) {
+            if (contestant.faction === faction && !contestant.pilot.gone) pilots += 1;
+        }
+        return pilots + (tuning.stance?.station ?? 0) * stations;
+    }
+
+    /** True where every side is told who holds which station (it is the score: conquest). Here a side only knows of those it has eyes on. */
+    get ownersKnown() {
+        return false;
+    }
+
+    /**
      * True when a side has eyes on a planet: a pilot of theirs there, the station theirs, or
      * a beacon of theirs. (What a side's players are shown of a planet follows the same rule: describePlace.)
      */
@@ -1726,7 +1763,7 @@ export class BattleRoyaleMode {
         const place = this.places.get(zone.id);
         this.reportKill(place, ship, killer, weapon);
         // A pilot or a reinforcement lost is a sign of trouble there, for the side's war council.
-        if (place && (victim || squadIdOf(ship) !== null)) this.councilOf(victim?.faction ?? ship.faction).noteLoss(place, shipStrength(ship));
+        if (place && (victim || squadIdOf(ship) !== null)) this.councilOf(victim?.faction ?? ship.faction).noteLoss(place, ship);
         if (victim) {
             victim.alive = false;
             victim.deaths += 1;
