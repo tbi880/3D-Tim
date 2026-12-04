@@ -727,7 +727,7 @@ export const BATTLE_ROYALE = Object.freeze({
      *              pirate, leaves one of the spoils, by chance, in its wreck (one that has taken
      *              its station leaves nothing): there once the hull's end has played out (config/gameConfig.js
      *              EFFECTS `breakupSeconds`: after the great explosion), for `seconds`, and the first
-     *              pilot of another side to come within `range` metres of it has it. `beam`,
+     *              pilot to come within `range` metres of it has it - of any side, a pirate too. `beam`,
      *              `size`: how it is drawn (as a supply pod is, `events.drop`).
      */
     raid: Object.freeze({

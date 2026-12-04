@@ -2070,7 +2070,8 @@ export class BattleRoyaleMode {
 
     /**
      * What the wrecks left: each is there once its hull's end has played out, gone with its planet
-     * or when its time is up - and taken by the first pilot within reach who is not a pirate.
+     * or when its time is up - and taken by the first pilot within reach, of whatever side (the
+     * pirates may have their own back).
      * @returns {boolean} whether anything came of it
      */
     updateLoot() {
@@ -2097,7 +2098,7 @@ export class BattleRoyaleMode {
             let nearest = range;
             for (const contestant of this.contestants.values()) {
                 const ship = contestant.pilot.ship;
-                if (!contestant.alive || contestant.pilot.gone || isPirate(contestant.faction) || !ship?.alive || ship.arriving || contestant.pilot.zone !== place.zone) continue;
+                if (!contestant.alive || contestant.pilot.gone || !ship?.alive || ship.arriving || contestant.pilot.zone !== place.zone) continue;
                 const distance = ship.distanceToPoint(loot.at, range);
                 if (distance <= nearest) {
                     nearest = distance;

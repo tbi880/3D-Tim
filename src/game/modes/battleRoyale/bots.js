@@ -263,8 +263,8 @@ export class BotPilot {
         // A supply pod here, or about to be: worth leaving the dock for - and, if it is near enough, a fight.
         const pod = mode.dropAt(place, tuning.podAhead);
         const podNear = pod && (!enemy || ship.position.distanceTo(scratchPoint.fromArray(pod.at)) < tuning.podReach);
-        // What the wreck of a pirate battleship has left here is fetched the same way, by whoever may take it.
-        const loot = tuning.raidFocus != null && !isPirate(contestant.faction) ? mode.lootAt(place) : null;
+        // What the wreck of a pirate battleship has left here is fetched the same way - by a pirate too: it is anybody's.
+        const loot = tuning.raidFocus != null ? mode.lootAt(place) : null;
         const lootNear = loot && (!enemy || ship.position.distanceTo(loot.at) < tuning.podReach);
         // Shot nearly bare: run until the shield is back. (The side's last pilot in the air does
         // not stay to fight at all: it is all that keeps the side in.)

@@ -553,7 +553,7 @@ export function raidText(t, raid, faction, planetId, where = 'here') {
  * The battleship at the planet the pilot flies at (`planetId`; or the pilot they watch), a
  * pirate's own side's wherever they are, and those at stations the pilot's side holds elsewhere (`urgent`: it is their station that is
  * about to be plundered - shown like a station being taken). Then what a battleship's wreck
- * has left here, for a pilot who may take it (not a pirate).
+ * has left here: it is anybody's who gets to it.
  */
 export function raidAlerts(t, match, planetId) {
     const you = match?.you;
@@ -568,7 +568,7 @@ export function raidAlerts(t, match, planetId) {
             const mine = planet.owner === you.faction && !isPirate(you.faction);
             if (text) lines.push({ key: `raid-${planet.id}`, text, tone: EVENT_TONE.RAID, urgent: mine });
         }
-        if (here && planet.loot && !isPirate(you.faction)) {
+        if (here && planet.loot) {
             lines.push({ key: `loot-${planet.id}`, text: t('mp.loot.alert', { item: t(`mp.equipment.${planet.loot.item}.name`), seconds: planet.loot.left }), tone: EVENT_TONE.SUPPLY, urgent: false });
         }
     }

@@ -582,10 +582,8 @@ export class BattleRoyalePresenter {
                 break;
             }
             case BR_EVENT.LOOT:
-                if (!isPirate(this.client.state?.you?.faction)) {
-                    session.showToast('mp.loot.dropped', { item: equipmentName(data?.item), seconds: Number(data?.seconds) || 0 });
-                    session.playCue(CUE.SUPPLY);
-                }
+                session.showToast('mp.loot.dropped', { item: equipmentName(data?.item), seconds: Number(data?.seconds) || 0 });
+                session.playCue(CUE.SUPPLY);
                 break;
             case BR_EVENT.LOOT_TAKEN:
                 if (data?.you) {
@@ -597,7 +595,7 @@ export class BattleRoyalePresenter {
                 }
                 break;
             case BR_EVENT.LOOT_GONE:
-                if (!isPirate(this.client.state?.you?.faction)) session.showToast('mp.loot.gone');
+                session.showToast('mp.loot.gone');
                 break;
             case BR_EVENT.SPOILS_LOST:
                 session.showToast('mp.spoils.lost');
@@ -1032,7 +1030,7 @@ export class BattleRoyalePresenter {
     /**
      * What the wreck of a pirate battleship has left at the planet the player flies at (`at`), if
      * anything: drawn as a pod in the pirates' colour (World `supplyPod` with a `tint`) - and,
-     * for a pilot who may take it (anybody but a pirate), with the HUD's marker on it. Not in
+     * for a pilot in a ship (of any side: it is anybody's), with the HUD's marker on it. Not in
      * the replay of a flight.
      */
     followLoot(at) {
@@ -1040,7 +1038,7 @@ export class BattleRoyalePresenter {
         const { world } = session;
         const state = this.client?.state;
         const loot = this.client.replay ? null : state?.planets?.find((planet) => planet.id === at)?.loot ?? null;
-        const mayTake = Boolean(loot) && Boolean(state?.you?.alive) && !isPirate(state.you.faction);
+        const mayTake = Boolean(loot) && Boolean(state?.you?.alive);
         if (!loot) world.supplyPod = null;
         else {
             const { size, beam } = BATTLE_ROYALE.raid.loot;

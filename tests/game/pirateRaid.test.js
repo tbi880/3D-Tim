@@ -541,7 +541,7 @@ test('the turrets leave great hulls to the beam and the torpedoes, and reach no 
 
 // ---- Its wreck -----------------------------------------------------------------------------------
 
-test('a battleship shot down by another side leaves one of the spoils in its wreck, for the first of them to reach it', () => {
+test('a battleship shot down by another side leaves one of the spoils in its wreck, for the first pilot to reach it', () => {
     const game = arrange({ pip: [PIRATE, THIRD], ann: [DAWN, THIRD], bo: [UMBRA, THIRD] });
     const world = game.world(THIRD);
     const raid = game.call('pip');
@@ -570,11 +570,7 @@ test('a battleship shot down by another side leaves one of the spoils in its wre
     assert.equal(shown.item, loot.item);
     assert.ok(new Vector3().fromArray(shown.at).distanceTo(where) < 2);
 
-    // A pirate cannot have it back; the first pilot of another side within reach has it.
-    game.ship('pip').position.copy(where);
-    game.run(0.5, FRAME);
-    assert.equal(game.who('pip').spoils, 0);
-    assert.equal(game.mode.loot.length, 1);
+    // The first pilot within reach has it.
     game.ship('bo').position.copy(where).add(new Vector3(RAID.loot.range - 20, 0, 0));
     game.run(0.2, FRAME);
 
@@ -588,7 +584,7 @@ test('a battleship shot down by another side leaves one of the spoils in its wre
     assert.deepEqual(game.state('bo').you.spoils, [loot.item]);
 });
 
-test('a garrison\'s kill leaves loot too; a pirate\'s own guns and the black hole leave none; and loot nobody takes is gone in time', () => {
+test('a garrison\'s kill leaves loot too, and a pirate may take it back; a pirate\'s own guns and the black hole leave none; loot nobody takes is gone in time', () => {
     const game = arrange({ pip: [PIRATE, THIRD], pat: [PIRATE, FOURTH], ann: [DAWN, THIRD] });
     const world = game.world(THIRD);
     let raid = game.call('pip');
@@ -600,6 +596,17 @@ test('a garrison\'s kill leaves loot too; a pirate\'s own guns and the black hol
     game.run(2, FRAME);
     assert.equal(game.mode.loot.length, 0, 'gone');
     assert.deepEqual(game.told('ann', BR_EVENT.LOOT_GONE), [{ planet: THIRD }]);
+
+    // What another side shot down a pirate may take back: it is anybody's who gets to it.
+    raid = game.call('pip');
+    const wreck = raid.ship.position.clone();
+    destroyShip(world, raid.ship, dart);
+    game.ship('pip').position.copy(wreck);
+    game.run(WRECK_SECONDS + 0.5, FRAME);
+    assert.equal(game.mode.loot.length, 0);
+    assert.equal(spoilsOf(game.who('pip').spoils).length, 1, 'fitted to the pirate\'s ship');
+    assert.equal(game.told('pip', BR_EVENT.LOOT_TAKEN).at(-1).you, true);
+    game.ship('pip').position.set(0, 20000, 0);
 
     raid = game.call('pip');
     destroyShip(world, raid.ship, game.ship('pip'));
