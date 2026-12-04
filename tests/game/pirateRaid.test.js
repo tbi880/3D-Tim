@@ -8,6 +8,7 @@ import { SPOIL, SPOILS, SPOIL_BIT, SPOIL_ORDER, WEAPONS, spoilsMask, spoilsOf } 
 import { GAME_EVENTS } from '../../src/game/core/EventBus.js';
 import { World } from '../../src/game/core/World.js';
 import { destroyShip } from '../../src/game/core/systems/damage.js';
+import { startErosion } from '../../src/game/core/systems/erosion.js';
 import { IDLE_CONTROLS } from '../../src/game/core/systems/playerFlight.js';
 import { BR_EVENT, BR_REQUEST, RAID_VOTE_RESULT, SUMMON_REFUSAL } from '../../src/game/modes/battleRoyale/battleRoyaleProtocol.js';
 import { GEAR_STATE, describeLoadout, raidAlerts, sanitizeBattleRoyaleState } from '../../src/game/modes/battleRoyale/battleRoyaleState.js';
@@ -717,6 +718,37 @@ test('how fast a pilot\'s ship is eaten goes by the power they have set: 3% on a
         assert.ok(Math.abs(lost - all * share) < 1e-6, `${mode}: ${lost} of ${all}`);
         assert.equal(victim.lastAttacker, source, 'it is the launcher\'s damage');
     }
+});
+
+test('erosion stacks: every further warhead that lands adds its share and starts the three seconds again for all of them', () => {
+    const world = new World({ seed: 5 });
+    world.difficulty = BATTLE_ROYALE.difficulty;
+    const source = world.spawnShip('kestrel', { position: [0, 0, 0], pilotId: 'ann', faction: DAWN, local: false });
+    const victim = world.spawnShip('kestrel', { position: [0, 500, 0], pilotId: 'bo', faction: UMBRA, local: false });
+    victim.maxHull = 1e6;
+    victim.hull = 1e6;
+    victim.maxShield = 0;
+    victim.shield = 0;
+    const share = SPOILS.erosion.perSecond.balanced;
+    const lostIn = (seconds) => {
+        const before = victim.hull;
+        for (let step = 0; step < Math.round(seconds / FRAME); step++) world.update(FRAME, IDLE_CONTROLS);
+        return (before - victim.hull) / victim.maxHull;
+    };
+    startErosion(victim, source, WEAPONS.erosionTorpedo);
+    assert.ok(Math.abs(lostIn(1) - share) < 1e-9, 'one warhead: 2% a second');
+    // A second lands two seconds in: twice the rate from then on, and three seconds more - not one.
+    lostIn(1);
+    startErosion(victim, source, WEAPONS.erosionTorpedo);
+    assert.deepEqual([victim.erosion.stacks, victim.erosion.left], [2, SPOILS.erosion.seconds]);
+    assert.ok(Math.abs(lostIn(1) - 2 * share) < 1e-9, 'two: 4% a second');
+    startErosion(victim, source, WEAPONS.erosionTorpedo);
+    assert.ok(Math.abs(lostIn(SPOILS.erosion.seconds) - 3 * share * SPOILS.erosion.seconds) < 1e-9, 'three: 6% a second, for the whole three seconds after the last');
+    // They run out together; the next one starts from one again.
+    assert.equal(victim.erosion, null);
+    assert.equal(lostIn(1), 0);
+    startErosion(victim, source, WEAPONS.erosionTorpedo);
+    assert.equal(victim.erosion.stacks, 1);
 });
 
 test('the overburner makes the afterburner a quarter faster, and nothing else', () => {

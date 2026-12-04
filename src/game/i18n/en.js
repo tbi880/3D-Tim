@@ -979,7 +979,7 @@ export default {
     'mp.equipment.hyperBeam.effect': 'beam damage ×{beam}',
     'mp.equipment.erosionTorpedo.name': 'Nano erosion torpedo',
     'mp.equipment.erosionTorpedo.short': 'Erosion torp',
-    'mp.equipment.erosionTorpedo.effect': 'torpedoes ×{torpedo}, then {defense}-{attack}% a second for {seconds} s (target on attack {attack}%, balanced {balanced}%, defence {defense}%)',
+    'mp.equipment.erosionTorpedo.effect': 'torpedoes ×{torpedo}, then {defense}-{attack}% a second for {seconds} s (target on attack {attack}%, balanced {balanced}%, defence {defense}%); more hits stack and restart it',
     'mp.equipment.overburner.name': 'Overload afterburner',
     'mp.equipment.overburner.short': 'Overburner',
     'mp.equipment.overburner.effect': 'afterburner speed ×{boost}',

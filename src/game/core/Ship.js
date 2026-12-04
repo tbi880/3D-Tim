@@ -242,7 +242,7 @@ export class Ship {
          * fits them (multiplayer: modes/battleRoyale/spoils.js); the weapons and the flight model read them.
          */
         this.spoils = cleanSpoilsMask(options.spoils ?? 0);
-        /** While a hull is being eaten by an erosion warhead (core/systems/erosion.js): { left, source, weapon }; null while it is not. */
+        /** While a hull is being eaten by erosion warheads (core/systems/erosion.js): { left, stacks, source, weapon }; null while it is not. */
         this.erosion = null;
         /** Held controls (see IDLE_CONTROLS), refreshed every frame by whoever has the helm. */
         this.controls = null;

@@ -979,7 +979,7 @@ export default {
     'mp.equipment.hyperBeam.effect': '激光伤害 ×{beam}',
     'mp.equipment.erosionTorpedo.name': '纳米侵蚀鱼雷',
     'mp.equipment.erosionTorpedo.short': '侵蚀鱼雷',
-    'mp.equipment.erosionTorpedo.effect': '鱼雷伤害 ×{torpedo}，命中后 {seconds} 秒内每秒再蚀 {defense}–{attack}%（对方攻击模式 {attack}%、综合 {balanced}%、防御 {defense}%）',
+    'mp.equipment.erosionTorpedo.effect': '鱼雷伤害 ×{torpedo}，命中后 {seconds} 秒内每秒再蚀 {defense}–{attack}%（对方攻击模式 {attack}%、综合 {balanced}%、防御 {defense}%），连中叠加并重新计时',
     'mp.equipment.overburner.name': '超载加力推进器',
     'mp.equipment.overburner.short': '超载加力',
     'mp.equipment.overburner.effect': '加力速度 ×{boost}',

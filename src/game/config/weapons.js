@@ -51,7 +51,8 @@ export const SPOILS = Object.freeze({
     torpedoDamage: 2,
     /**
      * Seconds a hull goes on being eaten, and the share of all it is (shield and hull) it loses each
-     * second: by its pilot's power mode; `other` for a small craft the computer flies, which has no
+     * second for every warhead that has landed in that time (each new one adds its share and starts
+     * the seconds again for all of them): by its pilot's power mode; `other` for a small craft the computer flies, which has no
      * such switch; `great` for a great hull (a ship of the line, a mothership, a part bolted to
      * one) - a share of all a battleship is would be more than every gun in the fight together.
      */
