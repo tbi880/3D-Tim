@@ -126,6 +126,12 @@ export function applySnapshotSample(world, shipsById, { from, to, alpha }, ownSh
         ship.cloaked = Boolean(flags & SHIP_FLAG.CLOAKED);
         // Only that it is down is known here (the pilot's own ship is told the seconds: ClientMatch.applyOwnShip).
         ship.shieldDown = flags & SHIP_FLAG.SHIELD_DOWN ? ship.shieldDown || 1 : 0;
+        ship.lastStand = Boolean(flags & SHIP_FLAG.LAST_STAND);
+        // (That a jump is an overdrive chip's is told as a moment - WORLD_EVENT.EFFECT - which may come before the
+        // picture that shows the drive spooling: it is forgotten when a jump ends, not while none has been seen.)
+        const jumping = Boolean(flags & SHIP_FLAG.JUMPING);
+        if (ship.jumping && !jumping) ship.jumpBoosted = false;
+        ship.jumping = jumping;
         if (ship === ownShip) continue;
         ship.boosting = Boolean(flags & SHIP_FLAG.BOOSTING);
 

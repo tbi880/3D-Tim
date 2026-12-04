@@ -138,5 +138,16 @@ export class ShieldShell {
     }
 }
 
+/** How far a ship's shield stands off its hull, as a multiple of the hull's half-size. */
+const SHIELD_STANDOFF = 1.45;
+
+/** Half-size of a ship's shield shell along its own x, y, z (metres). */
+export function shieldExtent(ship) {
+    if (ship.cls.shieldExtents) return [...ship.cls.shieldExtents];
+    if (ship.halfExtents) return ship.halfExtents.clone().multiplyScalar(SHIELD_STANDOFF).toArray();
+    const size = ship.radius * 1.3;
+    return [size, size, size];
+}
+
 /** Shells by ship, so the hit listener can find the right one. */
 export const shieldShells = new WeakMap();

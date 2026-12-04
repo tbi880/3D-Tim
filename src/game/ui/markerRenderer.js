@@ -197,6 +197,31 @@ function drawEdgeContact(ctx, projected, width, height, color, radius, locked, t
     if (locked) drawLockRing(ctx, x, y, radius + 11, color, time);
 }
 
+/** The colour of an emergency shield (config/shipEffects.js EQUIPMENT_LOOK.guard), on the markers. */
+const GUARD_COLOR = '#ffb23a';
+
+/**
+ * A hexagon round the marker of a ship whose hull an emergency shield holds (`Ship.lastStand`):
+ * whoever is shooting at it sees at a glance why it will not die. It beats slowly, like the shell.
+ */
+function drawGuardRing(ctx, x, y, radius, time) {
+    ctx.save();
+    ctx.strokeStyle = GUARD_COLOR;
+    ctx.lineWidth = 2;
+    ctx.globalAlpha = 0.65 + 0.35 * Math.sin(time * 5);
+    ctx.beginPath();
+    for (let corner = 0; corner < 6; corner++) {
+        const angle = (Math.PI / 3) * corner + Math.PI / 6;
+        const px = x + Math.cos(angle) * radius;
+        const py = y + Math.sin(angle) * radius;
+        if (corner === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+}
+
 function shipName(ship) {
     return ship.callsign ?? t(ship.nameKey);
 }
@@ -311,6 +336,8 @@ function drawShipMarkers(ctx, session, camera, width, height) {
             ctx.globalAlpha = 1;
         }
         if (showDot) drawDot(ctx, projected.x, projected.y, dotRadius, color, isLocked ? 1 : 0.9);
+        // An emergency shield holds its hull: an amber hexagon round it - and, on the one that is locked, the words.
+        if (ship.lastStand) drawGuardRing(ctx, projected.x, projected.y, Math.max(16, half * 1.25), time);
         if (isLocked) {
             locked = { x: projected.x, y: projected.y, ring: inRing ? Math.min(half * 1.3, 190) : Math.max(dotRadius + 12, Math.min(apparentRadius * 0.9, 120)), color };
         }
@@ -325,7 +352,12 @@ function drawShipMarkers(ctx, session, camera, width, height) {
                 ctx.fillText(`${Math.round(surfaceDistance)} m`, projected.x, projected.y + half + 24);
                 const barWidth = Math.max(40, half * 1.6);
                 if (ship.maxShield > 0) drawBar(ctx, projected.x - barWidth / 2, projected.y + half + 5, barWidth, ship.shieldFraction, '#59d0ff');
-                drawBar(ctx, projected.x - barWidth / 2, projected.y + half + 10, barWidth, ship.hullFraction, ship.invulnerable ? '#c04dff' : '#ff4b6e');
+                drawBar(ctx, projected.x - barWidth / 2, projected.y + half + 10, barWidth, ship.hullFraction, ship.lastStand ? GUARD_COLOR : ship.invulnerable ? '#c04dff' : '#ff4b6e');
+                if (ship.lastStand) {
+                    ctx.fillStyle = GUARD_COLOR;
+                    ctx.fillText(t('hud.guarded').toUpperCase(), projected.x, projected.y + half + 38);
+                    ctx.fillStyle = color;
+                }
             }
         }
         ctx.globalAlpha = 1;

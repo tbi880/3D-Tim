@@ -50,6 +50,17 @@ export const GAME_EVENTS = Object.freeze({
      * `ship` is set when it is a ship finishing its warp-in (WARP_IN_STARTED came first).
      */
     WARP_FLASH: 'warpFlash',
+    /**
+     * { ship, position, quaternion, size, boosted } - a ship has jumped away from the place: it
+     * is no longer in the world (SHIP_REMOVED comes with it), and this is where it left from and
+     * which way it was heading. `boosted`: on an overdrive chip. Only a picture and a sound.
+     */
+    WARP_OUT: 'warpOut',
+    /**
+     * { ship, effect } - something a ship's equipment did that is only to be seen and heard
+     * (config/shipEffects.js SHIP_EFFECT): a beacon probe leaving it, an overdrive chip lit.
+     */
+    SHIP_EFFECT: 'shipEffect',
     /** { ship, duration } - a ship has started dropping out of warp; it lands at `ship.position` in `duration` s */
     WARP_IN_STARTED: 'warpInStarted',
     /** { position, radius, obstacle } - an asteroid was blown apart */

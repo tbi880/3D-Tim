@@ -2,6 +2,7 @@ import { Vector3 } from 'three';
 import { ABILITIES, ABILITY_PHASES, PASSIVES } from '../../config/abilities.js';
 import { FACTION } from '../../config/gameConfig.js';
 import { SECTORS } from '../../config/sectors.js';
+import { SHIP_EFFECT, SHIP_EFFECTS } from '../../config/shipEffects.js';
 import { GAME_EVENTS } from '../../core/EventBus.js';
 import { PILOT_ACTIONS } from '../../core/systems/pilotActions.js';
 import { destroyProjectile, destroyShip } from '../../core/systems/damage.js';
@@ -35,7 +36,7 @@ const PLACELESS_EVENTS = new Set([WORLD_EVENT.MATCH, WORLD_EVENT.MODE, WORLD_EVE
 const TAPED_EVENTS = new Set([
     WORLD_EVENT.SPAWN, WORLD_EVENT.REMOVE, WORLD_EVENT.DESTROY, WORLD_EVENT.HIT, WORLD_EVENT.FIRE, WORLD_EVENT.PROJECTILE_GONE,
     WORLD_EVENT.ROCK, WORLD_EVENT.LANCE, WORLD_EVENT.FACTION, WORLD_EVENT.REFIT, WORLD_EVENT.ABILITY, WORLD_EVENT.MEND,
-    WORLD_EVENT.METEORS, WORLD_EVENT.METEOR,
+    WORLD_EVENT.METEORS, WORLD_EVENT.METEOR, WORLD_EVENT.EFFECT,
 ]);
 /**
  * A meteor shower's rocks are drawn where the host will have them when the pilot's own ship -
@@ -727,7 +728,14 @@ export class ClientMatch {
             case WORLD_EVENT.REMOVE: {
                 const ship = index.ships.get(a);
                 index.ships.delete(a);
-                if (ship) world.removeShip(ship, { flash: Boolean(b) });
+                if (ship) world.removeShip(ship, { flash: Boolean(b), leap: b === 2 });
+                break;
+            }
+            case WORLD_EVENT.EFFECT: {
+                const ship = index.ships.get(a);
+                if (!ship?.alive || !SHIP_EFFECTS.includes(b)) break;
+                if (b === SHIP_EFFECT.JUMP_BOOST) ship.jumpBoosted = true;
+                world.events.emit(GAME_EVENTS.SHIP_EFFECT, { ship, effect: b });
                 break;
             }
             case WORLD_EVENT.DESTROY: {

@@ -124,7 +124,7 @@ export class Squad {
             if (!ship.alive) continue;
             const hullFraction = ship.hullFraction;
             const shieldFraction = ship.maxShield > 0 ? ship.shield / ship.maxShield : 1;
-            from.removeShip(ship, { flash: true });
+            from.removeShip(ship, { flash: true, leap: true });
             const { position, facing } = mode.arrivalPoint(to, this.faction);
             const copy = to.zone.world.spawnShip(ship.classId, {
                 faction: this.faction, position, facing, group: garrisonGroup(this.faction), tags: [this.key], warpIn: true, hullFraction,

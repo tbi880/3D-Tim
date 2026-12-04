@@ -73,6 +73,8 @@ function shipStatus(ship) {
         hasShield: ship.maxShield > 0,
         invulnerable: ship.invulnerable,
         faction: ship.faction,
+        /** True while an emergency shield holds its hull (a match's equipment): whoever has it locked is told why it will not die. */
+        guarded: Boolean(ship.lastStand),
     };
 }
 
@@ -778,6 +780,8 @@ export class GameSession {
                 /** Seconds the shield is still held down by a breach blast (0: it is its own again). */
                 shieldDown: Math.ceil(player.shieldDown),
                 cloaked: player.cloaked,
+                /** True while an emergency shield holds the hull (a match's equipment). */
+                lastStand: Boolean(player.lastStand),
                 /** True while the ship's own ability keeps its weapons from firing (the repair wave). */
                 disarmed: player.disarmed,
                 /** 0..3: how far a black hole's pull has the pilot's own instruments failing (state/TidalDamage.js `stage`; 3 = they have failed). */

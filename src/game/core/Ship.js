@@ -193,6 +193,21 @@ export class Ship {
         this.powerless = false;
         /** True while the pull of a black hole bearing down on the place (World `tide`) does not show on this hull: a pilot's gravity shield is on. Only drawn. */
         this.tideProof = false;
+        /** True while that gravity shield is to be seen round the hull (scene/effects/EquipmentEffects.js). Only drawn. */
+        this.tideShell = false;
+        /**
+         * True while an emergency shield - a game mode's equipment - holds this hull: no hit takes
+         * it below its floor (`minHull`). The rules are the mode's; this is what every device is
+         * told (SHIP_FLAG.LAST_STAND) and what is drawn round the hull.
+         */
+        this.lastStand = false;
+        /**
+         * True while the ship's jump drive spools up to leave the place (a game mode's jump), and
+         * `jumpBoosted` when it is an overdrive chip that drives it. Told to every device
+         * (SHIP_FLAG.JUMPING, WORLD_EVENT.EFFECT) and drawn; nothing else reads them.
+         */
+        this.jumping = false;
+        this.jumpBoosted = false;
         /**
          * 0..1 how hard a black hole pulls at this ship right now (0: not at all - none there, or
          * a gravity shield holds it off). A pilot's ship: its helm fails and it tumbles by this

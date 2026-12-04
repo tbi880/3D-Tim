@@ -791,7 +791,13 @@ export function drawPanel(panel, session, state, t, glitch = 0) {
         ctx.fillText(`${target.distance} m`, right, 252);
         if (target.hasShield) drawMeter(ctx, right, 282, 280, t('hud.shields'), target.shield, '#59d0ff');
         ctx.font = `600 18px ${FONT}`;
-        drawMeter(ctx, right, target.hasShield ? 330 : 282, 280, t('hud.hull'), target.hull, target.invulnerable ? '#c04dff' : '#ff4b6e');
+        drawMeter(ctx, right, target.hasShield ? 330 : 282, 280, t('hud.hull'), target.hull, target.guarded ? '#ffb23a' : target.invulnerable ? '#c04dff' : '#ff4b6e');
+        // An emergency shield holds it: shooting will not kill it until that is over.
+        if (target.guarded) {
+            ctx.font = `700 16px ${FONT}`;
+            ctx.fillStyle = '#ffcf7a';
+            ctx.fillText(wrapText(ctx, t('hud.targetGuarded'), 290)[0], right, target.hasShield ? 376 : 328);
+        }
     } else {
         ctx.font = `600 22px ${FONT}`;
         ctx.fillStyle = 'rgba(200, 215, 230, 0.6)';

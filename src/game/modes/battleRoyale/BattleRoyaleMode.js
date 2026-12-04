@@ -3,6 +3,7 @@ import { BATTLE_ROYALE, NPC_FACTIONS, PEOPLE_AS_PIRATES, PLAYER_FACTIONS, SIDE_S
 import { FACTION } from '../../config/gameConfig.js';
 import { RATING_ORDER } from '../../config/playerShips.js';
 import { SECTORS } from '../../config/sectors.js';
+import { SHIP_EFFECT } from '../../config/shipEffects.js';
 import { createRng } from '../../core/math.js';
 import { mergeUpgrades } from '../../core/refit.js';
 import { GAME_EVENTS } from '../../core/EventBus.js';
@@ -1028,8 +1029,22 @@ export class BattleRoyaleMode {
         // Only a jump further than the next orbit, or one before the drive has charged, burns the overdrive chip.
         const overdrive = this.isOverdriveJump(contestant, to);
         contestant.jump = { to, left: BATTLE_ROYALE.jump.spool, overdrive };
+        this.showJump(contestant);
         this.tellMode(contestant.pilot, BR_EVENT.JUMP_SPOOL, { to, seconds: BATTLE_ROYALE.jump.spool });
         this.server.publishState();
+    }
+
+    /**
+     * What everybody at the place sees of a jump being spooled up: the ship's drive gathering
+     * light (`Ship.jumping`, told with its position), hotter when it is an overdrive chip's.
+     */
+    showJump(contestant) {
+        const { jump, pilot } = contestant;
+        const ship = pilot.ship;
+        if (!jump || !ship?.alive || ship.jumping) return;
+        ship.jumping = true;
+        ship.jumpBoosted = jump.overdrive;
+        if (jump.overdrive) pilot.zone.world.events.emit(GAME_EVENTS.SHIP_EFFECT, { ship, effect: SHIP_EFFECT.JUMP_BOOST });
     }
 
     updateJump(contestant, dt) {
@@ -1040,6 +1055,8 @@ export class BattleRoyaleMode {
             contestant.jump = null;
             return;
         }
+        // (A match taken over from another device: the jump was under way, and is shown again.)
+        this.showJump(contestant);
         jump.left -= dt;
         if (jump.left > 0) return;
 
@@ -1059,7 +1076,8 @@ export class BattleRoyaleMode {
             unhurtFor: this.unhurtFor(contestant),
             stealth: ship.stealth,
         };
-        pilot.zone.world.removeShip(ship, { flash: true });
+        // Seen by everybody there: the hull leaps away along its nose.
+        pilot.zone.world.removeShip(ship, { flash: true, leap: true });
         contestant.jump = null;
         // An overdrive jump is the chip's, not the drive's: the drive's charge is left as it was,
         // ready or still charging. An ordinary jump spends it, and the minute starts again.
@@ -1505,6 +1523,8 @@ export class BattleRoyaleMode {
         // Nothing is spent on a planet that is watched already.
         if (target.scouts.has(contestant.faction) || !contestant.inventory.use(EQUIPMENT.BEACON)) return;
         target.scouts.add(contestant.faction);
+        // Everybody at the place sees the probe leave the ship.
+        contestant.pilot.zone.world.events.emit(GAME_EVENTS.SHIP_EFFECT, { ship: contestant.pilot.ship, effect: SHIP_EFFECT.BEACON });
         this.tellMode(contestant.pilot, BR_EVENT.BEACON_SET, { planet: to });
         this.server.publishState();
     }
@@ -1538,6 +1558,8 @@ export class BattleRoyaleMode {
             this.server.publishState();
         }
         if (time < contestant.emergencyShieldUntil) ship.shieldCooldown = Math.max(ship.shieldCooldown, 1);
+        // What everybody at the place is told and sees: this hull is being held.
+        ship.lastStand = time < contestant.emergencyShieldUntil;
         this.armEmergencyShield(contestant);
     }
 

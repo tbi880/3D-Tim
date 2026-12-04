@@ -68,7 +68,8 @@ export class Zone {
         const on = (type, listener) => this.unsubscribe.push(world.events.on(type, listener));
 
         on(GAME_EVENTS.SHIP_SPAWNED, ({ ship }) => this.share(WORLD_EVENT.SPAWN, describeShip(ship)));
-        on(GAME_EVENTS.SHIP_REMOVED, ({ ship, flash }) => this.share(WORLD_EVENT.REMOVE, ship.id, flash ? 1 : 0));
+        on(GAME_EVENTS.SHIP_REMOVED, ({ ship, flash, leap }) => this.share(WORLD_EVENT.REMOVE, ship.id, flash ? (leap ? 2 : 1) : 0));
+        on(GAME_EVENTS.SHIP_EFFECT, ({ ship, effect }) => this.share(WORLD_EVENT.EFFECT, ship.id, effect));
         on(GAME_EVENTS.SHIP_DESTROYED, ({ ship, killer, weapon }) => {
             this.share(WORLD_EVENT.DESTROY, ship.id, killer?.id ?? 0);
             onShipDestroyed(this, ship, killer ?? null, weapon ?? null);

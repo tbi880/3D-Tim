@@ -1,6 +1,8 @@
 import { ABILITIES, ABILITY_DENIED_CUE, ABILITY_PHASE, PASSIVES } from '../config/abilities.js';
 import { MUSIC_TRACKS } from '../config/gameConfig.js';
+import { SHIP_EFFECT } from '../config/shipEffects.js';
 import { GAME_EVENTS } from '../core/EventBus.js';
+import { areHostile } from '../core/systems/damage.js';
 import { SESSION_EVENTS } from '../state/GameSession.js';
 import { StrainNoises, hullStress } from './hullStrain.js';
 import { HULL_SAMPLE_RATE, HullSoundWorks } from './metalStress.js';
@@ -100,6 +102,9 @@ export class SoundEngine {
         this.arrivals = new WarpArrivalAudio(this);
         /** The pilot's ship and whether its ability was still recharging last frame (updateAbilityReady). */
         this.abilityWatch = { ship: null, waiting: false };
+        /** The ships whose emergency shield / spooling jump drive has been heard to come on (updateEquipment). */
+        this.equipmentWatch = { guarded: new Set(), jumping: new Set() };
+        this.guardPingAt = -Infinity;
     }
 
     // ---- Setup --------------------------------------------------------------------------
@@ -150,6 +155,8 @@ export class SoundEngine {
             world.on(GAME_EVENTS.LANCE_FIRING, ({ weapon }) => this.noise({ duration: weapon.def.fireTime, frequency: 240, gain: 0.5 })),
             world.on(GAME_EVENTS.ABILITY, (event) => this.onAbility(event)),
             world.on(GAME_EVENTS.MENDING, (event) => this.onMending(event)),
+            world.on(GAME_EVENTS.WARP_OUT, (event) => this.onWarpOut(event)),
+            world.on(GAME_EVENTS.SHIP_EFFECT, (event) => this.onShipEffect(event)),
             world.on(GAME_EVENTS.TIDE_STRIKE, ({ strike }) => this.onTideStrike(strike)),
             world.on(GAME_EVENTS.WARP_IN_STARTED, ({ ship }) => this.arrivals.onStart(ship)),
             world.on(GAME_EVENTS.WARP_FLASH, ({ position, ship }) => {
@@ -487,6 +494,8 @@ export class SoundEngine {
     }
 
     onHit({ target, shield, amount }) {
+        // A hull an emergency shield holds rings when it is struck: its pilot hears it, and so does whoever shot.
+        if (target?.lastStand && amount > 0) this.guardPing(this.isOwnShip(target) ? 1 : this.attenuation(target.position) * 0.8);
         if (!this.isOwnShip(target) || amount <= 0) return;
         if (shield) this.tone({ from: 1500, to: 500, duration: 0.14, gain: 0.14, type: 'triangle' });
         else this.thud(0.35);
@@ -619,6 +628,88 @@ export class SoundEngine {
         }
     }
 
+    /** A shot stopped by an emergency shield: a short hard ring, no more than a few a second. */
+    guardPing(loudness) {
+        const now = this.context?.currentTime ?? 0;
+        if (loudness <= 0 || now - this.guardPingAt < 0.11) return;
+        this.guardPingAt = now;
+        this.tone({ from: 2100, to: 1650, duration: 0.09, gain: 0.07 * loudness, type: 'triangle' });
+        this.tone({ from: 3150, to: 3150, duration: 0.05, gain: 0.03 * loudness });
+    }
+
+    /**
+     * Equipment that is on or off as a state of the ship, not a moment (config/shipEffects.js):
+     * an emergency shield slamming on - a low blow under a bright rising ring - and letting go,
+     * and another ship's jump drive spooling up, a whine that climbs for as long as the spool
+     * lasts (the pilot's own is `onWarp`). Heard by distance; the pilot's own in full.
+     */
+    updateEquipment(world, active) {
+        const watch = this.equipmentWatch;
+        if (!active) {
+            watch.guarded.clear();
+            watch.jumping.clear();
+            return;
+        }
+        for (const ship of world.ships) {
+            if (!ship.isPlayer) continue;
+            const own = this.isOwnShip(ship);
+            if (ship.lastStand && !watch.guarded.has(ship)) {
+                watch.guarded.add(ship);
+                const loudness = own ? 1 : this.attenuation(ship.position) * 0.8;
+                if (loudness > 0 && !this.hiddenFromPlayer(ship)) {
+                    this.tone({ from: 58, to: 170, duration: 0.32, gain: 0.34 * loudness });
+                    this.tone({ from: 440, to: 880, duration: 0.45, gain: 0.11 * loudness, type: 'triangle' });
+                    this.tone({ from: 660, to: 1320, duration: 0.6, gain: 0.07 * loudness, type: 'triangle', delay: 0.06 });
+                    this.noise({ duration: 0.55, frequency: 2600, gain: 0.18 * loudness });
+                }
+            }
+            if (ship.jumping && !watch.jumping.has(ship)) {
+                watch.jumping.add(ship);
+                const loudness = own ? 0 : this.attenuation(ship.position) * 0.7;
+                if (loudness > 0 && !this.hiddenFromPlayer(ship)) {
+                    this.tone({ from: ship.jumpBoosted ? 120 : 80, to: ship.jumpBoosted ? 1500 : 1100, duration: 2.6, gain: 0.11 * loudness, type: 'sawtooth' });
+                    this.noise({ duration: 2.6, frequency: 700, gain: 0.07 * loudness });
+                }
+            }
+        }
+        for (const ship of watch.guarded) {
+            if (ship.alive && ship.lastStand) continue;
+            watch.guarded.delete(ship);
+            // Its time is up (a ship that is gone makes noise enough of its own).
+            const loudness = !ship.alive ? 0 : this.isOwnShip(ship) ? 1 : this.attenuation(ship.position) * 0.8;
+            if (loudness <= 0) continue;
+            this.tone({ from: 880, to: 196, duration: 0.42, gain: 0.12 * loudness, type: 'triangle' });
+            this.noise({ duration: 0.3, frequency: 4200, gain: 0.1 * loudness, pass: 'highpass' });
+        }
+        for (const ship of watch.jumping) if (!ship.alive || !ship.jumping) watch.jumping.delete(ship);
+    }
+
+    /** A ship this device's pilot is not to see or hear: a hostile one under a coating. */
+    hiddenFromPlayer(ship) {
+        const player = this.session?.world.player;
+        return Boolean(ship.cloaked && player && ship !== player && areHostile(player, ship));
+    }
+
+    /** Another ship has leapt into warp (the flash's own hiss is WARP_FLASH's): a crack, and a tone that falls away after it. */
+    onWarpOut({ ship, position, boosted }) {
+        if (this.isOwnShip(ship)) return;
+        const loudness = this.attenuation(position) * 0.8;
+        if (loudness <= 0) return;
+        this.tone({ from: boosted ? 2000 : 1500, to: 160, duration: 0.55, gain: 0.16 * loudness, type: 'sawtooth' });
+        this.tone({ from: 120, to: 40, duration: 0.5, gain: 0.3 * loudness });
+        if (boosted) this.noise({ duration: 0.35, frequency: 5000, gain: 0.2 * loudness, pass: 'highpass' });
+    }
+
+    /** Equipment's moments (GAME_EVENTS.SHIP_EFFECT). A beacon probe leaving: a puff, and a ping that climbs away. */
+    onShipEffect({ ship, effect }) {
+        if (effect !== SHIP_EFFECT.BEACON || !ship) return;
+        const loudness = this.isOwnShip(ship) ? 1 : this.attenuation(ship.position) * 0.7;
+        if (loudness <= 0) return;
+        this.noise({ duration: 0.18, frequency: 1400, gain: 0.2 * loudness });
+        this.tone({ from: 700, to: 1700, duration: 0.3, gain: 0.1 * loudness, type: 'triangle', delay: 0.05 });
+        this.tone({ from: 1700, to: 1700, duration: 0.5, gain: 0.04 * loudness, delay: 0.35 });
+    }
+
     onWarp(stage) {
         if (stage === 'spool') this.tone({ from: 70, to: 1400, duration: 2.4, gain: 0.25, type: 'sawtooth' });
         else this.noise({ duration: 1.6, frequency: 1800, gain: 0.5 });
@@ -737,6 +828,7 @@ export class SoundEngine {
         this.engineVoice.filter.frequency.setTargetAtTime(90 + speedFraction * 260, now, 0.2);
         this.arrivals.update(world);
         this.updateAbilityReady(flying ? player : null);
+        this.updateEquipment(world, active);
     }
 
     /**

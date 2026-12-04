@@ -1013,6 +1013,7 @@ export class BattleRoyalePresenter {
             // (In the replay of the player's flight the view is the tape's: ClientMatch `watchReplay`.)
             if (!this.client.replay) this.followWatched();
             this.followFall(dt);
+            this.showGravityShields();
             this.pullOwnShip();
             this.publishReplay();
         }
@@ -1064,6 +1065,16 @@ export class BattleRoyalePresenter {
         const shielded = you?.shielded ?? [];
         for (const ship of world.ships) ship.tideProof = ship.isPlayer && shielded.includes(ship.pilotId);
         blastHulls(world, strain, dt);
+    }
+
+    /**
+     * The gravity shields that are on where the player is (their own too) are seen round their
+     * ships (`Ship.tideShell`; scene/EquipmentEffectsLayer.jsx) for as long as they are on. (The
+     * host names them only where the black hole pulls: a shield comes on at its first pull.)
+     */
+    showGravityShields() {
+        const shielded = this.client?.state?.you?.shielded ?? [];
+        for (const ship of this.session.world.ships) ship.tideShell = ship.isPlayer && shielded.includes(ship.pilotId);
     }
 
     /**

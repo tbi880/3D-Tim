@@ -96,6 +96,8 @@ export default {
     'hud.throttle': 'THR',
     'hud.target': 'TARGET',
     'hud.noTarget': 'NO TARGET',
+    'hud.targetGuarded': 'EMERGENCY SHIELD — CANNOT BE KILLED YET',
+    'hud.guarded': 'EMERGENCY SHIELD',
     'hud.power': 'POWER',
     'hud.power.balanced': 'BALANCED',
     'hud.power.attack': 'ATTACK',

@@ -86,6 +86,11 @@ function parseLinks(message) {
 /** Entries of a batch: `[kind, ...fields]`. Field lists are in match/replication.js. */
 export const WORLD_EVENT = Object.freeze({
     SPAWN: 'spawn',
+    /**
+     * A ship is gone without being destroyed: `[kind, shipId, how]` - `how` 0: it is simply not
+     * there any more, 1: it went in a flash, 2: in a flash, and seen to leap away into warp (a
+     * jump; a device that only knows 0 and 1 shows the flash).
+     */
     REMOVE: 'remove',
     DESTROY: 'destroy',
     HIT: 'hit',
@@ -112,6 +117,12 @@ export const WORLD_EVENT = Object.freeze({
      * and for a blast (a warhead's, a dying Bulwark's) `x, y, z, radius` after them.
      */
     ABILITY: 'ability',
+    /**
+     * Something a ship's equipment did that is only seen and heard (GAME_EVENTS.SHIP_EFFECT):
+     * `[kind, shipId, effect]`, `effect` one of config/shipEffects.js SHIP_EFFECT. A device that
+     * does not know the kind, or the effect, lets it pass.
+     */
+    EFFECT: 'fx',
     /** A ship's hull is mending by itself (GAME_EVENTS.MENDING): `[kind, shipId, first]` - `first` is 1 as it starts, 0 for each reminder that it goes on. */
     MEND: 'mend',
     /**

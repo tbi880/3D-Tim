@@ -9,7 +9,9 @@ import { areHostile } from '../core/systems/damage.js';
 import { BREAK_APART, breakupPose, breakupSeconds, breaksApartAt, pieceCount, wreckTurn } from './effects/breakup.js';
 import { ExhaustPlume } from './effects/ExhaustPlume.js';
 import { seenFromInside } from './effects/impactPoint.js';
-import { INSIDE_SCALE, ShieldShell, shieldShells } from './effects/ShieldShell.js';
+import { leapDistance } from './effects/EquipmentEffects.js';
+import { INSIDE_SCALE, ShieldShell, shieldExtent, shieldShells } from './effects/ShieldShell.js';
+import { EQUIPMENT_LOOK } from '../config/shipEffects.js';
 import { WARP_IN_DISTANCE, WARP_STRETCH, warpDisplacement } from './effects/warpPath.js';
 import { useGameStore } from '../state/gameStore.js';
 import GatePortal from './models/GatePortal.jsx';
@@ -97,17 +99,6 @@ let plumeGeometry = null;
 function getPlumeGeometry() {
     plumeGeometry ??= new THREE.ConeGeometry(1, 1, 10, 1, true).rotateX(HALF_PI).translate(0, 0, 0.5);
     return plumeGeometry;
-}
-
-/** How far a ship's shield stands off its hull, as a multiple of the hull's half-size. */
-const SHIELD_STANDOFF = 1.45;
-
-/** Half-size of a ship's shield shell along its own x, y, z. */
-function shieldExtent(ship) {
-    if (ship.cls.shieldExtents) return [...ship.cls.shieldExtents];
-    if (ship.halfExtents) return ship.halfExtents.clone().multiplyScalar(SHIELD_STANDOFF).toArray();
-    const size = ship.radius * 1.3;
-    return [size, size, size];
 }
 
 /**
@@ -372,10 +363,55 @@ function DyingHull({ ship, session, onGone }) {
     );
 }
 
+/** At most this many hulls are drawn leaping away at once (a squad jumping together); the rest go in their flash alone. */
+const MAX_LEAVING = 8;
+
+/**
+ * The hull of a ship that has just jumped away (GAME_EVENTS.WARP_OUT). The simulation has
+ * already removed it; for half a second the picture goes where it went: drawn out along its
+ * nose into a streak of light that races off, the way a ship dropping out of warp arrives
+ * (`applyWarpTransform`), played backwards. The wake it leaves and the flare where it was are
+ * EquipmentEffects'.
+ */
+function LeavingHull({ ship, session, onGone }) {
+    const groupRef = useRef(null);
+    const streakRef = useRef(null);
+    const elapsed = useRef(0);
+    const streakWidth = ship.boundingRadius * 0.12;
+
+    useFrame(() => {
+        const group = groupRef.current;
+        const dt = session.effectsDelta;
+        if (!group || dt <= 0) return;
+        elapsed.current += dt;
+        if (elapsed.current >= EQUIPMENT_LOOK.jump.leap) {
+            group.visible = false;
+            onGone(ship);
+            return;
+        }
+        const distance = leapDistance(elapsed.current);
+        forwardOf(ship.quaternion, scratchForward);
+        group.position.copy(ship.position).addScaledVector(scratchForward, distance);
+        group.scale.set(1, 1, 1 + (distance / WARP_IN_DISTANCE) * WARP_STRETCH);
+        streakRef.current.material.opacity = Math.min(1, 0.25 + (distance / WARP_IN_DISTANCE) * 3);
+    });
+
+    return (
+        <group ref={groupRef} position={ship.position} quaternion={ship.quaternion}>
+            <ShipModel modelId={ship.cls.model} faction={ship.faction} />
+            <mesh ref={streakRef} scale={[streakWidth, streakWidth, ship.boundingRadius * 1.2]}>
+                <sphereGeometry args={[1, 8, 6]} />
+                <meshBasicMaterial color="#dff3ff" transparent opacity={0.25} blending={THREE.AdditiveBlending} depthWrite={false} toneMapped={false} />
+            </mesh>
+        </group>
+    );
+}
+
 /** Renders every ship in the world; the player's own only when seen from outside. */
 export default function ShipsLayer({ session }) {
     const roster = useGameStore((state) => state.roster);
     const [dying, setDying] = useState([]);
+    const [leaving, setLeaving] = useState([]);
 
     useEffect(() => {
         const { events } = session.world;
@@ -389,12 +425,23 @@ export default function ShipsLayer({ session }) {
             events.on(GAME_EVENTS.HIT, ({ target, position, shield }) => {
                 if (shield && target) shieldShells.get(target)?.addHit(target, position, session.world.time);
             }),
-            events.on(GAME_EVENTS.SECTOR_CHANGED, () => setDying([])),
+            // A ship that jumps away is seen to go - but not the one this device looks out of (its
+            // pilot is in the warp tunnel by then), nor a hidden one its pilot is not to see.
+            events.on(GAME_EVENTS.WARP_OUT, ({ ship }) => {
+                const viewer = session.world.player;
+                if (!ship.cls.model || ship === viewer || (ship.cloaked && viewer && areHostile(viewer, ship))) return;
+                setLeaving((list) => (list.length >= MAX_LEAVING ? list : [...list, ship]));
+            }),
+            events.on(GAME_EVENTS.SECTOR_CHANGED, () => {
+                setDying([]);
+                setLeaving([]);
+            }),
         ];
         return () => unsubscribe.forEach((off) => off());
     }, [session]);
 
     const removeDying = (ship) => setDying((list) => list.filter((entry) => entry !== ship));
+    const removeLeaving = (ship) => setLeaving((list) => list.filter((entry) => entry !== ship));
 
     return (
         <>
@@ -403,6 +450,7 @@ export default function ShipsLayer({ session }) {
                 .filter((ship) => ship.cls.model)
                 .map((ship) => <ShipView key={ship.id} ship={ship} session={session} />)}
             {dying.map((ship) => <DyingHull key={ship.id} ship={ship} session={session} onGone={removeDying} />)}
+            {leaving.map((ship) => <LeavingHull key={ship.id} ship={ship} session={session} onGone={removeLeaving} />)}
         </>
     );
 }

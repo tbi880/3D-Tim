@@ -35,8 +35,13 @@ import { PACKET } from './inputPacket.js';
  *   (the active ability, config/abilities.js: zeros for a ship without one)
  */
 
-/** CLOAKED: nothing can lock it (the cloak ability). SHIELD_DOWN: its shield is being held down (a breach blast). */
-export const SHIP_FLAG = Object.freeze({ POSE: 1, BOOSTING: 2, INVULNERABLE: 4, TARGETABLE: 8, CLOAKED: 16, SHIELD_DOWN: 32 });
+/**
+ * CLOAKED: nothing can lock it (the cloak ability). SHIELD_DOWN: its shield is being held down (a breach blast).
+ * LAST_STAND: an emergency shield holds its hull. JUMPING: its jump drive is spooling up to leave.
+ * (The last two were added without a new protocol version: a device that does not know them
+ * reads the other bits as before and simply draws nothing for these.)
+ */
+export const SHIP_FLAG = Object.freeze({ POSE: 1, BOOSTING: 2, INVULNERABLE: 4, TARGETABLE: 8, CLOAKED: 16, SHIELD_DOWN: 32, LAST_STAND: 64, JUMPING: 128 });
 /** ABILITY_ARMED: the ship's ability torpedo is in flight and can be set off. */
 const OWN_FLAG = Object.freeze({ BOOSTING: 1, BOOST_LOCKOUT: 2, BEAM_DEPLETED: 4, OUT_OF_BOUNDS: 8, BEAM_FIRING: 16, ABILITY_ARMED: 32 });
 const WORLD_FLAG = Object.freeze({ CONTROLS_LOCKED: 1 });
@@ -84,6 +89,8 @@ function shipFlags(ship) {
     if (ship.targetable) flags |= SHIP_FLAG.TARGETABLE;
     if (ship.cloaked) flags |= SHIP_FLAG.CLOAKED;
     if (ship.shieldDown > 0) flags |= SHIP_FLAG.SHIELD_DOWN;
+    if (ship.lastStand) flags |= SHIP_FLAG.LAST_STAND;
+    if (ship.jumping) flags |= SHIP_FLAG.JUMPING;
     return flags;
 }
 

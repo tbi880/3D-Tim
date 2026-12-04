@@ -96,6 +96,8 @@ export default {
     'hud.throttle': '油门',
     'hud.target': '目标',
     'hud.noTarget': '无目标',
+    'hud.targetGuarded': '应急护盾保护中 —— 暂时击不毁',
+    'hud.guarded': '应急护盾',
     'hud.power': '能量',
     'hud.power.balanced': '均衡',
     'hud.power.attack': '攻击',

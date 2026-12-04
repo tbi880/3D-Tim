@@ -6,6 +6,7 @@ import { useGameStore, useT } from '../state/gameStore.js';
 import AsteroidField from './AsteroidField.jsx';
 import BeamsLayer from './BeamsLayer.jsx';
 import CaptureMarksLayer from './CaptureMarksLayer.jsx';
+import EquipmentEffectsLayer from './EquipmentEffectsLayer.jsx';
 import ExplosionsLayer from './ExplosionsLayer.jsx';
 import GameLoop from './GameLoop.jsx';
 import HudCanvasBridge from './HudCanvasBridge.jsx';
@@ -78,6 +79,7 @@ export default function GameScene({ game, markerCanvasRef, radarCanvasRef }) {
                 <BeamsLayer session={session} />
                 <ExplosionsLayer session={session} />
                 <RepairWavesLayer session={session} />
+                <EquipmentEffectsLayer session={session} />
                 <WarpArrivalsLayer session={session} />
                 <CaptureMarksLayer session={session} />
                 <SupplyPodLayer session={session} />

@@ -292,14 +292,24 @@ export class World {
         this.events.emit(GAME_EVENTS.WARP_IN_STARTED, { ship, duration: ship.warpDuration });
     }
 
-    /** Removes a ship without destroying it (it warped out or the scene changed). */
-    removeShip(ship, { flash = false } = {}) {
+    /**
+     * Removes a ship without destroying it (it warped out or the scene changed).
+     * @param {object} [options]
+     * @param {boolean} [options.flash] it goes in a flash of light
+     * @param {boolean} [options.leap] and it is seen to go: the hull leaps away along its nose into warp (GAME_EVENTS.WARP_OUT)
+     */
+    removeShip(ship, { flash = false, leap = false } = {}) {
         const index = this.ships.indexOf(ship);
         if (index === -1) return;
         ship.alive = false;
         this.ships.splice(index, 1);
         if (flash) this.events.emit(GAME_EVENTS.WARP_FLASH, { position: ship.position.clone(), size: ship.boundingRadius, quaternion: ship.quaternion.clone() });
-        this.events.emit(GAME_EVENTS.SHIP_REMOVED, { ship, flash });
+        if (flash && leap) {
+            this.events.emit(GAME_EVENTS.WARP_OUT, {
+                ship, position: ship.position.clone(), quaternion: ship.quaternion.clone(), size: ship.boundingRadius, boosted: Boolean(ship.jumpBoosted),
+            });
+        }
+        this.events.emit(GAME_EVENTS.SHIP_REMOVED, { ship, flash, leap: flash && leap });
     }
 
     /**

@@ -246,13 +246,15 @@ function TargetPanel() {
     const foe = useGameStore((state) => Boolean(state.matchReplay?.playing && state.matchReplay.foe));
     const t = useT();
     return (
-        <div className={`eod-panel eod-target eod-target--${target?.faction ?? 'none'} ${foe && target ? 'eod-target--foe' : ''}`}>
+        <div className={`eod-panel eod-target eod-target--${target?.faction ?? 'none'} ${foe && target ? 'eod-target--foe' : ''} ${target?.guarded ? 'eod-target--guarded' : ''}`}>
             <span className="eod-meter-label">{t(foe && target ? 'mp.replay.foe' : 'hud.target')}</span>
             {target ? (
                 <>
                     <span className="eod-target-name">{shipTitle(t, target)}</span>
                     {target.hasShield && <Meter label={t('hud.shields')} value={target.shield} tone="shield" />}
-                    <Meter label={t('hud.hull')} value={target.hull} tone={hostileHullTone(target)} />
+                    <Meter label={t('hud.hull')} value={target.hull} tone={target.guarded ? 'guarded' : hostileHullTone(target)} />
+                    {/* An emergency shield holds it: shooting will not kill it until that is over. */}
+                    {target.guarded && <span className="eod-target-guard">{t('hud.targetGuarded')}</span>}
                     <span className="eod-target-distance">{target.distance} m</span>
                 </>
             ) : <span className="eod-target-name eod-target-name--none">{t('hud.noTarget')}</span>}
@@ -483,6 +485,12 @@ function buzz(pattern) {
 function DamageFlash({ flash }) {
     if (!flash) return null;
     return <div key={flash.id} className={`eod-damage-flash eod-damage-flash--${flash.kind}`} />;
+}
+
+/** An amber glow round the edge of the screen for as long as the pilot's emergency shield holds their hull (a match's equipment). */
+function GuardFrame() {
+    const held = useGameStore((state) => Boolean(state.hud?.alive && state.hud.lastStand));
+    return held ? <div className="eod-guard-frame" /> : null;
 }
 
 /** How long a "+points" line stays up before it has faded away (keep in step with hud.css). */
@@ -726,6 +734,7 @@ export default function GameHud({ session, markerCanvasRef, radarCanvasRef }) {
         >
             <canvas ref={markerCanvasRef} className="eod-marker-canvas" />
             <DamageFlash flash={flash} />
+            <GuardFrame />
             <WarpFlash session={session} />
             <ScreenFade session={session} />
             <TideVeil session={session} />
