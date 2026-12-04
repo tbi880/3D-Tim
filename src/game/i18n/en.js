@@ -854,7 +854,7 @@ export default {
     'mp.loot.alert': 'Spoils in the wreck: {item} ({seconds} s)',
     'mp.loot.dropped': 'In the wreck: {item} ({seconds} s)',
     'mp.loot.takenYou': 'Yours: {item} fitted.',
-    'mp.loot.taken': '{name} took the {item}.',
+    'mp.loot.taken': '{name} ({faction}) took the {item}.',
     'mp.loot.gone': 'The spoils in the wreck are gone.',
     'mp.spoils.lost': 'Your spoils went with your ship.',
     'mp.spoils.note.plunder': 'Plunder · spoils fitted (lost with your ship)',

@@ -835,7 +835,7 @@ export default {
     'mp.raid.lost.yours': '我方战列舰在{planet}被击毁。',
     'mp.raid.lost.byPilot': '{name}击毁了海盗战列舰，残骸将掉落装备。',
     'mp.raid.lost.loot': '海盗战列舰被击毁，残骸将掉落装备。',
-    'mp.raid.lost.theirs': '{planet}的海盗战列舰被摧毁了。',
+    'mp.raid.lost.theirs': '海盗战列舰被摧毁了。',
     'mp.raid.alert.coming.yours.here': '战列舰 {seconds} 秒后抵达船坞：护航',
     'mp.raid.alert.coming.yours.there': '{planet}：战列舰 {seconds} 秒后抵达船坞',
     'mp.raid.alert.coming.theirs.here': '海盗战列舰 {seconds} 秒后抵达船坞：击毁它',
