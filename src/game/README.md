@@ -253,8 +253,25 @@ and react to `world.events` (explosions, hits...).
     ambient occlusion and faction colours baked into vertex colours - and deletes every
     face that can never be seen (the buried halves of intersecting parts, typically a
     quarter of the mesh). It also writes `scene/models/modelManifest.json` (size, engine
-    positions, mount points, triangle count).
-  * `npm run game:textures` runs `make_textures.py`, which draws the shared textures.
+    positions, mount points, triangle count). Between the two, every model is "dressed"
+    (`ShipBuilder.dress`, per model in the `DRESS` table): a great hull is cut into armour
+    plates that lie at three heights, with real seams between them; lit windows run in decks
+    along its sides; it carries navigation lights (red to port, green to starboard); and the
+    wear a hull shows as a whole - every plate its own shade, dirt in drifts, soot round the
+    engines - goes into the vertex colours. Dressing never changes what a model measures
+    (plating only goes inwards from the skin the builder drew, and size, centre, engines and
+    mounts are taken as the builder left them), so hit boxes, the solid hulls ships fly
+    round and mounts need no retuning after it; and it draws nothing from the builder's
+    random numbers, so a builder left alone makes the same ship however the dressing changes.
+  * `npm run game:textures` runs `make_textures.py`, which draws the shared textures: armour
+    plates made of smaller panels, a little pillowed between their seams; equipment set
+    into some (vents, hatches, pipe trenches, ports); and wear from one set of masks, so the
+    maps agree - dirt in the seams and trailing from them, paint chipped to bright metal
+    along plate edges, scratches, roughness that drifts in clouds. The shade map is dark
+    (worn plating has dirt in it and room above for bare metal), so whatever draws it
+    multiplies by `HULL_SHADE_GAIN` (`scene/models/shipMaterials.js`), which keeps a hull on
+    the whole as light as its faction's paint says; the script prints the two means that
+    file's constants must match.
   * `npm run game:optimize` (run by `game:models` too) writes a `*-transformed.glb` next to
     every generated file - the same gltf-transform steps as `npx gltfjsx --transform`, plus
     Draco - and the manifest points at those. Material names, UVs and vertex colours are

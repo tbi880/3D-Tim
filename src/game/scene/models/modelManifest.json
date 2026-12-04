@@ -30,7 +30,7 @@
         4.43
       ]
     ],
-    "triangles": 8637
+    "triangles": 10964
   },
   "dart": {
     "file": "game/dart-transformed.glb",
@@ -47,7 +47,7 @@
         0.71
       ]
     ],
-    "triangles": 3024
+    "triangles": 3090
   },
   "drone": {
     "file": "game/drone-transformed.glb",
@@ -64,7 +64,7 @@
         0.8
       ]
     ],
-    "triangles": 2603
+    "triangles": 2664
   },
   "eclipse": {
     "file": "game/eclipse-transformed.glb",
@@ -140,7 +140,7 @@
         -1302.46
       ]
     },
-    "triangles": 31147
+    "triangles": 38834
   },
   "forge": {
     "file": "game/forge-transformed.glb",
@@ -210,7 +210,7 @@
         1401.4
       ]
     },
-    "triangles": 20915
+    "triangles": 23839
   },
   "harrier": {
     "file": "game/harrier-transformed.glb",
@@ -239,7 +239,7 @@
         10.66
       ]
     ],
-    "triangles": 14796
+    "triangles": 19242
   },
   "kestrel": {
     "file": "game/kestrel-transformed.glb",
@@ -285,7 +285,7 @@
         1.24
       ]
     ],
-    "triangles": 6300
+    "triangles": 6363
   },
   "raider": {
     "file": "game/raider-transformed.glb",
@@ -308,7 +308,7 @@
         1.07
       ]
     ],
-    "triangles": 5932
+    "triangles": 5987
   },
   "reactor": {
     "file": "game/reactor-transformed.glb",
@@ -405,7 +405,7 @@
         9.69
       ]
     ],
-    "triangles": 25183
+    "triangles": 30687
   },
   "wreck": {
     "file": "game/wreck-transformed.glb",
@@ -415,6 +415,6 @@
       190.0
     ],
     "engines": [],
-    "triangles": 3746
+    "triangles": 5394
   }
 }

@@ -9,8 +9,9 @@ import { createGuideLightMaterial } from './guideLightMaterial.js';
  * here, so all ships of all factions draw with the same few shader programs and textures.
  *
  *   hull - physically based, textured with the tiling plating maps. The mesh's vertex
- *          colours carry the faction paint and baked ambient occlusion (RGB) and where
- *          lit windows should show (alpha: 1 = none, 0 = windows).
+ *          colours carry the faction paint, baked ambient occlusion and the wear a hull
+ *          shows as a whole - each armour plate its own shade, dirt in drifts, soot round
+ *          the engines (RGB) - and where lit windows should show (alpha: 1 = none, 0 = windows).
  *   glow - engines and light strips: unlit, and brighter than white so they bloom.
  *
  * Downloaded models keep their own materials, except for "guideLight" (Lantern Station's
@@ -32,6 +33,17 @@ export const ROCK_TEXTURE_FILES = Object.freeze({
 
 /** How many times finer the second, close-range layer of plating is than the first. */
 const FINE_DETAIL_REPEAT = '6.0';
+/** The mean of the plating's shade map (as the shader reads it: linear) and of its roughness map: what the close-range layer is measured against. make_textures.py prints both. */
+const HULL_ALBEDO_MEAN = 0.506;
+const HULL_ROUGHNESS_MEAN = 0.523;
+/**
+ * The shade map is dark - worn plating has dirt in it, and room above for bare metal and paint - and
+ * a hull's colour is its faction's paint times that map. Whatever draws the map multiplies by this, so
+ * that a hull is on the whole as light as its paint says: the colours were chosen against a map of this mean.
+ */
+const HULL_PAINTED_MEAN = 0.823;
+export const HULL_SHADE_GAIN = HULL_PAINTED_MEAN / HULL_ALBEDO_MEAN;
+const glsl = (value) => value.toFixed(4);
 const GLOW_BRIGHTNESS = 3.2;
 const WINDOW_BRIGHTNESS = 2.6;
 
@@ -49,8 +61,9 @@ export function configureSurfaceTextures(textures, anisotropy = 4) {
 
 /**
  * Adds two things the stock material cannot do:
- *  - a second, finer sampling of the plating maps, so a hull still shows detail when the
- *    camera is skimming it and the large plates have become blurry;
+ *  - a second, finer sampling of the plating maps - shade, relief and finish - so a hull
+ *    still shows detail when the camera is skimming it and the large plates have become
+ *    blurry, and a highlight breaks up over it as it does over real plating;
  *  - windows that light up only where the vertex colour's alpha says so.
  */
 function patchHullShader(shader) {
@@ -58,7 +71,13 @@ function patchHullShader(shader) {
         .replace('#include <map_fragment>', `
             #include <map_fragment>
             #ifdef USE_MAP
-                diffuseColor.rgb *= mix( 1.0, texture2D( map, vMapUv * ${FINE_DETAIL_REPEAT} ).r / 0.88, 0.55 );
+                diffuseColor.rgb *= ${glsl(HULL_SHADE_GAIN)} * mix( 1.0, texture2D( map, vMapUv * ${FINE_DETAIL_REPEAT} ).r / ${glsl(HULL_ALBEDO_MEAN)}, 0.5 );
+            #endif
+        `)
+        .replace('#include <roughnessmap_fragment>', `
+            #include <roughnessmap_fragment>
+            #ifdef USE_ROUGHNESSMAP
+                roughnessFactor *= mix( 1.0, texture2D( roughnessMap, vRoughnessMapUv * ${FINE_DETAIL_REPEAT} ).g / ${glsl(HULL_ROUGHNESS_MEAN)}, 0.45 );
             #endif
         `)
         .replace('#include <normal_fragment_maps>', THREE.ShaderChunk.normal_fragment_maps.replace(

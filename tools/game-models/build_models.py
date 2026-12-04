@@ -22,8 +22,9 @@ import shipforge as sf  # noqa: E402
 from shipforge import ACCENT, DARK, GLOW, GROOVE, HULL, PANEL, SPINE_STARBOARD, SPINE_UP, WINDOW  # noqa: E402,F401
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-OUTPUT_DIR = os.path.join(REPO, "public", "assets", "game")
-MANIFEST_PATH = os.path.join(REPO, "src", "game", "scene", "models", "modelManifest.json")
+# (EOD_MODELS_OUT / EOD_MANIFEST_OUT: build somewhere else, to look at a change before it replaces the game's models.)
+OUTPUT_DIR = os.environ.get("EOD_MODELS_OUT") or os.path.join(REPO, "public", "assets", "game")
+MANIFEST_PATH = os.environ.get("EOD_MANIFEST_OUT") or os.path.join(REPO, "src", "game", "scene", "models", "modelManifest.json")
 
 
 def umbra_palette():
@@ -101,7 +102,7 @@ def build_raider(b):
     ], segments=8, steps=2, mat=PANEL)
     b.loft([dict(z=2.0, x=3.8, y=1.2, w=0.15, h=0.3), dict(z=8.5, x=4.4, y=2.6, w=0.12, h=1.3)], segments=4, mat=PANEL, mirror=True)
     b.tube((0, -0.2, -3.0), (0, -0.2, -8.5), 0.32, 0.22, 8, DARK)
-    b.detail(hulls + bridge, plate_height=0.09, machinery=0.14, windows=0.03, recess=0.1)
+    b.detail(hulls + bridge, plate_height=0.09, machinery=0.14, windows=0.0, recess=0.1)
     b.light_strip((3.75, 1.35, -5.0), (3.9, 1.42, 1.0), 0.1, mirror=True)
     b.engine((3.5, 0, 8.9), 1.0, mirror=True)
 
@@ -121,7 +122,7 @@ def build_lancer(b):
         dict(z=9.0, x=10.0, w=1.0, h=0.3, y=-0.2, p=3.0),
     ], segments=6, steps=2, mat=PANEL, mirror=True)
     tubes = b.tube((5.2, -2.0, -9.0), (5.2, -2.0, 6.0), 1.25, 1.25, 10, HULL, (GLOW, DARK), mirror=True)
-    b.detail(body + wings + tubes, plate_height=0.12, machinery=0.16, windows=0.04, recess=0.1)
+    b.detail(body + wings + tubes, plate_height=0.12, machinery=0.16, windows=0.0, recess=0.1)
     b.turret((0, 2.3, 2.0), 0.9)
     b.engine((1.6, 0.5, 13.6), 1.1, mirror=True)
 
@@ -243,7 +244,7 @@ def build_corvette(b):
         dict(z=4.5, x=2.6, w=0.6, h=0.4, p=2.6),
     ], segments=8, steps=3, mat=PANEL, mirror=True)
     fin = b.loft([dict(z=1.0, y=0.9, w=0.12, h=0.2), dict(z=4.5, y=1.9, w=0.14, h=1.0, p=3.0), dict(z=6.5, y=2.3, w=0.08, h=0.9)], segments=6, steps=2, mat=PANEL)
-    b.detail(hull + spikes + fin, plate_height=0.05, machinery=0.14, windows=0.06, recess=0.1)
+    b.detail(hull + spikes + fin, plate_height=0.05, machinery=0.14, windows=0.1, recess=0.1)
     b.light_strip((2.75, 0.36, -4.5), (3.0, 0.5, 0.0), 0.06, mirror=True)
     b.turret((0, 0.95, -0.5), 0.3)
     b.turret((1.2, -0.85, 2.5), 0.26, up=-1, mirror=True)
@@ -275,7 +276,7 @@ def build_warden(b):
         dict(z=25.0, x=6.4, w=1.4, h=1.5, p=3.0),
     ], segments=10, steps=3, mirror=True)
     b.detail(spine + citadel, plate_height=0.11, machinery=0.16, windows=0.1, recess=0.08)
-    b.detail(jaws + keel + pods + spire, plate_height=0.1, machinery=0.14, windows=0.04, recess=0.1)
+    b.detail(jaws + keel + pods + spire, plate_height=0.1, machinery=0.14, windows=0.07, recess=0.1)
     # Interdiction core between the jaws.
     b.ball((0, 0, -18.0), 2.3, GLOW, 2)
     b.ring((0, 0, -18.0), 3.3, 0.28, PANEL, 24, axis="z")
@@ -324,7 +325,7 @@ def build_eclipse(b):
         dict(z=16.0, x=7.0, y=-2.2, w=1.4, h=1.4, p=3.2),
     ], segments=10, steps=3, mirror=True)
     b.detail(hull, plate_height=0.1, machinery=0.16, windows=0.12, recess=0.08)
-    b.detail(blades + wing_roots + keel + sponsons, plate_height=0.1, machinery=0.14, windows=0.05, recess=0.1)
+    b.detail(blades + wing_roots + keel + sponsons, plate_height=0.1, machinery=0.14, windows=0.09, recess=0.1)
     b.detail(citadel + upper, plate_height=0.08, machinery=0.12, windows=0.2, recess=0.06)
     # Spinal lance: emitter ball and focusing ring between the blade tips.
     b.tube((0, 0, -10.0), (0, 0, -12.6), 1.3, 0.9, 12, DARK)
@@ -553,6 +554,29 @@ MODELS = {
     "stargate": (build_stargate, gate_palette, None, 28, 150),
 }
 
+# How each model is dressed once its builder is done (ShipBuilder.dress). The great hulls are cut into armour
+# plates; fighters and small parts are too small to show plating and only get what every model gets.
+PLATED = dict(across=5, along=3, seam=0.4, step=0.3)
+DRESS = {
+    "drone": dict(lights="small"),
+    "raider": dict(lights="small"),
+    "lancer": dict(lights="small"),
+    "kestrel": dict(lights="small"),
+    "dart": dict(lights="small"),
+    "harrier": dict(plates=PLATED),
+    "corvette": dict(plates=PLATED),
+    "warden": dict(plates=PLATED),
+    "eclipse": dict(plates=PLATED),
+    "forge": dict(plates=PLATED, lights=None),
+    "wreck": dict(plates=PLATED, lights=None),
+    "stargate": dict(lights=None),
+    "shieldGenerator": dict(lights=None),
+    "tractorEmitter": dict(lights=None),
+    "reactor": dict(lights=None),
+    "stationTurret": dict(lights=None),
+    "buoy": dict(lights=None),
+}
+
 # Models whose origin is meaningful and must not be moved to the bounding-box centre.
 KEEP_ORIGIN = {"forge", "stargate"}
 
@@ -580,6 +604,7 @@ def build(model_id):
     sf.reset_scene()
     builder = sf.ShipBuilder(model_id, seed)
     builder_fn(builder)
+    builder.dress(**DRESS.get(model_id, {}))
     size = builder.normalise(length, recentre=model_id not in KEEP_ORIGIN)
     entry = {"file": f"game/{model_id}-transformed.glb",  # optimised copy, see optimize.mjs
               "size": size, "engines": builder.engines}

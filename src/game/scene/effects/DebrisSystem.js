@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { HULL_SHADE_GAIN } from '../models/shipMaterials.js';
 import { WRECKAGE, createWreckageGeometries } from './wreckageShapes.js';
 
 /**
@@ -86,6 +87,8 @@ export class DebrisSystem {
         }));
 
         this.hullMaterial = addHeatGlow(new THREE.MeshStandardMaterial({
+            // (The plating's shade map is dark: see HULL_SHADE_GAIN.)
+            color: new THREE.Color().setScalar(textures ? HULL_SHADE_GAIN : 1),
             map: textures?.albedo ?? null,
             normalMap: textures?.normal ?? null,
             roughnessMap: textures?.orm ?? null,
