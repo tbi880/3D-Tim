@@ -161,6 +161,9 @@ export const WEAPONS = Object.freeze({
         type: 'bolt', turret: true, sweep: true, rapid: true, targets: 'small',
         speed: 900, damage: 3, cooldown: 0.12, burst: 40, burstPause: 1.8,
         range: 1500, arcDeg: 100, slewDeg: 55, sweepDeg: 1.2, sweepRate: 0.8, spreadDeg: 0.7, radius: 1.2, color: PIRATE_BOLT,
+        // How each bolt is drawn (scene/ProjectilesLayer.jsx): a tracer `length` metres long and `width` either
+        // side of its line, with a light of `head` metres at its tip - a cannon's, seen from across the fight.
+        tracer: Object.freeze({ length: 64, width: 2.3, head: 3.2 }),
     },
     marauderBeam: {
         type: 'beam', turret: true, range: 1900, dps: 14, duty: [1.8, 3],

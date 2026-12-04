@@ -133,10 +133,12 @@ export default function ProjectilesLayer({ session }) {
             boltCount += 1;
             const color = weaponColor(projectile.color);
             direction.copy(projectile.velocity).normalize();
-            tail.copy(projectile.position).addScaledVector(direction, -BOLT_LENGTH);
-            ribbons.bolt(tail, projectile.position, color, BOLT_BRIGHTNESS, BOLT_HALF_WIDTH, 1.6, projectile.id);
+            // (A great hull's cannon throws a heavier tracer than a fighter's gun: `tracer` in config/weapons.js.)
+            const tracer = projectile.def.tracer;
+            tail.copy(projectile.position).addScaledVector(direction, -(tracer?.length ?? BOLT_LENGTH));
+            ribbons.bolt(tail, projectile.position, color, BOLT_BRIGHTNESS, tracer?.width ?? BOLT_HALF_WIDTH, 1.6, projectile.id);
             // The light at its head, so a bolt coming straight at the eye is still seen.
-            ribbons.glow(projectile.position, color, 0.9, BOLT_HEAD, 0.7, projectile.id);
+            ribbons.glow(projectile.position, color, 0.9, tracer?.head ?? BOLT_HEAD, 0.7, projectile.id);
         }
         impacts.update(session.effectsDelta);
         impacts.draw(ribbons);
