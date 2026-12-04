@@ -463,6 +463,21 @@ export const BATTLE_ROYALE = Object.freeze({
         heldSeconds: 15,
         /** Rocks closer than this to the hull or the approach lane are cleared away (metres). */
         clearance: 160,
+        /**
+         * A ship is held nose to the door, so one the station lets go of - the station taken, or
+         * the pilot letting go - faces the tower. Its own device then turns it about by itself,
+         * nose out along the lane it came in by, flying it by its stick: no faster than that ship
+         * turns (core/systems/autoHelm.js). The pilot takes the helm back by steering.
+         *   quickness - how briskly the turn is slowed into its heading (1/s): the stick is hard
+         *               over until the angle left is the ship's turn rate divided by this
+         *   within, still - on its heading once the nose is within `within` radians of it and
+         *               the hull turns slower than `still` radians a second
+         *   nudge     - how far the mouse must move (as stick deflection, 0..1) to take the helm
+         *               back: a hand resting on it does not
+         *   patience  - the turn is given up after this many times what half a circle takes the
+         *               ship, plus `grace` seconds (a helm that a black hole has does not answer)
+         */
+        noseOut: Object.freeze({ quickness: 1.8, within: 0.026, still: 0.06, nudge: 0.06, patience: 2, grace: 4 }),
     }),
 
     /**

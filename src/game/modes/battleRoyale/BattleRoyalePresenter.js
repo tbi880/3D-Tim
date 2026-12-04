@@ -4,6 +4,7 @@ import { FACTION, WORLD } from '../../config/gameConfig.js';
 import { SECTORS } from '../../config/sectors.js';
 import { SHIP_CLASSES } from '../../config/shipClasses.js';
 import { GAME_EVENTS } from '../../core/EventBus.js';
+import { AutoHelm } from '../../core/systems/autoHelm.js';
 import { destroyShip } from '../../core/systems/damage.js';
 import { t } from '../../i18n/index.js';
 import { MATCH_PHASE } from '../../net/match/matchState.js';
@@ -120,6 +121,10 @@ export class BattleRoyalePresenter {
         this.lostAt = null;
         /** In a training match (config/battleRoyale.js `training`): the teacher that puts its cards up and says what to do next. Else null. */
         this.coach = null;
+        /** Turns the player's ship about, nose out of the dock, once a station lets go of it - until the pilot steers (`helm`). */
+        this.noseOut = new AutoHelm(BATTLE_ROYALE.station.noseOut);
+        /** The player's ship while a station has it clamped on (as of the last frame it was flown), else null. */
+        this.clampedShip = null;
     }
 
     sanitizeState(raw) {
@@ -692,6 +697,43 @@ export class BattleRoyalePresenter {
         return this.openPanel !== null || this.refitOpen || this.outro !== null || this.docked;
     }
 
+    /**
+     * The controls the player's ship is flown with this frame: the pilot's own, but for a moment
+     * after a station lets go of it. A docked ship is held nose to the door, so whether the
+     * station was taken or the pilot let go, it comes free facing the tower: it is turned about by
+     * itself, nose out along the lane it came in by - the way ships leave the station - so that
+     * the pilot does not have to every time. The turn is flown by the ship's own stick
+     * (core/systems/autoHelm.js): as fast as that ship turns, no faster, and the host is told
+     * nothing but a stick. Throttle and guns stay the pilot's, and so is the helm the moment they
+     * steer; until they do the nose is kept on the lane (a mouse resting off centre would swing
+     * it away again). It goes on under the map. Not for a ship that is leaving by a jump, nor
+     * where the station has gone down with its planet.
+     * @param {import('../../core/Ship.js').Ship} own the player's ship
+     * @param {object} controls what the pilot holds (nothing while a window has their eyes)
+     * @param {number} dt
+     */
+    helm(own, controls, dt) {
+        const helm = this.noseOut;
+        const { docked } = this;
+        const letGo = !docked && this.clampedShip === own;
+        this.clampedShip = docked ? own : null;
+        const state = this.client?.state;
+        const you = state?.you;
+        if (docked || !you?.alive || you.jump?.to) {
+            helm.release();
+            return controls;
+        }
+        if (letGo) {
+            const here = state.planets.find((planet) => planet.id === you.planet);
+            const sector = SECTORS[SECTOR_OF[you.planet]];
+            if (sector && here && here.status !== PLANET_STATUS.SWALLOWED) {
+                // The station's own attitude: its nose is the way out of its dock, as a ship coming back leaves it (BattleRoyaleMode `stationExit`).
+                helm.engage(own, stationPose(sector.playerStart, BATTLE_ROYALE.station).quaternion);
+            }
+        }
+        return helm.steer(own, controls, dt);
+    }
+
     /** Spends one of the player's choices of equipment (EQUIPMENT). */
     pickEquipment(item) {
         this.client.request(BR_REQUEST.PICK, { item });
@@ -1067,6 +1109,8 @@ export class BattleRoyalePresenter {
             else if (this.conquest && mine) objective = { key: 'mp.conquest.objective.held', params: null };
             else objective = { key: mine ? 'mp.objective.outward' : 'mp.objective.station', params: null };
         }
+        // The ship is turning itself about out of a dock: said until it has, or the pilot takes the helm (`helm`).
+        if (objective && this.noseOut.turning) return { escort: null, boss: null, progress: null, objective: { key: 'mp.objective.noseOut', params: null } };
         // A training match says what to do next, where the match's own line does not already.
         return { escort: null, boss: null, progress: null, objective: (objective && this.coach?.nextStep()) || objective };
     }
@@ -1098,6 +1142,8 @@ export class BattleRoyalePresenter {
         if (this.watchView) this.setWatchView(false);
         this.lostAt = null;
         this.coach = null;
+        this.noseOut.release();
+        this.clampedShip = null;
         this.session?.ui.set({ matchTraining: null });
         this.session?.showOnHud({ matchReplay: null });
     }

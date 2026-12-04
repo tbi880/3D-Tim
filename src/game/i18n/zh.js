@@ -840,6 +840,7 @@ export default {
     'mp.pirates.kit': '海盗：全部装备到手 · 跃迁充能 {cooldown} 秒 · 夺站 {seconds}/{heldSeconds} 秒',
     'mp.objective.station': '飞进空间站的进站口并保持对接，即可占领这颗行星。',
     'mp.objective.docking': '对接中：{seconds} 秒。操舵与武器已锁定，可随时脱离。',
+    'mp.objective.noseOut': '自动调头中：船头正转向出站航道。转向即可接管操舵。',
     'mp.objective.cover': '友军正在对接空间站：守住进站口，别让敌人打断对接。',
     'mp.objective.dislodge': '别的阵营正在对接空间站：把那艘船击落或逼走，才能轮到你对接。',
     'mp.waypoint.dock': '进站口',

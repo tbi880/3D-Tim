@@ -49,6 +49,9 @@ import { CONQUEST_MODE, ConquestMode } from './conquest/ConquestMode.js';
  *                                       and call `showResults` when it is done
  *   handleAction?(action, params)       a key or button of the mode's own; return true if it was
  *   holdsAttention?()                   true while a window of the mode's has the pilot's eyes off the helm
+ *   helm?(ship, controls, dt)           the controls the player's ship is flown with this frame: the pilot's
+ *                                       (`controls`: idle while a window has their eyes), or the mode's own
+ *                                       while it holds the stick itself for a moment
  *   canChat?()                          false while the mode has the screen to itself (a story being
  *                                       told): the window to talk in stays shut meanwhile
  *   cutOff?()                           true while nothing the player sends would reach anybody (the

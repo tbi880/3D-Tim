@@ -15,6 +15,11 @@
  * A finger is not a mouse: it does not steer or fire through the view (the on-screen stick and
  * buttons of ui/TouchControls.jsx do that). What a finger on the view does is set the throttle,
  * by sliding up or down anywhere on it (input/throttleSwipe.js).
+ *
+ * The controls also say what the pilot's hands are doing to the steering (`controls.steer`),
+ * for whatever flies the ship by itself for a moment and must know when the pilot takes it back
+ * (core/systems/autoHelm.js). A deflected stick or a held key is a hand on the helm; a mouse is
+ * always somewhere, so of the mouse it says where it has the stick, and only its moving counts.
  */
 
 import { ThrottleSwipe } from './throttleSwipe.js';
@@ -104,7 +109,15 @@ export class InputController {
         this.throttleSwipeListeners = new Set();
         /** Controls from the VR controllers (xr/XRGamepadInput.js), or null outside VR. */
         this.xrControls = null;
-        this.controls = { yaw: 0, pitch: 0, roll: 0, throttle: 0, throttleTarget: null, boost: false, firePrimary: false, fireSecondary: false };
+        this.controls = {
+            yaw: 0, pitch: 0, roll: 0, throttle: 0, throttleTarget: null, boost: false, firePrimary: false, fireSecondary: false,
+            /**
+             * The pilot's hands on the steering, apart from where they leave the stick (never sent
+             * to the host): `direct` - a key, the touch stick or a controller's stick is steering;
+             * `pointerX`, `pointerY` - where the mouse has the stick (zero while it does not steer).
+             */
+            steer: { direct: false, pointerX: 0, pointerY: 0 },
+        };
         this.surface = null;
         this.listeners = [];
     }
@@ -289,9 +302,18 @@ export class InputController {
         // where it really is if the steering is given back to it).
         const xr = this.xrControls;
         const pointer = xr || this.getKeySteering() ? 0 : 1;
-        controls.yaw = clampUnit(this.pointerStick.x * pointer + this.touchStick.x + axis('yawLeft', 'yawRight') + (xr?.yaw ?? 0));
-        controls.pitch = clampUnit((this.pointerStick.y * pointer + this.touchStick.y) * invert + axis('pitchDown', 'pitchUp') + (xr?.pitch ?? 0));
+        const pointerX = this.pointerStick.x * pointer;
+        const pointerY = this.pointerStick.y * pointer;
+        // Everything but the mouse: the keys, the touch stick, the controllers' sticks.
+        const yaw = this.touchStick.x + axis('yawLeft', 'yawRight') + (xr?.yaw ?? 0);
+        const pitch = this.touchStick.y * invert + axis('pitchDown', 'pitchUp') + (xr?.pitch ?? 0);
+        controls.yaw = clampUnit(pointerX + yaw);
+        controls.pitch = clampUnit(pointerY * invert + pitch);
         controls.roll = clampUnit(axis('rollLeft', 'rollRight') + (xr?.roll ?? 0));
+        const { steer } = controls;
+        steer.direct = yaw !== 0 || pitch !== 0 || controls.roll !== 0;
+        steer.pointerX = pointerX;
+        steer.pointerY = pointerY;
         controls.throttle = clampUnit(axis('throttleDown', 'throttleUp') + (xr?.throttle ?? 0));
         // Touching W / S (or the VR throttle stick) hands the throttle back to the keyboard. So
         // does having no ship to fly (shot down, a menu, a cutscene): the next ship - one coming

@@ -840,6 +840,7 @@ export default {
     'mp.pirates.kit': 'Pirate: every piece aboard · drive charges in {cooldown} s · stations in {seconds}/{heldSeconds} s',
     'mp.objective.station': 'Fly into the station\'s dock and stay docked to take this planet.',
     'mp.objective.docking': 'Docking: {seconds} s. Helm and guns are locked; let go at any time.',
+    'mp.objective.noseOut': 'Coming about: the ship is turning its nose out along the lane. Steer to take the helm back.',
     'mp.objective.cover': 'A comrade is docking at the station: guard the dock and let nobody break it off.',
     'mp.objective.dislodge': 'Another side is docking at the station: shoot that ship down or drive it off before you can dock.',
     'mp.waypoint.dock': 'Dock',

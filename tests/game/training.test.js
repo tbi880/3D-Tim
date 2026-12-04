@@ -386,6 +386,10 @@ test('first the side and how it wins; then each control when it is first of use:
     game.run(1);
     assert.equal(seat.state.you.points, 0);
 
+    // Let go of by the station it took, the ship turns itself nose out of the dock: the line says so until it has (noseOut.test.js).
+    assert.equal(ui.objective.key, 'mp.objective.noseOut');
+    game.run(6);
+
     // With the drive charged and the station theirs: the star map, and the way out.
     assert.equal(ui.objective.key, 'mp.training.step.pick', 'a piece of equipment still to choose');
     assert.equal(game.untilCard(BATTLE_ROYALE.jump.cooldown + 5, game.emptyPlace), 'mpJump');

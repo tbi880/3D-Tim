@@ -50,6 +50,21 @@ const scratchTide = { helm: 1, quickness: 1, pitch: 0, yaw: 0, roll: 0 };
 /** Multipliers every player ship starts from; a ship class overrides the ones it changes. */
 const DEFAULT_HANDLING = Object.freeze({ turn: 1, acceleration: 1, boostDuration: 1, boostMultiplier: 1 });
 
+/**
+ * How fast a player's ship turns with its stick hard over, radians a second about each of its
+ * axes: the baseline bent by the class's own `handling.turn` (a Swift's is not a Bulwark's).
+ * What flies a ship by its stick (core/systems/autoHelm.js) measures its commands by these.
+ * @param {object} cls the ship's class (as refitted: Ship `cls`)
+ * @param {{ pitch: number, yaw: number, roll: number }} out
+ */
+export function helmRates(cls, out) {
+    const turn = cls.handling?.turn ?? DEFAULT_HANDLING.turn;
+    out.pitch = PLAYER.pitchRate * turn;
+    out.yaw = PLAYER.yawRate * turn;
+    out.roll = PLAYER.rollRate * turn;
+    return out;
+}
+
 export function updatePlayerFlight(world, ship, controls, dt) {
     const mode = POWER_MODES[ship.powerMode];
 

@@ -92,6 +92,16 @@ side entering the system, a squad of reinforcements, comrades who jump together)
 together. A pilot who comes back after being shot down still leaves by the door of their
 station's departure hangar.
 
+A docked ship is held nose to the station's door, so one the station lets go of - the station
+taken, or the pilot letting go - faces the tower. The pilot's own device then turns it about,
+nose out along the lane it came in by (`core/systems/autoHelm.js`, called from the presenter's
+`helm`, tuned by `BATTLE_ROYALE.station.noseOut`). It does so by holding the ship's stick, so
+the ship turns exactly as fast as that ship turns and the host hears nothing but a stick; the
+throttle and the guns stay the pilot's, and so is the helm the moment they steer - an arrow or
+roll key, the touch stick, a controller's stick, or the mouse being moved (`controls.steer` in
+`input/InputController.js`; a mouse merely resting off centre does not count). Until they do,
+the nose is kept on the lane. A ship that leaves by a jump is not turned.
+
 A planet's fall into the black hole is a show too, and every device plays the same moment of
 it (`modes/battleRoyale/planetFall.js`): the match state carries the host's collapse clock and
 each planet's two times on it, a device keeps that clock running between states (`FallClock`),

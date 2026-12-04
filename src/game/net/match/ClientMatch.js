@@ -421,7 +421,10 @@ export class ClientMatch {
         // No helm to hold while the ship is gone, the server has the controls locked, or the
         // pilot is looking at something else (the map).
         const atTheHelm = own && !world.controlsLocked && !this.presenter?.holdsAttention?.();
-        quantizeControls(atTheHelm ? controls : IDLE_CONTROLS, sendControls);
+        let flown = atTheHelm ? controls : IDLE_CONTROLS;
+        // The mode may hold the stick for a moment itself (turning the ship out of a dock, say) - under its windows too.
+        if (own && !world.controlsLocked) flown = this.presenter?.helm?.(own, flown, dt) ?? flown;
+        quantizeControls(flown, sendControls);
         if (sendControls.fireSecondary) this.secondaryRepeats = SECONDARY_REPEATS;
         else if (this.secondaryRepeats > 0 && own) {
             this.secondaryRepeats -= 1;
